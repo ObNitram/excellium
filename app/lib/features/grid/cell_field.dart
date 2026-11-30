@@ -87,6 +87,9 @@ class _CellFieldState extends ConsumerState<CellField> {
         // Ni cadre ni marge : le cadre est celui de la case sélectionnée.
         decoration: null,
         scrollPadding: EdgeInsets.zero,
+        // Reprendre le focus, après un menu, laisse le curseur où il était.
+        // Quand il le faut, c'est [CellEntry] qui sélectionne le texte.
+        selectAllOnFocus: false,
         onSubmitted: (_) => _entry.submit(widget.cell, _focus),
       ),
     );

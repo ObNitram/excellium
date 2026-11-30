@@ -9,6 +9,7 @@ import '../../shared/controls.dart';
 import '../../shared/popover.dart';
 import '../../shared/providers.dart';
 import '../../shared/segmented.dart';
+import '../../shared/workbook_fields.dart';
 import '../grid/calc_pane.dart' show calcRowCount;
 import '../grid/column_type_ui.dart';
 import '../grid/grid_providers.dart';
@@ -41,20 +42,27 @@ class StyleBar extends ConsumerWidget {
       color: AppColors.surface,
       edges: const [Edges(bottom: Line(AppColors.headerLine))],
       alignment: Alignment.centerLeft,
-      child: _Groups([
-        const _History(),
-        const _ZoomButton(),
-        if (hasTarget)
-          ..._Controls(column: column, row: cell?.row).groups(context, ref)
-        else
-          const Padding(
-            padding: EdgeInsets.symmetric(horizontal: 4),
-            child: Text(
-              'Sélectionnez une cellule ou une colonne pour régler son style.',
-              style: TextStyle(fontSize: 13, color: AppColors.textMuted),
-            ),
-          ),
-      ]),
+      // Régler le style n'interrompt pas la saisie : pour un champ du
+      // classeur, un clic dans la barre n'est pas un clic ailleurs.
+      child: TextFieldTapRegion(
+        child: Listener(
+          onPointerDown: (_) => WorkbookFields.releaseOthers(),
+          child: _Groups([
+            const _History(),
+            const _ZoomButton(),
+            if (hasTarget)
+              ..._Controls(column: column, row: cell?.row).groups(context, ref)
+            else
+              const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 4),
+                child: Text(
+                  'Sélectionnez une cellule ou une colonne pour régler son style.',
+                  style: TextStyle(fontSize: 13, color: AppColors.textMuted),
+                ),
+              ),
+          ]),
+        ),
+      ),
     );
   }
 }

@@ -168,9 +168,18 @@ class _PopoverState extends State<Popover> {
         },
         // Le bouton fait partie du panneau : le cliquer le referme, sans que
         // le clic compte comme un clic en dehors.
-        child: TapRegion(
-          groupId: this,
-          child: widget.anchorBuilder(context, _toggle, _controller.isShowing),
+        //
+        // Pour un champ de saisie non plus : sinon, sur ordinateur, il
+        // rendrait le focus avant que le panneau ait noté à qui le rendre.
+        child: TextFieldTapRegion(
+          child: TapRegion(
+            groupId: this,
+            child: widget.anchorBuilder(
+              context,
+              _toggle,
+              _controller.isShowing,
+            ),
+          ),
         ),
       ),
     );

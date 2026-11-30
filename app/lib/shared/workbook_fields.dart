@@ -20,13 +20,25 @@ abstract final class WorkbookFields {
   /// Vrai si Ctrl+Z et Ctrl+Y doivent agir sur le classeur plutôt que sur
   /// le champ qui a le focus.
   static bool undoesWorkbook(FocusNode? focus) {
-    final context = focus?.context;
-    if (focus == null || context == null) return true;
-    final inField =
-        context.widget is EditableText ||
-        context.findAncestorStateOfType<EditableTextState>() != null;
-    if (!inField) return true;
+    if (focus == null || !_inField(focus)) return true;
     final pending = _fields[focus];
     return pending != null && !pending();
+  }
+
+  /// Retire le focus à un champ qui n'écrit pas dans le classeur (un
+  /// renommage en cours, par exemple, qui s'enregistre alors). À appeler au
+  /// clic sur une barre de boutons qui, elle, laisse la saisie aux champs du
+  /// classeur.
+  static void releaseOthers() {
+    final focus = FocusManager.instance.primaryFocus;
+    if (focus == null || !_inField(focus) || _fields.containsKey(focus)) return;
+    focus.unfocus(disposition: UnfocusDisposition.previouslyFocusedChild);
+  }
+
+  static bool _inField(FocusNode focus) {
+    final context = focus.context;
+    return context != null &&
+        (context.widget is EditableText ||
+            context.findAncestorStateOfType<EditableTextState>() != null);
   }
 }

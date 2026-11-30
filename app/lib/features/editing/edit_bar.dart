@@ -367,6 +367,8 @@ class _EditBarState extends ConsumerState<EditBar> {
           style: const TextStyle(fontSize: 13),
           textAlignVertical: TextAlignVertical.center,
           textAlign: alignRight ? TextAlign.right : TextAlign.left,
+          // Reprendre le focus, après un menu, laisse le curseur où il était.
+          selectAllOnFocus: false,
           decoration: InputDecoration(
             hintText: _hint(type),
             contentPadding: const EdgeInsets.symmetric(
@@ -435,6 +437,7 @@ class _EditBarState extends ConsumerState<EditBar> {
           child: TextField(
             controller: _categoryController,
             focusNode: _categoryFocus,
+            selectAllOnFocus: false,
             style: const TextStyle(fontSize: 13),
             textAlignVertical: TextAlignVertical.center,
             decoration: InputDecoration(
