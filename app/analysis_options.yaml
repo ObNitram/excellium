@@ -10,6 +10,7 @@ analyzer:
     - linux/**
     - macos/**
     - windows/**
+    - web/**
 
 linter:
   rules:

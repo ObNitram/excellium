@@ -66,6 +66,10 @@ lib/
     views/             vue en cours, vues enregistrées, barre de vue
     kanban/            affichage Kanban
     calendar/          affichage Calendrier
+web/                   page d'accueil de la version navigateur, et les deux
+                       fichiers dont le stockage a besoin (voir « Dans un
+                       navigateur »)
+tool/web_storage.dart  télécharge ces deux fichiers
 ```
 
 ### Apparence
@@ -199,6 +203,17 @@ cd app && flutter run -d linux
 
 (`-d macos` ou `-d windows` selon la machine.)
 
+Lancer l'application dans Chrome, ou la compiler pour un serveur web (le
+résultat est dans `app/build/web/`) :
+
+```bash
+cd app && flutter run -d chrome
+```
+
+```bash
+cd app && flutter build web
+```
+
 Lancer les tests de chaque paquet :
 
 ```bash
@@ -222,6 +237,13 @@ Régénérer le code Drift après une modification du schéma
 
 ```bash
 cd packages/excellium_storage_drift && dart run build_runner build
+```
+
+Retélécharger les fichiers du stockage web après un changement de version de
+`drift` ou de `sqlite3` (voir « Dans un navigateur ») :
+
+```bash
+cd app && dart run tool/web_storage.dart
 ```
 
 ## Traits nets et échelle de l'écran
@@ -366,6 +388,44 @@ La base SQLite `excellium.sqlite` est créée dans le dossier de données de
 l'application fourni par le système (sous Linux,
 `~/.local/share/dev.excellium.excellium_app/`).
 
+Dans un navigateur, la base est rangée dans le stockage que le navigateur
+réserve au site.
+
+## Dans un navigateur
+
+Le stockage est le même que sur le bureau : Drift et SQLite, ce dernier
+compilé en WebAssembly. Rien n'est envoyé à un serveur.
+
+- Chaque navigateur, et chaque adresse de site, a son propre classeur.
+- Effacer les données du site efface le classeur. « Télécharger le classeur »
+  (menu Fichier) en fait une copie à garder ou à ouvrir ailleurs.
+- Deux onglets ouverts sur l'application partagent la même base : une saisie
+  dans l'un apparaît dans l'autre.
+
+Deux fichiers de `app/web/` font tourner SQLite : `sqlite3.wasm` et
+`drift_worker.js`. Ils sont publiés avec chaque version des paquets `sqlite3`
+et `drift`, et `tool/web_storage.dart` les télécharge aux versions de
+`pubspec.lock`. Le test `app/test/web_storage_test.dart` échoue s'ils
+manquent ou si les paquets ont changé de version depuis.
+
+Drift choisit l'endroit où ranger la base selon ce que le navigateur permet.
+Mesuré dans Chrome :
+
+| Le serveur envoie | Base rangée dans |
+|---|---|
+| rien de particulier | IndexedDB |
+| `Cross-Origin-Opener-Policy: same-origin` et `Cross-Origin-Embedder-Policy: require-corp` | le système de fichiers privé du site (OPFS) |
+
+Drift préfère le second rangement quand il a le choix. D'après sa
+documentation, c'est aussi le seul qui protège la base quand deux onglets
+sont ouverts dans un navigateur sans « shared workers ». Une base existante
+reste là où elle a été créée : mieux vaut choisir avant d'avoir des
+utilisateurs.
+
+Si le navigateur ne laisse aucun stockage durable, ou si `drift_worker.js` ne
+se charge pas, l'application affiche son écran d'erreur de démarrage plutôt
+que de travailler sur un classeur qu'elle perdrait à la fermeture de la page.
+
 ## État actuel
 
 Fait :
@@ -409,7 +469,8 @@ Fait :
   étape (une catégorie de la colonne) ;
 - enregistrer une copie du classeur dans un fichier `.excellium` et ouvrir
   un tel fichier (menu Fichier) ;
-- persistance SQLite, avec migration du schéma.
+- persistance SQLite, avec migration du schéma, sur le bureau comme dans un
+  navigateur.
 
 Pas encore fait :
 
