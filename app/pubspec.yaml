@@ -60,9 +60,9 @@ flutter:
         - asset: assets/fonts/liberation-serif/LiberationSerif-Italic.ttf
           style: italic
         - asset: assets/fonts/liberation-serif/LiberationSerif-Bold.ttf
-          weight: 600
+          weight: 700
         - asset: assets/fonts/liberation-serif/LiberationSerif-BoldItalic.ttf
-          weight: 600
+          weight: 700
           style: italic
     - family: JetBrains Mono
       fonts:

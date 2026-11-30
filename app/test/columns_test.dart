@@ -86,6 +86,37 @@ void main() {
       expect(resolveStyle(column, rows[1]).bold, isTrue);
     });
 
+    testWidgets('le gras est la graisse 700, dans la case comme en saisie', (
+      tester,
+    ) async {
+      FontWeight? weight(Finder editable) => tester
+          .widget<EditableText>(
+            find.descendant(of: editable, matching: find.byType(EditableText)),
+          )
+          .style
+          .fontWeight;
+      FontWeight? shown(String reference) => tester
+          .widget<Text>(
+            find.descendant(of: cell(reference), matching: find.byType(Text)),
+          )
+          .style
+          ?.fontWeight;
+
+      await openTasks(tester);
+      await tester.tap(cell('B2'));
+      await tester.pumpAndSettle();
+      expect(weight(cellField('B2')), FontWeight.w400);
+
+      await tester.tap(find.byTooltip('Gras'));
+      await tester.pumpAndSettle();
+      expect(weight(cellField('B2')), FontWeight.w700);
+
+      await tester.tap(cell('A1'));
+      await tester.pumpAndSettle();
+      expect(shown('B2'), FontWeight.w700);
+      expect(shown('B1'), FontWeight.w400);
+    });
+
     testWidgets('l\'alignement choisi est enregistré', (tester) async {
       await openTasks(tester);
       await tester.tap(find.text('Tâche'));

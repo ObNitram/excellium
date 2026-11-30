@@ -124,7 +124,7 @@ class CellView extends ConsumerWidget {
         color: style.textColor != null && color != AppColors.danger
             ? Color(style.textColor!)
             : color,
-        fontWeight: style.bold ? FontWeight.w600 : FontWeight.w400,
+        fontWeight: style.bold ? FontWeight.w700 : FontWeight.w400,
         fontStyle: style.italic ? FontStyle.italic : FontStyle.normal,
         decoration: style.underline ? TextDecoration.underline : null,
         fontFeatures: const [FontFeature.tabularFigures()],
