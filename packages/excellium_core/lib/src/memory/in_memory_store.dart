@@ -41,11 +41,11 @@ final class InMemoryStore implements ExcelliumStore {
   final Map<RowId, SheetRow> _rows = {};
 
   final StreamController<void> _changes = StreamController.broadcast();
-  int _transactionDepth = 0;
+  bool _inTransaction = false;
   bool _dirty = false;
 
   void _notify() {
-    if (_transactionDepth > 0) {
+    if (_inTransaction) {
       _dirty = true;
     } else if (!_changes.isClosed) {
       _changes.add(null);
@@ -97,21 +97,47 @@ final class InMemoryStore implements ExcelliumStore {
     _notify();
   }
 
+  /// Fin de la dernière transaction commencée ou en attente ; `null` s'il n'y
+  /// en a pas.
+  Future<void>? _lastTransaction;
+
   @override
-  Future<T> transaction<T>(Future<T> Function() action) async {
-    final before = _transactionDepth == 0 ? _copy() : null;
-    _transactionDepth++;
+  Future<T> transaction<T>(Future<T> Function() action) {
+    // Dans une transaction, une autre en fait partie. La zone le dit : elle
+    // suit l'action à travers ses attentes, contrairement à un compteur, que
+    // verrait aussi une action sans rapport lancée entre-temps.
+    if (Zone.current[this] != null) return action();
+
+    final previous = _lastTransaction;
+    final done = Completer<void>();
+    _lastTransaction = done.future;
+    Future<T> run() async {
+      try {
+        return await runZoned(
+          () => _isolated(action),
+          zoneValues: {this: true},
+        );
+      } finally {
+        if (identical(_lastTransaction, done.future)) _lastTransaction = null;
+        done.complete();
+      }
+    }
+
+    return previous == null ? run() : previous.then((_) => run());
+  }
+
+  Future<T> _isolated<T>(Future<T> Function() action) async {
+    final before = _copy();
+    _inTransaction = true;
     try {
       return await action();
     } catch (_) {
-      if (before != null) {
-        _put(before);
-        _dirty = false;
-      }
+      _put(before);
+      _dirty = false;
       rethrow;
     } finally {
-      _transactionDepth--;
-      if (_transactionDepth == 0 && _dirty) {
+      _inTransaction = false;
+      if (_dirty) {
         _dirty = false;
         _notify();
       }

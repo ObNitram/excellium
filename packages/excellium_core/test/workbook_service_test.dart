@@ -128,6 +128,78 @@ void main() {
       },
     );
 
+    // L'écran agit sur la copie de la colonne qu'il a sous la main : elle
+    // peut dater d'avant une modification encore en cours d'enregistrement.
+    final changes = <String, Future<void> Function(ColumnDef stale)>{
+      'style': (c) => service.styleColumn(c, const CellStyle(bold: true)),
+      'type': (c) => service.changeColumnType(c, ColumnType.multiCategory),
+      'largeur': (c) => service.resizeColumn(c, 222),
+      'catégorie': (c) => service.addCategory(c, 'Neuve'),
+      'ordre des catégories': (c) => service.reorderCategories(c, ['Z']),
+      'référence': (c) => service.configureReference(
+        c,
+        const ReferenceConfig(cardinality: Cardinality.many),
+      ),
+      'formule': (c) => service.setFormula(c, 'Budget × 2'),
+      'calcul de groupe': (c) => service.setGroupCalc(c, '=Somme(Budget)'),
+      'case de calcul': (c) => service.setCalcCell(c, 0, '=Somme(Budget)'),
+    };
+    for (final MapEntry(key: name, value: change) in changes.entries) {
+      test('$name : une copie périmée ne défait pas un renommage', () async {
+        final stale = await reloadColumn();
+        await service.renameColumn(stale, 'Prix');
+        await change(stale);
+
+        final after = await reloadColumn();
+        expect(after.name, 'Prix');
+        // La modification elle-même est bien faite.
+        expect(after.copyWith(name: stale.name), isNot(stale));
+      });
+
+      test('$name : renommer une copie périmée ne la défait pas', () async {
+        final stale = await reloadColumn();
+        await change(stale);
+        final changed = await reloadColumn();
+        await service.renameColumn(stale, 'Prix');
+
+        expect(await reloadColumn(), changed.copyWith(name: 'Prix'));
+      });
+    }
+
+    test('deux styles partis de la même copie s\'ajoutent', () async {
+      final stale = await reloadColumn();
+      await service.styleColumn(stale, const CellStyle(bold: true));
+      await service.styleColumn(stale, const CellStyle(italic: true));
+
+      final style = (await reloadColumn()).style;
+      expect((style.bold, style.italic), (true, true));
+    });
+
+    test('modifier une colonne supprimée entre-temps ne fait rien', () async {
+      final other = await service.addColumn(column.sheetId);
+      await service.deleteColumn(other);
+      await service.renameColumn(other, 'Fantôme');
+
+      final names = [
+        for (final c in await store.columns.getColumns(column.sheetId)) c.name,
+      ];
+      expect(names, isNot(contains('Fantôme')));
+    });
+
+    test('renommer sans rien changer ne touche pas à l\'historique', () async {
+      // Une modification annulée, qu'on doit toujours pouvoir rétablir.
+      await service.renameColumn(column, 'Budget');
+      service.history.clear();
+      await service.renameColumn(await reloadColumn(), 'Coût');
+      await service.history.undo();
+
+      for (final name in ['Budget', '  Budget ']) {
+        await service.renameColumn(await reloadColumn(), name);
+        expect(service.history.canUndo, isFalse, reason: 'nom « $name »');
+        expect(service.history.canRedo, isTrue, reason: 'nom « $name »');
+      }
+    });
+
     test('la largeur est bornée', () async {
       await service.resizeColumn(column, 10);
       expect((await reloadColumn()).width, ColumnDef.minWidth);
