@@ -3,6 +3,7 @@
 #include <flutter_linux/flutter_linux.h>
 
 #include "flutter/generated_plugin_registrant.h"
+#include "fractional_scale.h"
 
 struct _MyApplication {
   GtkApplication parent_instance;
@@ -35,11 +36,15 @@ static void my_application_activate(GApplication* application) {
 
   gtk_window_set_title(window, "excellium_app");
 
+  // Before the view exists: it has to see the view's surface being created.
+  fractional_scale_init(gtk_widget_get_display(GTK_WIDGET(window)));
+
   g_autoptr(FlDartProject) project = fl_dart_project_new();
   fl_dart_project_set_dart_entrypoint_arguments(
       project, self->dart_entrypoint_arguments);
 
   FlView* view = fl_view_new(project);
+  fractional_scale_attach(view);
   GdkRGBA background_color;
   // Background defaults to black, override it here if necessary, e.g. #00000000
   // for transparent.

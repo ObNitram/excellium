@@ -71,11 +71,11 @@ class GroupHeader extends ConsumerWidget {
     final formulas = ref.watch(sheetFormulasProvider(column.sheetId));
     final selection = ref.watch(selectionProvider);
     final labelWidth =
-        AppSizes.rowHeaderWidth +
+        PixelScale.snap(context, AppSizes.rowHeaderWidth) +
         (columns.isEmpty ? 0 : widthOf(columns.first));
 
     return Padding(
-      padding: EdgeInsets.only(top: first ? 0 : gap),
+      padding: EdgeInsets.only(top: first ? 0 : PixelScale.snap(context, gap)),
       child: LinedBox(
         height: height,
         color: AppColors.header,

@@ -5,11 +5,14 @@ import 'package:material_ui/material_ui.dart';
 import 'app/excellium_app.dart';
 import 'app/startup_error_app.dart';
 import 'bootstrap/formulas.dart';
+import 'bootstrap/fractional_scale.dart';
 import 'bootstrap/storage.dart';
 import 'shared/providers.dart';
 
 Future<void> main() async {
-  WidgetsFlutterBinding.ensureInitialized();
+  // Comme WidgetsFlutterBinding, avec en plus l'échelle réelle de l'écran
+  // sous Linux (125 %, 150 %…).
+  FractionalScaleBinding.ensureInitialized();
 
   // Racine de composition : c'est ici, et seulement ici, que le moteur de
   // stockage et le moteur de formules concrets sont choisis puis injectés.

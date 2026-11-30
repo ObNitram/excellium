@@ -58,11 +58,16 @@ class _WorkbookScreenState extends ConsumerState<WorkbookScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const _TitleBar(),
-            const StyleBar(),
-            const EditBar(),
+            // Les barres font un nombre entier de pixels : la feuille commence
+            // alors sur un pixel entier.
+            const PixelHeight(child: _TitleBar()),
+            const PixelHeight(child: StyleBar()),
+            const PixelHeight(child: EditBar()),
             if (active != null)
-              ViewBar(key: ValueKey(active.id), sheet: active),
+              PixelHeight(
+                key: ValueKey(active.id),
+                child: ViewBar(sheet: active),
+              ),
             Expanded(
               child: sheets.when(
                 loading: () => const Center(child: CircularProgressIndicator()),
@@ -80,7 +85,7 @@ class _WorkbookScreenState extends ConsumerState<WorkbookScreen> {
                       ),
               ),
             ),
-            const SheetTabs(),
+            const PixelHeight(child: SheetTabs()),
           ],
         ),
       ),

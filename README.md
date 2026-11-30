@@ -221,6 +221,51 @@ Régénérer le code Drift après une modification du schéma
 cd packages/excellium_storage_drift && dart run build_runner build
 ```
 
+## Traits nets et échelle de l'écran
+
+Un trait de la grille fait un nombre entier de pixels de l'écran, d'une seule
+couleur, à 100 %, 125 %, 150 %, 175 % comme à 200 %, zoom de la feuille
+compris. Deux mécanismes y veillent.
+
+**Dans l'application** (`app/lib/shared/pixel_lines.dart`) : les traits et les
+fonds sont dessinés par `Lined`, qui cale leurs bords sur les pixels ; les
+tailles de la table et son défilement font un nombre entier de pixels. C'est
+nécessaire avec Impeller, le moteur de rendu de Flutter, qui lisse tout bord
+posé entre deux pixels. `app/test/pixel_lines_test.dart` le vérifie ; il est à
+lancer aussi avec Impeller :
+
+```bash
+cd app && flutter test --enable-impeller test/pixel_lines_test.dart
+```
+
+L'Impeller des tests n'est pas exactement celui de l'application : un trait
+fin de Flutter (épaisseur 0), par exemple, y sort net alors qu'il est lissé
+dans une vraie fenêtre. Après un changement de rendu, vérifier aussi à
+l'écran.
+
+**Sous Linux avec Wayland** (`app/linux/runner/fractional_scale.cc` et
+`app/lib/bootstrap/fractional_scale.dart`) : GTK 3 ne connaît que les échelles
+entières et annonce 200 % à Flutter sur un écran à 150 % ; le compositeur
+réduit ensuite l'image, ce qui la rend floue. Le lanceur demande donc
+l'échelle réelle au compositeur (`wp_fractional_scale_v1`), l'application
+dessine à cette échelle, et le lanceur fait afficher l'image pixel pour pixel
+(`wp_viewport`).
+
+- Flutter ne donnant pas accès à sa surface, le lanceur remplace quelques
+  fonctions que Flutter appelle pour la créer et la présenter. Si une version
+  de Flutter s'y prend autrement, rien ne casse : l'application retrouve
+  l'échelle de GTK, donc le flou. Après une mise à jour de Flutter, vérifier à
+  l'écran, à 125 % ou 150 %.
+- `EXCELLIUM_FRACTIONAL_SCALE=0` désactive ce mécanisme.
+- Sous X11, ou sans ces deux protocoles, il ne fait rien.
+- La compilation demande `wayland-scanner` et les fichiers de développement de
+  Wayland, d'EGL et d'epoxy (sous Debian et Ubuntu : `libwayland-dev`,
+  `libegl-dev`, `libepoxy-dev`, en plus de `libgtk-3-dev`).
+- À retirer le jour où Flutter gère lui-même les échelles fractionnaires :
+  supprimer les deux fichiers, `linux/runner/protocols/`, leurs lignes dans
+  `linux/runner/CMakeLists.txt` et `my_application.cc`, et revenir à
+  `WidgetsFlutterBinding` dans `main.dart`.
+
 ## Annuler et rétablir
 
 Avant chaque modification, `WorkbookService` demande à son `UndoHistory`
