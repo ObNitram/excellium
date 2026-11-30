@@ -9,7 +9,8 @@ coverage/
 # IDE
 .idea/
 *.iml
-.vscode/
+**/.vscode/*
+!.vscode/launch.json
 
 # Système
 .DS_Store
