@@ -229,11 +229,20 @@ Finder cellField(String reference) =>
 Finder barField() =>
     find.descendant(of: find.byType(EditBar), matching: find.byType(TextField));
 
-/// La référence affichée dans la barre d'édition (« B2 », « Budget »…).
-Finder editReference(String text) => find.descendant(
-  of: find.byKey(const Key('edit-reference')),
-  matching: find.text(text),
-);
+/// La case colorée de la barre d'édition, si elle affiche [text] : « Budget:2 »
+/// pour une cellule, « Budget » pour une colonne, « Calcul 1 · Budget »… Le nom
+/// et le numéro de la ligne y sont deux textes : on lit ce qu'ils forment.
+Finder editReference(String text) => find.byElementPredicate((element) {
+  if (element.widget.key != const Key('edit-reference')) return false;
+  final shown = StringBuffer();
+  void read(Element child) {
+    if (child.widget case Text(:final data?)) shown.write(data);
+    child.visitChildren(read);
+  }
+
+  element.visitChildren(read);
+  return shown.toString() == text;
+}, description: 'case colorée « $text »');
 
 /// Un texte dans le panneau flottant ouvert (menu de colonne, menu de vue…),
 /// à ne pas confondre avec le même texte affiché dans la grille.

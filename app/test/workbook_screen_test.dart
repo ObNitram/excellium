@@ -81,7 +81,7 @@ void main() {
 
     await tester.tap(cell('B2'));
     await tester.pumpAndSettle();
-    expect(editReference('B2'), findsOneWidget);
+    expect(editReference('B:2'), findsOneWidget);
 
     await tester.enterText(barField(), 'Import CSV');
     await tester.testTextInput.receiveAction(TextInputAction.done);
@@ -104,7 +104,7 @@ void main() {
     await tester.pumpAndSettle();
 
     // La sélection est descendue en A2, dont la case a pris la saisie.
-    expect(editReference('A2'), findsOneWidget);
+    expect(editReference('A:2'), findsOneWidget);
     expect(cellField('A1'), findsNothing);
     final field = tester.widget<TextField>(cellField('A2'));
     expect(field.focusNode?.hasFocus, isTrue);
@@ -130,7 +130,7 @@ void main() {
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await tester.pumpAndSettle();
 
-    expect(editReference('A4'), findsOneWidget);
+    expect(editReference('A:4'), findsOneWidget);
     await reload();
     expect(rows[3][columns[0].id], const TextValue('fin'));
   });
@@ -156,7 +156,7 @@ void main() {
     expect(frame.edges, contains(refusedFrame));
     expect(tester.widget<TextField>(cellField('A1')).controller?.text, 'douze');
     // La sélection reste sur la cellule à corriger.
-    expect(editReference('A1'), findsOneWidget);
+    expect(editReference('A:1'), findsOneWidget);
     await reload();
     expect(rows[0].isEmpty, isTrue);
   });

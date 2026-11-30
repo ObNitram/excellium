@@ -209,7 +209,7 @@ void main() {
       await tester.tap(cell('J2'));
       await tester.pumpAndSettle();
 
-      expect(editReference('J2'), findsOneWidget);
+      expect(editReference('Reste:2'), findsOneWidget);
       expect(find.widgetWithText(TextField, 'Budget * 2'), findsOneWidget);
       expect(find.byTooltip('Vider la cellule'), findsNothing);
     });
@@ -629,7 +629,7 @@ void main() {
       expect(await book.cell(3, 'Statut'), CategoryValue.single('Terminé'));
       expect(find.bySemanticsLabel('Groupe Terminé, 2 lignes'), findsOneWidget);
       // La nouvelle ligne est prête à être remplie : on tape son nom.
-      expect(editReference('A4'), findsOneWidget);
+      expect(editReference('Tâche:4'), findsOneWidget);
       tester.testTextInput.enterText('Bilan');
       await tester.testTextInput.receiveAction(TextInputAction.done);
       await tester.pumpAndSettle();

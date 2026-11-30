@@ -86,6 +86,73 @@ class IconBtn extends StatelessWidget {
   }
 }
 
+/// Bouton de 32 px de haut avec libellé et flèche, qui ouvre un panneau (zoom,
+/// police, taille, type d'une colonne).
+class DropButton extends StatelessWidget {
+  const DropButton({
+    super.key,
+    required this.tooltip,
+    required this.label,
+    required this.onPressed,
+    this.width,
+    this.icon,
+    this.color = AppColors.text,
+  });
+
+  final String tooltip;
+  final String label;
+  final VoidCallback onPressed;
+
+  /// Largeur fixe (la police) ; sinon celle du libellé.
+  final double? width;
+  final AppIconData? icon;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: tooltip,
+      child: Semantics(
+        button: true,
+        label: tooltip,
+        // Sans ce Material, le survol serait peint sous le fond de la barre.
+        child: Material(
+          type: MaterialType.transparency,
+          child: AppInkWell(
+            onTap: onPressed,
+            borderRadius: BorderRadius.circular(6),
+            child: Container(
+              width: width,
+              height: AppSizes.control,
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (icon != null) ...[
+                    AppIcon(icon!, size: 14, color: color),
+                    const SizedBox(width: 6),
+                  ],
+                  Flexible(
+                    fit: width == null ? FlexFit.loose : FlexFit.tight,
+                    child: Text(
+                      label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 13, color: color),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  const AppIcon(AppIcons.chevronDown, size: 10),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// Trait vertical de 20 px qui sépare deux groupes de boutons.
 class VSeparator extends StatelessWidget {
   const VSeparator({super.key});

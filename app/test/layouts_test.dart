@@ -187,7 +187,7 @@ void main() {
       expect(await book.cell(3, 'Statut'), CategoryValue.single('Terminé'));
       expect(find.bySemanticsLabel(RegExp('^Carte Recette')), findsOneWidget);
       // La carte créée est sélectionnée, prête à être complétée.
-      expect(editReference('A4'), findsOneWidget);
+      expect(editReference('Tâche:4'), findsOneWidget);
     });
 
     testWidgets('le champ reste ouvert pour enchaîner les cartes', (

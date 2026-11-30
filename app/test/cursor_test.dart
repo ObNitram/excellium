@@ -74,6 +74,8 @@ void main() {
       find.byTooltip('Police'),
       find.byTooltip('Couleur du texte'),
       find.byTooltip('Augmenter de 1'),
+      find.byTooltip('Renommer la colonne'),
+      find.byTooltip('Changer le type de la colonne'),
       find.text('Affichage : Grille'),
       find.text('Statut'),
       find.byTooltip('Options de la colonne Budget'),

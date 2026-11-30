@@ -471,7 +471,7 @@ void main() {
 
       expect(calendar, findsNothing);
       expect(await book.cell(0, 'Échéance'), DateValue(2026, 12, 12));
-      expect(editReference(ref), findsOne);
+      expect(editReference('Échéance:1'), findsOne);
     }, variant: linux);
 
     testWidgets('s\'ouvre sur la date en train d\'être tapée', (tester) async {
@@ -542,7 +542,7 @@ void main() {
       final other = '${(await book.column('Avancement')).letter}3';
       await click(tester, cell(other));
       expect(calendar, findsNothing, reason: 'cellule');
-      expect(editReference(other), findsOne);
+      expect(editReference('Avancement:3'), findsOne);
       expect(await book.cell(0, 'Échéance'), DateValue(2026, 12, 4));
     }, variant: linux);
   });

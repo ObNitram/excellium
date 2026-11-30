@@ -142,7 +142,7 @@ void main() {
         expect(await sheetNames(), ['Équipe', 'Suivi']);
         // La cellule est restée sélectionnée, et les raccourcis du classeur
         // fonctionnent de nouveau.
-        expect(editReference('A1'), findsOne);
+        expect(editReference('Tâche:1'), findsOne);
         await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
         await tester.sendKeyEvent(LogicalKeyboardKey.keyZ);
         await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
@@ -197,7 +197,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(field, findsNothing);
       expect(await sheetNames(), ['Équipe', 'Un']);
-      expect(editReference('A2'), findsOne);
+      expect(editReference('Tâche:2'), findsOne);
 
       await doubleClick(tester, 'Un');
       await tester.enterText(field, 'Deux');
@@ -545,7 +545,7 @@ void main() {
       await openTasks(tester);
       await tester.tap(cell('A2'));
       await tester.pumpAndSettle();
-      expect(editReference('A2'), findsOneWidget);
+      expect(editReference('Tâche:2'), findsOneWidget);
 
       await tester.tap(find.byTooltip('Options de la ligne 2'));
       await tester.pumpAndSettle();
