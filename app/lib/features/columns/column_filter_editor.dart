@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../app/theme.dart';
 import '../../shared/app_icons.dart';
+import '../../shared/app_ink_well.dart';
 import '../../shared/controls.dart';
 import '../../shared/segmented.dart';
 import '../grid/cell_format.dart';
@@ -346,7 +347,7 @@ class _DateButton extends StatelessWidget {
           borderRadius: BorderRadius.circular(6),
           side: const BorderSide(color: AppColors.fieldBorder),
         ),
-        child: InkWell(
+        child: AppInkWell(
           borderRadius: BorderRadius.circular(6),
           onTap: () async {
             final picked = await showDatePicker(

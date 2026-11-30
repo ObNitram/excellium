@@ -177,19 +177,25 @@ ThemeData buildTheme() {
       errorBorder: fieldBorder(color: AppColors.danger),
     ),
     textButtonTheme: TextButtonThemeData(
-      style: TextButton.styleFrom(
-        foregroundColor: AppColors.accent,
-        // Hauteur exacte, sans la réduction de la densité compacte.
-        visualDensity: VisualDensity.standard,
-        minimumSize: const Size(0, AppSizes.smallControl),
-        padding: const EdgeInsets.symmetric(horizontal: 10),
-        textStyle: const TextStyle(
-          fontSize: 13,
-          fontWeight: FontWeight.w600,
-          fontFamily: 'Inter',
-        ),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
-      ).copyWith(overlayColor: const WidgetStatePropertyAll(AppColors.hover)),
+      style:
+          TextButton.styleFrom(
+            foregroundColor: AppColors.accent,
+            // Hauteur exacte, sans la réduction de la densité compacte.
+            visualDensity: VisualDensity.standard,
+            minimumSize: const Size(0, AppSizes.smallControl),
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            textStyle: const TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              fontFamily: 'Inter',
+            ),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(6),
+            ),
+          ).copyWith(
+            overlayColor: const WidgetStatePropertyAll(AppColors.hover),
+            mouseCursor: _buttonCursor,
+          ),
     ),
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(
@@ -205,7 +211,14 @@ ThemeData buildTheme() {
           fontFamily: 'Inter',
         ),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
-      ),
+      ).copyWith(mouseCursor: _buttonCursor),
+    ),
+    outlinedButtonTheme: const OutlinedButtonThemeData(
+      style: ButtonStyle(mouseCursor: _buttonCursor),
+    ),
+    // Les boutons du sélecteur de date.
+    iconButtonTheme: const IconButtonThemeData(
+      style: ButtonStyle(mouseCursor: _buttonCursor),
     ),
     dialogTheme: const DialogThemeData(
       backgroundColor: AppColors.surface,
@@ -237,6 +250,11 @@ ThemeData buildTheme() {
     ),
   );
 }
+
+/// Une main sur un bouton, une flèche s'il est désactivé. Sans cela, sur
+/// ordinateur, les boutons gardent la flèche. Les zones cliquables qui ne sont
+/// pas des boutons de Material passent par `AppInkWell`, qui fait de même.
+const _buttonCursor = WidgetStateMouseCursor.clickable;
 
 /// Chiffres à chasse fixe partout, comme `font-variant-numeric:
 /// tabular-nums` dans la maquette : les nombres s'alignent en colonne.

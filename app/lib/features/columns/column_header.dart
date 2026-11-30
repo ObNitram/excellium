@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../app/theme.dart';
 import '../../shared/drag_data.dart';
 import '../../shared/app_icons.dart';
+import '../../shared/app_ink_well.dart';
 import '../../shared/controls.dart';
 import '../../shared/double_tap.dart';
 import '../../shared/name_field.dart';
@@ -143,7 +144,7 @@ class _ColumnHeaderState extends ConsumerState<ColumnHeader> {
                                 selected: columnSelected,
                                 label:
                                     'Sélectionner la colonne ${column.label}',
-                                child: InkWell(
+                                child: AppInkWell(
                                   onTap: _onTap,
                                   hoverColor: AppColors.hoverOnTint,
                                   child: Padding(
@@ -220,7 +221,7 @@ class _ColumnHeaderState extends ConsumerState<ColumnHeader> {
                         // fond de l'en-tête.
                         child: Material(
                           type: MaterialType.transparency,
-                          child: InkWell(
+                          child: AppInkWell(
                             onTap: toggle,
                             hoverColor: AppColors.hoverOnTint,
                             child: Lined(

@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../app/theme.dart';
 import '../../shared/app_icons.dart';
+import '../../shared/app_ink_well.dart';
 import '../../shared/pixel_lines.dart';
 import '../../shared/controls.dart';
 import '../../shared/popover.dart';
@@ -465,7 +466,7 @@ class _DropButton extends StatelessWidget {
         // Sans ce Material, le survol serait peint sous le fond de la barre.
         child: Material(
           type: MaterialType.transparency,
-          child: InkWell(
+          child: AppInkWell(
             onTap: onPressed,
             borderRadius: BorderRadius.circular(6),
             child: Container(
@@ -556,7 +557,7 @@ class _FontItem extends StatelessWidget {
       child: Material(
         color: selected ? AppColors.accentTint : Colors.transparent,
         borderRadius: BorderRadius.circular(6),
-        child: InkWell(
+        child: AppInkWell(
           onTap: onTap,
           borderRadius: BorderRadius.circular(6),
           child: Container(

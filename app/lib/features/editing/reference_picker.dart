@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../app/theme.dart';
 import '../../shared/app_icons.dart';
+import '../../shared/app_ink_well.dart';
 import '../../shared/controls.dart';
 import '../../shared/popover.dart';
 import '../../shared/providers.dart';
@@ -91,7 +92,7 @@ class ReferencePicker extends ConsumerWidget {
                       // fond du champ.
                       child: Material(
                         type: MaterialType.transparency,
-                        child: InkWell(
+                        child: AppInkWell(
                           onTap: toggle,
                           borderRadius: const BorderRadius.horizontal(
                             left: Radius.circular(5),
@@ -124,7 +125,7 @@ class ReferencePicker extends ConsumerWidget {
                       width: 420,
                       anchorBuilder: (context, toggle, _) => Semantics(
                         button: true,
-                        child: InkWell(
+                        child: AppInkWell(
                           onTap: toggle,
                           hoverColor: Colors.transparent,
                           mouseCursor: SystemMouseCursors.text,
