@@ -470,7 +470,7 @@ Fait :
   groupes repliables, ajout de ligne dans un groupe et une opération par
   colonne sur les lignes de groupe ;
 - colonne de type Formule ; cases de calcul sous la table, alignées sur les
-  colonnes, dans un volet réglable et repliable ;
+  colonnes, dans un volet réglable, replié à l'ouverture ;
 - affichages Grille, Kanban (à partir d'une colonne Catégorie unique) et
   Calendrier (à partir d'une colonne Date), avec glisser-déposer des lignes ;
 - dans le kanban, création d'une carte (une ligne) dans une étape et d'une

@@ -204,7 +204,8 @@ final sheetFormulasProvider = Provider.family<SheetFormulas, SheetId>((
 });
 
 /// Volet des cases de calcul, en bas de la grille : sa hauteur et s'il est
-/// replié. Réglage d'affichage, gardé le temps de la session.
+/// replié. Réglage d'affichage, gardé le temps de la session ; au départ, le
+/// volet est replié et toute la place va à la table.
 typedef CalcPaneState = ({double height, bool hidden});
 
 final calcPaneProvider = NotifierProvider<CalcPane, CalcPaneState>(
@@ -220,7 +221,7 @@ class CalcPane extends Notifier<CalcPaneState> {
   static const double collapseBelow = 14;
 
   @override
-  CalcPaneState build() => (height: defaultHeight, hidden: false);
+  CalcPaneState build() => (height: defaultHeight, hidden: true);
 
   void setHeight(double height) => state = (
     height: height.clamp(minHeight, maxHeight).toDouble(),
