@@ -4,10 +4,13 @@ import 'package:material_ui/material_ui.dart';
 
 import 'app/excellium_app.dart';
 import 'app/startup_error_app.dart';
+import 'bootstrap/assistant.dart';
 import 'bootstrap/file_dialogs.dart';
 import 'bootstrap/formulas.dart';
 import 'bootstrap/fractional_scale.dart';
 import 'bootstrap/storage.dart';
+import 'features/assistant/api_key_store.dart';
+import 'features/assistant/assistant_chat.dart';
 import 'features/files/file_dialogs.dart';
 import 'shared/providers.dart';
 
@@ -32,6 +35,8 @@ Future<void> main() async {
         storeProvider.overrideWithValue(store),
         formulaEngineProvider.overrideWithValue(createFormulaEngine()),
         fileDialogsProvider.overrideWithValue(const SystemFileDialogs()),
+        assistantEngineProvider.overrideWithValue(createAssistantEngine()),
+        apiKeyStoreProvider.overrideWithValue(const SystemApiKeyStore()),
       ],
       child: const ExcelliumApp(),
     ),

@@ -8,6 +8,8 @@ import '../../shared/app_icons.dart';
 import '../../shared/app_ink_well.dart';
 import '../../shared/popover.dart';
 import '../../shared/providers.dart';
+import '../assistant/api_key_dialog.dart';
+import '../assistant/assistant_chat.dart';
 import '../columns/delete_column.dart';
 import '../files/workbook_file_actions.dart';
 import '../grid/column_type_ui.dart';
@@ -34,6 +36,7 @@ class WorkbookMenuBar extends StatelessWidget {
         _Menu(label: 'Insertion', entries: _insert),
         _Menu(label: 'Format', entries: _format),
         _Menu(label: 'Données', entries: _data),
+        _Menu(label: 'Assistant', entries: _assistant),
       ],
     );
   }
@@ -450,6 +453,39 @@ List<Widget> _data(
       onTap: spec.query.isEmpty && spec.groupBy == null
           ? null
           : view.clearCriteria,
+    ),
+  ];
+}
+
+List<Widget> _assistant(
+  BuildContext screen,
+  WidgetRef watch,
+  WidgetRef act,
+  VoidCallback close,
+) {
+  final isOpen = watch.watch(assistantPanelOpenProvider);
+  final chat = watch.watch(assistantChatProvider);
+  return [
+    _item(
+      label: 'Afficher l\'assistant',
+      icon: AppIcons.assistant,
+      checked: isOpen,
+      close: close,
+      onTap: act.read(assistantPanelOpenProvider.notifier).toggle,
+    ),
+    _item(
+      label: 'Nouvelle conversation',
+      icon: AppIcons.plus,
+      close: close,
+      onTap: chat.entries.isEmpty
+          ? null
+          : act.read(assistantChatProvider.notifier).startNewConversation,
+    ),
+    _divider,
+    _item(
+      label: 'Clé API Anthropic…',
+      close: close,
+      onTap: () => showApiKeyDialog(screen),
     ),
   ];
 }

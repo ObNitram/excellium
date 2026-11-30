@@ -4,7 +4,7 @@ Un tableur à colonnes typées (texte, nombre, pourcentage, date, durée, catég
 
 ## Organisation
 
-Le dépôt est un espace de travail Dart composé de cinq paquets. Les dépendances ne vont que dans un sens : l'application et le stockage dépendent du cœur, jamais l'inverse.
+Le dépôt est un espace de travail Dart composé de sept paquets. Les dépendances ne vont que dans un sens : l'application et le stockage dépendent du cœur, jamais l'inverse.
 
 | Paquet | Rôle | Dépend de |
 |---|---|---|
@@ -12,7 +12,9 @@ Le dépôt est un espace de travail Dart composé de cinq paquets. Les dépendan
 | `packages/excellium_storage_drift` | Implémentation SQLite des interfaces de stockage, avec Drift | `excellium_core`, `drift` |
 | `packages/excellium_formula` | Moteur de formules : implémente l'interface `FormulaEngine` du cœur | `excellium_core` |
 | `packages/excellium_store_contract` | Suite de tests que tout moteur de stockage doit réussir | `excellium_core`, `test` |
-| `app` | Interface Flutter et état (Riverpod) | `excellium_core`, et les moteurs concrets (stockage, formules) **uniquement** dans `lib/bootstrap/` |
+| `packages/excellium_assistant` | Assistant en Dart pur : les outils par lesquels un modèle lit et modifie le classeur, et l'interface `AssistantEngine` du moteur qui les lui présente | `excellium_core` |
+| `packages/excellium_assistant_genkit` | Moteur de l'assistant : implémente `AssistantEngine` avec Genkit et les modèles d'Anthropic | `excellium_assistant`, `genkit`, `genkit_anthropic` |
+| `app` | Interface Flutter et état (Riverpod) | `excellium_core`, `excellium_assistant`, et les moteurs concrets (stockage, formules, assistant) **uniquement** dans `lib/bootstrap/` |
 
 ### Le cœur (`excellium_core`)
 
@@ -30,7 +32,8 @@ Le dépôt est un espace de travail Dart composé de cinq paquets. Les dépendan
 lib/
   main.dart            racine de composition : ouvre le stockage et l'injecte
   bootstrap/           seul dossier autorisé à connaître Drift, le moteur de
-                       formules concret et les boîtes de fichiers du système
+                       formules concret, les boîtes de fichiers du système,
+                       Genkit et le trousseau du système
   app/                 MaterialApp, thème, écran d'erreur de démarrage
   shared/              providers du stockage, pictogrammes, panneau flottant,
                        boutons et cases à cocher, glisser-déposer, calendrier
@@ -50,6 +53,8 @@ lib/
     views/             vue en cours, vues enregistrées, barre de vue
     kanban/            affichage Kanban
     calendar/          affichage Calendrier
+    assistant/         panneau de conversation, clé API, état de la
+                       conversation
 web/                   page d'accueil de la version navigateur, et les deux
                        fichiers dont le stockage a besoin (voir « Dans un
                        navigateur »)
@@ -131,6 +136,55 @@ Une fonction ligne à ligne étend `RowFunction` de la même façon. On peut aus
 ### Changer de moteur de formules
 
 Écrire une classe qui implémente `FormulaEngine` (`evaluate` et `functions`) et la renvoyer depuis `app/lib/bootstrap/formulas.dart`. Le moteur ne connaît ni les feuilles ni les cellules : il reçoit un texte et un `FormulaScope` qui lui donne des séries de nombres, et rend un `FormulaOutcome`. Le cœur (`SheetFormulas`) et l'interface ne changent pas.
+
+## Assistant
+
+Un panneau à droite du classeur (bouton « Assistant » de la barre de titre, ou menu Assistant) permet de demander à un modèle d'Anthropic de décrire le classeur ou de le modifier. Le modèle ne voit et ne change le classeur qu'à travers des outils ; il les appelle autant de fois qu'il le faut, puis répond.
+
+- Les demandes partent de l'ordinateur de l'utilisateur vers l'API d'Anthropic, avec sa propre clé : il n'y a pas de serveur intermédiaire.
+- Les outils passent par `WorkbookService`, comme l'interface : les règles du classeur s'appliquent au modèle, et tout ce qu'il change pendant une réponse s'annule d'un seul Ctrl+Z.
+- Un outil ne fait jamais échouer la réponse : une valeur refusée ou un identifiant inconnu est expliqué au modèle, qui corrige son appel.
+- Changer de modèle (menu du panneau) commence une nouvelle conversation. La conversation n'est pas gardée d'une session à l'autre.
+
+Les outils actuels : `get_workbook_structure` (feuilles et colonnes), `read_rows` (cellules, valeurs des formules et libellés des références compris), `create_sheet`, `add_column`, `rename_column`, `change_column_type`, `add_rows` et `set_cells`. Le modèle désigne les feuilles et les colonnes par leur identifiant, et les lignes par le numéro affiché dans la grille.
+
+### Ajouter un outil
+
+Dans `packages/excellium_assistant`, écrire un fichier dans `lib/src/tools/` et l'ajouter à la liste `workbookTools` (`lib/src/workbook_tools.dart`). Rien d'autre n'est à modifier : le moteur présente au modèle tous les outils de la liste, et le panneau affiche leur libellé pendant qu'ils tournent.
+
+```dart
+AssistantTool renameSheet(WorkbookToolContext context) => AssistantTool(
+  name: 'rename_sheet',
+  // Read by the model: says when to use the tool and what it returns.
+  description: 'Changes the name of a sheet, shown on its tab.',
+  inputSchema: ToolSchema.object(
+    properties: {
+      'sheet_id': ToolSchema.string('Identifier of the sheet.'),
+      'name': ToolSchema.string('New name.'),
+    },
+    required: ['sheet_id', 'name'],
+  ),
+  // Shown to the user while the tool runs.
+  activityLabel: 'Renommage d\'une feuille',
+  run: (input) async {
+    final sheet = await context.sheet(input.string('sheet_id'));
+    await context.service.renameSheet(sheet, input.string('name'));
+    return {'sheet_id': sheet.id.value, 'name': input.string('name')};
+  },
+);
+```
+
+`ToolInput` vérifie ce que le modèle envoie, et `context.sheet` ou `context.column` retrouvent une feuille ou une colonne par son identifiant ; tous lèvent une `ToolRejection`, dont le message est rendu au modèle. Un outil qui écrit plusieurs fois le fait dans `context.atomically` : tout est enregistré, ou rien. Les consignes générales données au modèle sont dans `lib/src/assistant_instructions.dart`.
+
+### Changer de moteur
+
+Écrire une classe qui implémente `AssistantEngine` (la liste des modèles proposés et `startConversation`) et la renvoyer depuis `app/lib/bootstrap/assistant.dart`. Le moteur reçoit les consignes, les outils et, à chaque message, la clé ; il rend le texte de la réponse au fil de l'eau et signale le début et la fin de chaque appel d'outil. Les outils et le panneau ne changent pas. Le test `app/test/architecture_test.dart` échoue si un fichier hors de `lib/bootstrap/` importe Genkit.
+
+### La clé API
+
+Elle se saisit dans le menu Assistant (« Clé API Anthropic… ») ou depuis le panneau, et se remplace ou se supprime au même endroit. Elle est rangée par le paquet `flutter_secure_storage`, derrière l'interface `ApiKeyStore` (`app/lib/features/assistant/`) : trousseau de session sous macOS, gestionnaire d'identifiants sous Windows, service de secrets (GNOME Keyring, KWallet) sous Linux. Dans un navigateur, elle est chiffrée dans le stockage du site, à côté de ce qui sert à la déchiffrer : elle n'y est pas plus à l'abri que le reste des données du site.
+
+Compiler l'application sous Linux demande désormais les fichiers de développement de libsecret (`libsecret-1-dev` sous Debian et Ubuntu, `libsecret-devel` sous Fedora).
 
 ## Commandes
 
@@ -251,6 +305,7 @@ Avant chaque modification, `WorkbookService` demande à son `UndoHistory` (`exce
 
 - Une action composée (créer une feuille avec ses colonnes et ses lignes) s'annule d'un coup.
 - Une formule ou une case de calcul tapée lettre par lettre s'annule d'un coup : les enregistrements de même clé, à moins de deux secondes d'intervalle, sont fusionnés.
+- Tout ce que l'assistant change pendant une réponse s'annule d'un coup (`UndoHistory.group`), quel que soit le nombre d'outils appelés. Une modification faite à la main pendant qu'il répond fait partie de la même étape.
 - Valider une cellule sans la changer, ou une suppression refusée, ne crée pas d'étape.
 - L'historique garde les 100 dernières modifications, le temps de la session.
 - La vue en cours (tri, filtres, regroupement, colonnes masquées) n'en fait pas partie : c'est un réglage d'affichage.
@@ -300,7 +355,7 @@ Fait :
 - feuilles en onglets : ajout, déplacement par glisser-déposer, renommage (double-clic ou menu de l'onglet), suppression ;
 - colonnes typées avec changement de type et conversion des valeurs, renommage (double-clic sur l'en-tête), largeur réglable, déplacement par glisser-déposer, suppression (menu de la colonne), hauteur des lignes réglable, suppression d'une ligne (clic sur son numéro) ;
 - sélection d'une cellule ou d'une colonne entière (clic sur l'en-tête) ;
-- barre de titre avec les menus Fichier, Édition, Affichage, Insertion, Format et Données ;
+- barre de titre avec les menus Fichier, Édition, Affichage, Insertion, Format, Données et Assistant ;
 - annuler et rétablir (boutons, menu, Ctrl+Z / Ctrl+Y) ;
 - zoom de la feuille de 50 à 200 % (menu, Ctrl++ / Ctrl+- / Ctrl+0) ;
 - barre de style, limitée aux réglages qui ont un sens pour le type : police (Inter, Liberation Serif, JetBrains Mono) et taille, gras, italique, souligné, couleur du texte, couleur de fond, bordure, alignement, retour à la ligne, format des nombres (décimales, €, pourcentage), booléen en case à cocher, interrupteur ou texte, pourcentage en valeur ou en barre de progression ; par colonne ou par cellule ;
@@ -315,7 +370,8 @@ Fait :
 - affichages Grille, Kanban (à partir d'une colonne Catégorie unique) et Calendrier (à partir d'une colonne Date), avec glisser-déposer des lignes ;
 - dans le kanban, création d'une carte (une ligne) dans une étape et d'une étape (une catégorie de la colonne) ;
 - enregistrer une copie du classeur dans un fichier `.excellium` et ouvrir un tel fichier (menu Fichier) ;
-- persistance SQLite, avec migration du schéma, sur le bureau comme dans un navigateur.
+- persistance SQLite, avec migration du schéma, sur le bureau comme dans un navigateur ;
+- assistant : conversation avec un modèle d'Anthropic qui décrit le classeur, crée des feuilles et des colonnes, renomme ou change le type d'une colonne, ajoute des lignes et modifie des cellules (voir « Assistant »).
 
 Pas encore fait :
 
@@ -323,4 +379,5 @@ Pas encore fait :
 - copier-coller, sélection de plusieurs cellules, navigation au clavier dans la grille, fusion de cellules ;
 - la hauteur d'une ligne ne s'adapte pas à une grande police ou au retour à la ligne : on la règle à la main ;
 - formules : pas de texte, de condition (`Si`) ni de référence d'une case de calcul à une autre ; la hauteur du volet de calcul et les groupes repliés ne sont pas mémorisés d'une session à l'autre ;
-- import et export vers d'autres formats (CSV, tableur).
+- import et export vers d'autres formats (CSV, tableur) ;
+- assistant : pas d'outil pour supprimer, trier, filtrer, mettre en forme, écrire une formule ou lier deux feuilles ; pas de confirmation avant une action ; les réponses s'affichent en texte brut.

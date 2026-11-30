@@ -16,6 +16,11 @@ void main() {
     // So are the system file dialogs: screens go through the `FileDialogs`
     // interface.
     'package:file_selector/',
+    // So are the framework and the provider behind the assistant, and the
+    // place where the system keeps its key.
+    'package:excellium_assistant_genkit/',
+    'package:genkit',
+    'package:flutter_secure_storage',
   ];
 
   test('seul lib/bootstrap/ importe les moteurs concrets', () {
@@ -76,5 +81,6 @@ void main() {
     expect(File('lib/bootstrap/storage.dart').existsSync(), isTrue);
     expect(File('lib/bootstrap/formulas.dart').existsSync(), isTrue);
     expect(File('lib/bootstrap/file_dialogs.dart').existsSync(), isTrue);
+    expect(File('lib/bootstrap/assistant.dart').existsSync(), isTrue);
   });
 }

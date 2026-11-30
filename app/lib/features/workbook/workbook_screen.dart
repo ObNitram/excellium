@@ -8,11 +8,14 @@ import 'package:flutter/services.dart';
 import '../../shared/app_icons.dart';
 import '../../shared/pixel_lines.dart';
 import '../../shared/controls.dart';
+import '../../shared/popover.dart';
 import '../../shared/workbook_fields.dart';
 import '../../shared/providers.dart';
 
 import 'package:excellium_core/excellium_core.dart';
 
+import '../assistant/assistant_chat.dart';
+import '../assistant/assistant_panel.dart';
 import '../calendar/calendar_view.dart';
 import '../editing/edit_bar.dart';
 import '../grid/sheet_grid.dart';
@@ -47,6 +50,7 @@ class _WorkbookScreenState extends ConsumerState<WorkbookScreen> {
     final active = ref.watch(activeSheetProvider);
 
     final zoom = ref.watch(zoomProvider);
+    final assistantIsOpen = ref.watch(assistantPanelOpenProvider);
     return Scaffold(
       // A separate focus scope: when the focused field disappears (a whole
       // column gets selected), the focus comes back here and the shortcuts keep
@@ -60,31 +64,50 @@ class _WorkbookScreenState extends ConsumerState<WorkbookScreen> {
             // The bars are a whole number of pixels, so that the sheet starts
             // on a whole pixel.
             const PixelHeight(child: _TitleBar()),
-            const PixelHeight(child: StyleBar()),
-            const PixelHeight(child: EditBar()),
-            if (active != null)
-              PixelHeight(
-                key: ValueKey(active.id),
-                child: ViewBar(sheet: active),
-              ),
             Expanded(
-              child: sheets.when(
-                loading: () => const Center(child: CircularProgressIndicator()),
-                error: (error, _) => Center(
-                  child: Text('Le classeur n\'a pas pu être chargé : $error'),
-                ),
-                data: (_) => active == null
-                    ? const SizedBox.shrink()
-                    : _Zoomed(
-                        zoom: zoom,
-                        child: _SheetBody(
-                          key: ValueKey(active.id),
-                          sheet: active,
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        const PixelHeight(child: StyleBar()),
+                        const PixelHeight(child: EditBar()),
+                        if (active != null)
+                          PixelHeight(
+                            key: ValueKey(active.id),
+                            child: ViewBar(sheet: active),
+                          ),
+                        Expanded(
+                          child: sheets.when(
+                            loading: () => const Center(
+                              child: CircularProgressIndicator(),
+                            ),
+                            error: (error, _) => Center(
+                              child: Text(
+                                'Le classeur n\'a pas pu être chargé : $error',
+                              ),
+                            ),
+                            data: (_) => active == null
+                                ? const SizedBox.shrink()
+                                : _Zoomed(
+                                    zoom: zoom,
+                                    child: _SheetBody(
+                                      key: ValueKey(active.id),
+                                      sheet: active,
+                                    ),
+                                  ),
+                          ),
                         ),
-                      ),
+                        const PixelHeight(child: SheetTabs()),
+                      ],
+                    ),
+                  ),
+                  if (assistantIsOpen) const AssistantPanel(),
+                ],
               ),
             ),
-            const PixelHeight(child: SheetTabs()),
           ],
         ),
       ),
@@ -191,8 +214,12 @@ class _Zoomed extends StatelessWidget {
 class _TitleBar extends StatelessWidget {
   const _TitleBar();
 
+  /// Below this width, the button of the assistant keeps only its icon.
+  static const double _narrowWidth = 900;
+
   @override
   Widget build(BuildContext context) {
+    final isNarrow = MediaQuery.sizeOf(context).width < _narrowWidth;
     return LinedBox(
       height: AppSizes.titleBarHeight,
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
@@ -225,8 +252,51 @@ class _TitleBar extends StatelessWidget {
           const SizedBox(width: 12),
           const VSeparator(),
           const SizedBox(width: 12),
-          const WorkbookMenuBar(),
+          // In a window too narrow for all the menus, they scroll rather than
+          // overflow.
+          const Expanded(
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: WorkbookMenuBar(),
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          _AssistantButton(showsLabel: !isNarrow),
         ],
+      ),
+    );
+  }
+}
+
+class _AssistantButton extends ConsumerWidget {
+  const _AssistantButton({required this.showsLabel});
+
+  final bool showsLabel;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final isOpen = ref.watch(assistantPanelOpenProvider);
+    final tooltip = isOpen ? 'Fermer l\'assistant' : 'Ouvrir l\'assistant';
+    final toggle = ref.read(assistantPanelOpenProvider.notifier).toggle;
+    if (!showsLabel) {
+      return IconBtn(
+        tooltip: tooltip,
+        icon: AppIcons.assistant,
+        on: isOpen,
+        onPressed: toggle,
+      );
+    }
+    return Tooltip(
+      message: tooltip,
+      child: BarButton(
+        label: 'Assistant',
+        icon: AppIcons.assistant,
+        dropdown: false,
+        accent: isOpen,
+        onPressed: toggle,
       ),
     );
   }
