@@ -7,8 +7,10 @@ import '../model/row.dart';
 import '../model/sheet.dart';
 import '../model/style.dart';
 import '../model/view.dart';
+import '../model/workbook_content.dart';
 import '../ports/store.dart';
 import 'undo_history.dart';
+import 'workbook_exchange.dart';
 
 /// Cas d'usage du classeur : les règles qui enchaînent plusieurs opérations
 /// de stockage. L'interface n'appelle jamais les dépôts pour ces actions.
@@ -67,6 +69,25 @@ final class WorkbookService {
 
   /// Rétablit la dernière modification annulée. Faux s'il n'y en a pas.
   Future<bool> redo() => history.redo();
+
+  /// Tout le contenu du classeur, pour l'écrire dans un fichier (voir
+  /// `encodeWorkbookFile`).
+  Future<WorkbookContent> exportWorkbook() => readWorkbook(_store);
+
+  /// Remplace tout le classeur par [content], lu dans un fichier.
+  ///
+  /// Le remplacement est atomique et s'annule d'un coup. Les identifiants
+  /// sont renouvelés, et ce que [content] a d'incohérent est laissé de côté
+  /// (une valeur qui ne convient pas à sa colonne, une référence vers une
+  /// ligne absente). [content] doit avoir au moins une feuille.
+  Future<void> replaceWorkbook(WorkbookContent content) {
+    if (content.sheets.isEmpty) {
+      throw ArgumentError.value(content, 'content', 'aucune feuille');
+    }
+    return _change(
+      () => _store.transaction(() => writeWorkbook(_store, content)),
+    );
+  }
 
   static const int defaultColumnCount = 6;
   static const int defaultRowCount = 20;

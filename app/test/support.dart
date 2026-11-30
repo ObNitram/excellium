@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:excellium_app/app/excellium_app.dart';
+import 'package:excellium_app/features/files/file_dialogs.dart';
 import 'package:excellium_app/shared/providers.dart';
 import 'package:excellium_core/excellium_core.dart';
 import 'package:excellium_core/memory.dart';
@@ -192,6 +193,7 @@ Future<ProviderContainer> pumpApp(
   WidgetTester tester,
   ExcelliumStore store, {
   Size size = const Size(1600, 1000),
+  FileDialogs? fileDialogs,
 }) async {
   await tester.runAsync(loadAppFonts);
   tester.view.physicalSize = size;
@@ -202,6 +204,8 @@ Future<ProviderContainer> pumpApp(
       overrides: [
         storeProvider.overrideWithValue(store),
         formulaEngineProvider.overrideWithValue(ExcelliumFormulaEngine()),
+        if (fileDialogs != null)
+          fileDialogsProvider.overrideWithValue(fileDialogs),
       ],
       child: const ExcelliumApp(),
     ),

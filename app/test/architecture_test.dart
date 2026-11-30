@@ -14,6 +14,9 @@ void main() {
     'package:sqlite3/',
     // Le moteur de formules se remplace de la même façon.
     'package:excellium_formula/',
+    // Les boîtes de fichiers du système aussi : les écrans passent par
+    // l'interface `FileDialogs`.
+    'package:file_selector/',
   ];
 
   test('seul lib/bootstrap/ importe les moteurs concrets', () {
@@ -48,5 +51,6 @@ void main() {
     expect(checked.length, greaterThan(5));
     expect(File('lib/bootstrap/storage.dart').existsSync(), isTrue);
     expect(File('lib/bootstrap/formulas.dart').existsSync(), isTrue);
+    expect(File('lib/bootstrap/file_dialogs.dart').existsSync(), isTrue);
   });
 }

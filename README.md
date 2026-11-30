@@ -27,6 +27,8 @@ du cœur, jamais l'inverse.
   (`parseCellInput`), conversion lors d'un changement de type, tri et filtres
   (`applyRowQuery`), style effectif d'une cellule (`resolveStyle`), catégories
   d'une colonne, libellé et recherche des lignes référencées.
+- `logic/workbook_file.dart` : le format de fichier d'un classeur (voir
+  « Fichiers »).
 - `logic/formulas.dart` : `SheetFormulas` relie colonnes et lignes au moteur
   de formules (colonnes Formule, dépendances entre elles, cases de calcul) ;
   `logic/grouping.dart` répartit les lignes en groupes.
@@ -46,13 +48,14 @@ du cœur, jamais l'inverse.
 ```
 lib/
   main.dart            racine de composition : ouvre le stockage et l'injecte
-  bootstrap/           seul dossier autorisé à connaître Drift et le moteur
-                       de formules concret
+  bootstrap/           seul dossier autorisé à connaître Drift, le moteur de
+                       formules concret et les boîtes de fichiers du système
   app/                 MaterialApp, thème, écran d'erreur de démarrage
   shared/              providers du stockage, pictogrammes, panneau flottant,
                        boutons et cases à cocher, glisser-déposer
   features/
     workbook/          écran principal, onglets, feuille active
+    files/             ouvrir un fichier de classeur, en enregistrer une copie
     grid/              grille, rendu des cellules, sélection, lignes de
                        groupe, volet des cases de calcul
     columns/           en-tête de colonne, menu, filtre, renommage
@@ -266,6 +269,61 @@ dessine à cette échelle, et le lanceur fait afficher l'image pixel pour pixel
   `linux/runner/CMakeLists.txt` et `my_application.cc`, et revenir à
   `WidgetsFlutterBinding` dans `main.dart`.
 
+## Fichiers
+
+Le menu Fichier enregistre une copie du classeur dans un fichier
+`.excellium` (dans un navigateur : le télécharge) et ouvre un tel fichier.
+
+- **Enregistrer une copie** écrit tout le classeur : feuilles, colonnes,
+  lignes, cellules, styles, formules, cases de calcul et vues enregistrées.
+  Le classeur reste dans l'application ; le fichier n'est pas mis à jour par
+  les modifications suivantes.
+- **Ouvrir un fichier** remplace tout le classeur par le contenu du fichier,
+  après confirmation. Ctrl+Z rend l'ancien classeur.
+- Un fichier qui n'est pas un classeur, qui vient d'une version plus récente
+  ou qui n'a aucune feuille lisible est refusé, et le classeur reste tel quel.
+
+Le format (`excellium_core`, `logic/workbook_file.dart`) est du JSON, écrit
+par `encodeWorkbookFile` et relu par `decodeWorkbookFile` :
+
+```json
+{
+  "format": "excellium",
+  "version": 1,
+  "sheets": [
+    {
+      "id": "…",
+      "name": "Dépenses",
+      "columns": [
+        { "id": "c1", "name": "Montant", "type": "number", "width": 150.0 }
+      ],
+      "rows": [
+        { "id": "r1", "cells": { "c1": { "type": "number", "value": 12.5 } } }
+      ]
+    }
+  ]
+}
+```
+
+- L'ordre des listes est celui de l'affichage. Le même classeur donne
+  toujours le même fichier.
+- Les identifiants ne servent qu'à l'intérieur du fichier (cellules,
+  références entre feuilles, vues). À l'ouverture, le classeur en reçoit de
+  nouveaux.
+- La lecture est tolérante sur les détails : une valeur, un style ou un
+  filtre illisible est laissé de côté, un type de colonne inconnu devient
+  Texte. Une valeur qui ne convient pas au type de sa colonne n'est pas
+  reprise.
+- Ce format ne dépend pas du moteur de stockage : `WorkbookService`
+  (`exportWorkbook`, `replaceWorkbook`) ne passe que par les dépôts, et la
+  suite de contrat vérifie l'aller-retour pour chaque moteur.
+- Un changement incompatible du format demande d'augmenter
+  `workbookFileVersion` et de continuer à lire les versions précédentes.
+
+Les boîtes « Ouvrir » et « Enregistrer » sont celles du système (paquet
+`file_selector`), derrière l'interface `FileDialogs`
+(`app/lib/features/files/`) ; les tests la remplacent par une fausse.
+
 ## Annuler et rétablir
 
 Avant chaque modification, `WorkbookService` demande à son `UndoHistory`
@@ -349,6 +407,8 @@ Fait :
   Calendrier (à partir d'une colonne Date), avec glisser-déposer des lignes ;
 - dans le kanban, création d'une carte (une ligne) dans une étape et d'une
   étape (une catégorie de la colonne) ;
+- enregistrer une copie du classeur dans un fichier `.excellium` et ouvrir
+  un tel fichier (menu Fichier) ;
 - persistance SQLite, avec migration du schéma.
 
 Pas encore fait :
@@ -362,4 +422,4 @@ Pas encore fait :
   calcul à une autre ; la hauteur du volet de calcul et les groupes repliés ne
   sont pas mémorisés d'une session à l'autre ;
 - sélecteur de date en français (il s'affiche en anglais) ;
-- import et export.
+- import et export vers d'autres formats (CSV, tableur).

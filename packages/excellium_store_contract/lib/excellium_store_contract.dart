@@ -719,5 +719,124 @@ void runStoreContractTests(
         }
       });
     });
+
+    group('fichier de classeur', () {
+      test('un classeur écrit dans un fichier se rouvre à l\'identique dans '
+          'un autre stockage', () async {
+        final service = WorkbookService(store);
+        final team = await service.createSheet(
+          name: 'Équipe',
+          columnCount: 1,
+          rowCount: 2,
+        );
+        final name = (await store.columns.getColumns(team.id)).single;
+        final people = await store.rows.getRows(team.id);
+        await store.rows.setCell(people[0].id, name.id, const TextValue('A'));
+        await store.rows.setCell(people[1].id, name.id, const TextValue('B'));
+
+        final tasks = await service.createSheet(
+          name: 'Tâches',
+          columnCount: 8,
+          rowCount: 2,
+        );
+        const types = [
+          ColumnType.text,
+          ColumnType.number,
+          ColumnType.date,
+          ColumnType.duration,
+          ColumnType.multiCategory,
+          ColumnType.boolean,
+          ColumnType.reference,
+          ColumnType.formula,
+        ];
+        for (final (index, type) in types.indexed) {
+          await service.changeColumnType(
+            (await store.columns.getColumns(tasks.id))[index],
+            type,
+          );
+        }
+        var columns = await store.columns.getColumns(tasks.id);
+        await service.configureReference(
+          columns[6],
+          ReferenceConfig(
+            targetSheetId: team.id,
+            cardinality: Cardinality.many,
+            searchColumnIds: [name.id],
+          ),
+        );
+        await service.setFormula(columns[7], '[B] × 2');
+        columns = await store.columns.getColumns(tasks.id);
+        await service.setCalcCell(columns[1], 2, '=SOMME([B])');
+        await service.styleColumn(
+          columns[1],
+          const CellStyle(bold: true, decimals: 2, textColor: 0xFF1C2026),
+        );
+        await service.resizeColumn(columns[0], 155.33203125);
+        final rows = await store.rows.getRows(tasks.id);
+        final values = <CellValue>[
+          const TextValue('Maquette'),
+          const NumberValue(1200.5),
+          DateValue(2026, 12, 4),
+          const DurationValue(Duration(hours: 6, minutes: 30)),
+          CategoryValue(['Design', 'Urgent']),
+          const BoolValue(true),
+          ReferenceValue([people[1].id, people[0].id]),
+        ];
+        for (final (index, value) in values.indexed) {
+          await store.rows.setCell(rows[0].id, columns[index].id, value);
+        }
+        await service.styleCell(
+          rows[0],
+          columns[0],
+          const CellStyle(italic: true, fillColor: 0xFFFFF4C2),
+        );
+        await service.resizeRow(rows[1], 44.5);
+        await service.saveView(
+          tasks.id,
+          ViewSpec(
+            layout: ViewLayout.calendar(columns[2].id),
+            query: RowQuery(
+              sort: SortSpec(columns[1].id, ascending: false),
+              filters: {
+                columns[6].id: ReferenceAnyOf([people[1].id]),
+              },
+            ),
+            hiddenColumnIds: [columns[3].id],
+            groupBy: columns[4].id,
+          ),
+          name: 'Suivi',
+        );
+
+        final file = encodeWorkbookFile(await service.exportWorkbook());
+        final other = await open();
+        addTearDown(other.close);
+        final otherService = WorkbookService(other);
+        await otherService.createSheet(name: 'À remplacer');
+        await otherService.replaceWorkbook(decodeWorkbookFile(file));
+        final reopened = encodeWorkbookFile(
+          await otherService.exportWorkbook(),
+        );
+
+        // Même contenu, aux identifiants près : chacun est remplacé par son
+        // rang d'apparition dans le fichier.
+        String shape(String text) {
+          final seen = <String, String>{};
+          return text.replaceAllMapped(
+            RegExp(
+              '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}',
+            ),
+            (match) => seen.putIfAbsent(match[0]!, () => '#${seen.length}'),
+          );
+        }
+
+        expect(shape(reopened), shape(file));
+        expect(reopened, isNot(file));
+        expect(reopened, contains('"Suivi"'));
+
+        // Annuler rend l'ancien classeur.
+        await otherService.undo();
+        expect((await other.sheets.getSheets()).single.name, 'À remplacer');
+      });
+    });
   });
 }
