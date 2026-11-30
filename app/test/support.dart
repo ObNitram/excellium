@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:excellium_app/app/excellium_app.dart';
+import 'package:excellium_app/features/assistant/api_key_store.dart';
 import 'package:excellium_app/features/editing/edit_bar.dart';
 import 'package:excellium_app/features/files/file_dialogs.dart';
 import 'package:excellium_app/shared/providers.dart';
@@ -203,6 +204,7 @@ Future<ProviderContainer> pumpApp(
       overrides: [
         storeProvider.overrideWithValue(store),
         formulaEngineProvider.overrideWithValue(ExcelliumFormulaEngine()),
+        apiKeyStoreProvider.overrideWithValue(InMemoryApiKeyStore()),
         if (fileDialogs != null)
           fileDialogsProvider.overrideWithValue(fileDialogs),
       ],

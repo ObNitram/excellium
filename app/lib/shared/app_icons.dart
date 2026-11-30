@@ -145,6 +145,12 @@ abstract final class AppIcons {
   static const error = AppIconData(
     'M8 2.5a5.5 5.5 0 100 11 5.5 5.5 0 000-11zM8 5.2v3.3M8 10.8v.01',
   );
+  static const assistant = AppIconData(
+    'M7 2.5l1.3 3.7L12 7.5 8.3 8.8 7 12.5 5.7 8.8 2 7.5l3.7-1.3zM12.5 '
+    '10.5v3M11 12h3',
+  );
+  static const send = AppIconData('M8 13V3M4 7l4-4 4 4', strokeWidth: 1.75);
+  static const stop = AppIconData('M5 5h6v6H5z', filled: true);
 }
 
 /// [color] defaults to the one of the icon theme, like an [Icon].
