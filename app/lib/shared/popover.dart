@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../app/theme.dart';
 import 'app_icons.dart';
+import 'app_ink_well.dart';
 import 'pixel_lines.dart';
 
 /// Un bouton qui ouvre un panneau flottant sous lui.
@@ -307,7 +308,7 @@ class PanelItem extends StatelessWidget {
       child: Material(
         color: selected ? AppColors.accentTint : Colors.transparent,
         borderRadius: BorderRadius.circular(radius),
-        child: InkWell(
+        child: AppInkWell(
           onTap: onTap,
           borderRadius: BorderRadius.circular(radius),
           child: Container(
@@ -407,7 +408,7 @@ class BarButton extends StatelessWidget {
             color: accent ? AppColors.accent : AppColors.fieldBorder,
           ),
         ),
-        child: InkWell(
+        child: AppInkWell(
           onTap: onPressed,
           borderRadius: BorderRadius.circular(6),
           child: Container(

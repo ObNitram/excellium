@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../app/theme.dart';
 import 'app_icons.dart';
+import 'app_ink_well.dart';
 import 'pixel_lines.dart';
 
 /// Bouton carré de 32 px des barres (gras, alignement, effacer…). Allumé, il
@@ -62,7 +63,7 @@ class IconBtn extends StatelessWidget {
                 ? const BorderSide(color: AppColors.fieldBorder)
                 : BorderSide.none,
           ),
-          child: InkWell(
+          child: AppInkWell(
             onTap: onPressed,
             hoverColor: hoverColor,
             borderRadius: BorderRadius.circular(6),
@@ -233,7 +234,7 @@ class CheckRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return InkWell(
+    return AppInkWell(
       onTap: () => onChanged(!checked),
       borderRadius: BorderRadius.circular(6),
       child: Container(

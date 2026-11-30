@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../app/theme.dart';
 import '../../shared/app_icons.dart';
+import '../../shared/app_ink_well.dart';
 import '../../shared/controls.dart';
 import '../../shared/double_tap.dart';
 import '../../shared/drag_data.dart';
@@ -177,7 +178,7 @@ class _SheetTabState extends ConsumerState<_SheetTab> {
               child: Semantics(
                 button: true,
                 selected: selected,
-                child: InkWell(onTap: _onTap, child: label(floating: false)),
+                child: AppInkWell(onTap: _onTap, child: label(floating: false)),
               ),
             ),
           if (selected)
@@ -317,7 +318,7 @@ class _NameEditor extends ConsumerWidget {
 /// La flèche de l'onglet actif : toute la hauteur de l'onglet est cliquable,
 /// mais le fond du survol est un carré arrondi autour de la flèche, comme
 /// celui des boutons, qui laisse voir les traits de l'onglet.
-class _ArrowInkWell extends InkWell {
+class _ArrowInkWell extends AppInkWell {
   const _ArrowInkWell({super.onTap, super.child})
     : super(borderRadius: const BorderRadius.all(Radius.circular(6)));
 

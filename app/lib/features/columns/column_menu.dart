@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../app/theme.dart';
 import '../../shared/app_icons.dart';
+import '../../shared/app_ink_well.dart';
 import '../../shared/popover.dart';
 import '../../shared/segmented.dart';
 import '../../shared/providers.dart';
@@ -388,7 +389,7 @@ class _Action extends StatelessWidget {
       button: true,
       enabled: enabled,
       selected: on,
-      child: InkWell(
+      child: AppInkWell(
         onTap: onTap,
         child: Container(
           height: 38,
@@ -450,7 +451,7 @@ class _Bordered extends StatelessWidget {
           color: selected ? AppColors.accent : AppColors.fieldBorder,
         ),
       ),
-      child: InkWell(
+      child: AppInkWell(
         onTap: onTap,
         borderRadius: BorderRadius.circular(6),
         child: child,

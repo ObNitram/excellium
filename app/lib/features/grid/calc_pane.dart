@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../app/theme.dart';
 import '../../shared/pixel_lines.dart';
 import '../../shared/app_icons.dart';
+import '../../shared/app_ink_well.dart';
 import '../formulas/formula_text.dart';
 import 'calc_cell_view.dart';
 import 'grid_providers.dart';
@@ -54,7 +55,7 @@ class _CalcPaneBarState extends ConsumerState<CalcPaneBar> {
                 ? 'Déplier les cases de calcul'
                 : 'Replier les cases de calcul',
             excludeSemantics: true,
-            child: InkWell(
+            child: AppInkWell(
               onTap: notifier.toggle,
               child: Padding(
                 padding: const EdgeInsets.only(left: 10, right: 12),

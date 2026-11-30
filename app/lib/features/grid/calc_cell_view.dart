@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../shared/app_ink_well.dart';
 import '../../app/theme.dart';
 import '../../shared/pixel_lines.dart';
 import '../formulas/formula_text.dart';
@@ -38,7 +39,9 @@ class CalcCellView extends StatelessWidget {
       label: label,
       button: true,
       selected: selected,
-      child: InkWell(
+      child: AppInkWell(
+        // Une case de calcul non plus n'est pas un bouton, pour la souris.
+        mouseCursor: SystemMouseCursors.basic,
         onTap: onTap,
         child: LinedBox(
           width: width,

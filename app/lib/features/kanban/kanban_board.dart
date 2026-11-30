@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../app/theme.dart';
 import '../../shared/app_icons.dart';
+import '../../shared/app_ink_well.dart';
 import '../../shared/controls.dart';
 import '../../shared/drag_data.dart';
 import '../../shared/providers.dart';
@@ -518,7 +519,7 @@ class _GhostButton extends StatelessWidget {
   Widget build(BuildContext context) {
     return Semantics(
       button: true,
-      child: InkWell(
+      child: AppInkWell(
         onTap: onPressed,
         borderRadius: BorderRadius.circular(6),
         child: Container(
@@ -694,7 +695,7 @@ class _Card extends StatelessWidget {
         button: true,
         selected: selected,
         label: 'Carte $title',
-        child: InkWell(onTap: onTap, child: card),
+        child: AppInkWell(onTap: onTap, child: card),
       ),
     );
   }

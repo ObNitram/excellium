@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../app/theme.dart';
 import '../../shared/app_icons.dart';
+import '../../shared/app_ink_well.dart';
 import '../../shared/controls.dart';
 import '../../shared/pixel_lines.dart';
 import '../../shared/providers.dart';
@@ -46,7 +47,9 @@ class CellView extends ConsumerWidget {
     return Semantics(
       label: 'Cellule ${column.letter}${row.position + 1}',
       selected: selected,
-      child: InkWell(
+      child: AppInkWell(
+        // Une cellule n'est pas un bouton.
+        mouseCursor: SystemMouseCursors.basic,
         // Un clic sélectionne la cellule et ouvre la saisie : on tape tout
         // de suite, dans la case.
         onTap: () => ref
@@ -324,7 +327,7 @@ class CellView extends ConsumerWidget {
       case BoolDisplay.toggle:
         return AppSwitch(value: checked, onChanged: toggle);
       case BoolDisplay.text:
-        return InkWell(
+        return AppInkWell(
           onTap: () => toggle(!checked),
           child: _text(
             checked ? 'Vrai' : 'Faux',

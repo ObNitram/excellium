@@ -1,0 +1,233 @@
+import 'package:excellium_app/shared/controls.dart';
+import 'package:excellium_core/excellium_core.dart';
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
+import 'package:flutter/rendering.dart' show RendererBinding;
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'support.dart';
+
+/// Le curseur est une main sur tout ce qui se clique comme un bouton, une
+/// flèche sur un bouton désactivé et sur les cellules.
+///
+/// En mode Linux : sur ordinateur, Flutter laisse la flèche sur les boutons
+/// si on ne lui demande rien. Dans un navigateur, il met déjà la main.
+void main() {
+  late Workbook book;
+
+  setUp(() async => book = await Workbook.create());
+  tearDown(() => book.store.close());
+
+  final linux = TargetPlatformVariant.only(TargetPlatform.linux);
+  const hand = SystemMouseCursors.click;
+  const arrow = SystemMouseCursors.basic;
+
+  Future<void> click(WidgetTester tester, Finder target) async {
+    await tester.tap(target);
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> open(WidgetTester tester, {String? select}) async {
+    await pumpApp(tester, book.store);
+    await click(tester, find.text('Tâches'));
+    if (select != null) await click(tester, cell(select));
+  }
+
+  /// Le curseur demandé quand la souris est sur [target].
+  Future<void> expectCursor(
+    WidgetTester tester,
+    Finder target,
+    MouseCursor expected,
+  ) async {
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: tester.getCenter(target.first));
+    await tester.pump();
+    expect(
+      // L'appareil 1 est la souris.
+      RendererBinding.instance.mouseTracker.debugDeviceActiveCursor(1),
+      expected,
+      reason: '$target',
+    );
+    await mouse.removePointer();
+    await tester.pump();
+  }
+
+  testWidgets('barres, menus, onglets et en-têtes', (tester) async {
+    await open(tester, select: 'B1');
+    for (final target in [
+      find.text('Fichier'),
+      find.text('Équipe'),
+      find.byTooltip('Options de la feuille Tâches'),
+      find.byTooltip('Ajouter une feuille'),
+      find.byTooltip('Gras'),
+      find.byTooltip('Zoom'),
+      find.byTooltip('Police'),
+      find.byTooltip('Couleur du texte'),
+      find.byTooltip('Augmenter de 1'),
+      find.text('Affichage : Grille'),
+      find.text('Statut'),
+      find.byTooltip('Options de la colonne Budget'),
+      find.byTooltip('Options de la ligne 2'),
+      find.byTooltip('Ajouter une ligne'),
+      find.byTooltip('Ajouter une colonne'),
+      find.text('Calculs'),
+    ]) {
+      await expectCursor(tester, target, hand);
+    }
+  }, variant: linux);
+
+  testWidgets('entrées des menus et des listes', (tester) async {
+    await open(tester, select: 'A1');
+    await click(tester, find.byTooltip('Police'));
+    await expectCursor(tester, inPanel('JetBrains Mono'), hand);
+    await click(tester, find.byTooltip('Police'));
+
+    await click(tester, find.text('Fichier'));
+    await expectCursor(tester, inPanel('Nouvelle feuille'), hand);
+    await click(tester, find.text('Fichier'));
+
+    await click(tester, find.text('Colonnes'));
+    await expectCursor(tester, inPanel('Budget'), hand);
+    await expectCursor(tester, inPanel('Tout afficher'), hand);
+    await click(tester, find.text('Colonnes'));
+
+    await click(tester, find.byTooltip('Options de la colonne Tâche'));
+    await expectCursor(tester, inPanel('Masquer la colonne'), hand);
+    await expectCursor(tester, inPanel('Croissant'), hand);
+  }, variant: linux);
+
+  testWidgets('éditeurs : catégories, choix, dates, fonctions, recherche', (
+    tester,
+  ) async {
+    Future<String> at(String name) async =>
+        '${(await book.column(name)).letter}1';
+
+    await open(tester, select: await at('Statut'));
+    await expectCursor(
+      tester,
+      find.byKey(const Key('category-En cours')),
+      hand,
+    );
+
+    await click(tester, cell(await at('Avancement')));
+    await expectCursor(tester, find.text('Barre de progression'), hand);
+
+    await click(tester, cell(await at('Échéance')));
+    await expectCursor(tester, find.text('Aujourd\'hui'), hand);
+    await expectCursor(tester, find.byTooltip('Choisir une date'), hand);
+
+    await click(tester, cell(await at('Responsable')));
+    await expectCursor(tester, find.byTooltip('Paramétrer la recherche'), hand);
+    await expectCursor(tester, find.text('Paramétrer la relation'), hand);
+    // Cette zone imite un champ : elle garde le curseur de texte.
+    await expectCursor(
+      tester,
+      find.text('Rechercher dans Équipe'),
+      SystemMouseCursors.text,
+    );
+
+    await click(tester, find.text('Calculs'));
+    await click(
+      tester,
+      find.bySemanticsLabel(RegExp(r'^Case de calcul 1, colonne Budget')),
+    );
+    await expectCursor(tester, find.byType(OutlinedButton), hand);
+  }, variant: linux);
+
+  testWidgets('boîtes de dialogue et sélecteur de date', (tester) async {
+    await open(tester, select: 'A1');
+    await click(tester, find.byTooltip('Options de la feuille Tâches'));
+    await click(tester, inPanel('Supprimer la feuille'));
+    await expectCursor(
+      tester,
+      find.widgetWithText(FilledButton, 'Supprimer'),
+      hand,
+    );
+    await expectCursor(
+      tester,
+      find.widgetWithText(TextButton, 'Annuler'),
+      hand,
+    );
+    await click(tester, find.widgetWithText(TextButton, 'Annuler'));
+
+    await click(tester, cell('${(await book.column('Échéance')).letter}1'));
+    await click(tester, find.byTooltip('Choisir une date'));
+    final buttons = find.descendant(
+      of: find.byType(DatePickerDialog),
+      matching: find.byType(IconButton),
+    );
+    expect(buttons, findsWidgets);
+    await expectCursor(tester, buttons, hand);
+  }, variant: linux);
+
+  testWidgets('kanban et calendrier', (tester) async {
+    await open(tester);
+    await click(tester, find.text('Affichage : Grille'));
+    await click(tester, inPanel('Kanban'));
+    await expectCursor(tester, find.text('Maquette'), hand);
+  }, variant: linux);
+
+  testWidgets('un bouton désactivé garde la flèche', (tester) async {
+    await open(tester);
+    expect(
+      tester
+          .widget<IconBtn>(
+            find.ancestor(
+              of: find.byTooltip('Annuler (Ctrl+Z)'),
+              matching: find.byType(IconBtn),
+            ),
+          )
+          .onPressed,
+      isNull,
+    );
+    await expectCursor(tester, find.byTooltip('Annuler (Ctrl+Z)'), arrow);
+  }, variant: linux);
+
+  testWidgets('une cellule garde la flèche, ou le curseur de texte en saisie', (
+    tester,
+  ) async {
+    await open(tester, select: 'A1');
+    await expectCursor(tester, cell('A3'), arrow);
+    await expectCursor(
+      tester,
+      cell('${(await book.column('Budget')).letter}2'),
+      arrow,
+    );
+    await expectCursor(tester, cellField('A1'), SystemMouseCursors.text);
+
+    await click(tester, find.text('Calculs'));
+    await expectCursor(
+      tester,
+      find.bySemanticsLabel(RegExp(r'^Case de calcul 1, colonne Budget')),
+      arrow,
+    );
+  }, variant: linux);
+
+  testWidgets('les cases à cocher gardent la main, les poignées leur flèche '
+      'double', (tester) async {
+    await open(tester);
+    await expectCursor(tester, find.byType(AppCheckbox), hand);
+    await expectCursor(
+      tester,
+      find.bySemanticsLabel(RegExp('Régler la largeur de la colonne Budget')),
+      SystemMouseCursors.resizeColumn,
+    );
+    await expectCursor(
+      tester,
+      find.bySemanticsLabel(RegExp('Régler la hauteur de la ligne 2')),
+      SystemMouseCursors.resizeRow,
+    );
+  }, variant: linux);
+
+  testWidgets('un booléen affiché en texte, qu\'un clic change, a la main', (
+    tester,
+  ) async {
+    final column = await book.column('Validé');
+    await book.service.styleColumn(
+      column,
+      const CellStyle(boolDisplay: BoolDisplay.text),
+    );
+    await open(tester);
+    await expectCursor(tester, find.text('Vrai'), hand);
+  }, variant: linux);
+}

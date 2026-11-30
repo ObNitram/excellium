@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../app/theme.dart';
 import '../../shared/app_icons.dart';
+import '../../shared/app_ink_well.dart';
 import '../../shared/popover.dart';
 import '../../shared/providers.dart';
 import '../columns/delete_column.dart';
@@ -64,7 +65,7 @@ class _Menu extends ConsumerWidget {
         child: Material(
           color: isOpen ? AppColors.hover : Colors.transparent,
           borderRadius: BorderRadius.circular(6),
-          child: InkWell(
+          child: AppInkWell(
             onTap: toggle,
             borderRadius: BorderRadius.circular(6),
             child: Container(

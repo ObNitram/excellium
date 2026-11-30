@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../app/theme.dart';
 import '../../shared/app_icons.dart';
+import '../../shared/app_ink_well.dart';
 import '../../shared/controls.dart';
 import '../../shared/popover.dart';
 
@@ -148,7 +149,7 @@ class _Swatch extends StatelessWidget {
         selected: selected,
         label: color.name,
         excludeSemantics: true,
-        child: InkWell(
+        child: AppInkWell(
           onTap: onTap,
           borderRadius: BorderRadius.circular(6),
           child: Container(

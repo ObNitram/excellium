@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../app/theme.dart';
 import '../../shared/app_icons.dart';
+import '../../shared/app_ink_well.dart';
 import '../../shared/controls.dart';
 import '../../shared/pixel_lines.dart';
 import '../../shared/confirm.dart';
@@ -381,7 +382,7 @@ class _RowNumberState extends ConsumerState<_RowNumber> {
                   // la ligne.
                   child: Material(
                     type: MaterialType.transparency,
-                    child: InkWell(
+                    child: AppInkWell(
                       onTap: toggle,
                       hoverColor: AppColors.hoverOnTint,
                       child: Center(
@@ -485,7 +486,7 @@ class _AddButton extends StatelessWidget {
       height: PixelScale.snap(context, AppSizes.rowHeight),
       child: Tooltip(
         message: tooltip,
-        child: InkWell(
+        child: AppInkWell(
           onTap: onPressed,
           child: Semantics(
             button: true,

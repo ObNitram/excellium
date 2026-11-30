@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../app/theme.dart';
 import 'app_icons.dart';
+import 'app_ink_well.dart';
 
 /// Sélecteur à segments : un seul choix actif parmi quelques options.
 class Segmented<T> extends StatelessWidget {
@@ -49,7 +50,7 @@ class Segmented<T> extends StatelessWidget {
                       ? AppColors.surface
                       : Colors.transparent,
                   borderRadius: BorderRadius.circular(6),
-                  child: InkWell(
+                  child: AppInkWell(
                     onTap: () => onSelected(option.value),
                     hoverColor: AppColors.hoverOnTint,
                     borderRadius: BorderRadius.circular(6),

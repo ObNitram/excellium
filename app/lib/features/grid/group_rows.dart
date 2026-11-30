@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../app/theme.dart';
 import '../../shared/app_icons.dart';
+import '../../shared/app_ink_well.dart';
 import '../../shared/pixel_lines.dart';
 import '../../shared/providers.dart';
 import '../formulas/formula_text.dart';
@@ -97,7 +98,7 @@ class GroupHeader extends ConsumerWidget {
                 expanded: !collapsed,
                 label: 'Groupe $name, $countText',
                 excludeSemantics: true,
-                child: InkWell(
+                child: AppInkWell(
                   onTap: () => ref
                       .read(collapsedGroupsProvider.notifier)
                       .toggle(column, group),
@@ -212,7 +213,7 @@ class GroupAddRow extends ConsumerWidget {
       excludeSemantics: true,
       child: Material(
         color: AppColors.surface,
-        child: InkWell(
+        child: AppInkWell(
           onTap: () async {
             final value = group.valueFor(column);
             if (value == null) return;

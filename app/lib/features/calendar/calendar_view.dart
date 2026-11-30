@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../app/theme.dart';
 import '../../shared/app_icons.dart';
+import '../../shared/app_ink_well.dart';
 import '../../shared/controls.dart';
 import '../../shared/pixel_lines.dart';
 import '../../shared/popover.dart';
@@ -449,7 +450,7 @@ class _Event extends StatelessWidget {
       child: Semantics(
         button: true,
         selected: selected,
-        child: InkWell(onTap: onTap, child: label),
+        child: AppInkWell(onTap: onTap, child: label),
       ),
     );
   }

@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../app/theme.dart';
 import '../../shared/app_icons.dart';
+import '../../shared/app_ink_well.dart';
 import '../../shared/pixel_lines.dart';
 import '../../shared/controls.dart';
 import '../../shared/providers.dart';
@@ -594,7 +595,7 @@ class _CategoryToggle extends StatelessWidget {
             color: selected ? AppColors.accent : AppColors.fieldBorder,
           ),
         ),
-        child: InkWell(
+        child: AppInkWell(
           onTap: onTap,
           borderRadius: BorderRadius.circular(14),
           child: Container(
