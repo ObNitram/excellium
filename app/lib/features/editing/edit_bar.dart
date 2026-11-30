@@ -12,7 +12,7 @@ import '../../shared/date_dropdown.dart';
 import '../../shared/providers.dart';
 import '../../shared/workbook_fields.dart';
 import '../../shared/segmented.dart';
-import '../grid/column_type_ui.dart';
+import '../columns/column_buttons.dart';
 import '../grid/grid_providers.dart';
 import 'calc_editor.dart';
 import 'cell_entry.dart';
@@ -117,16 +117,12 @@ class _EditBarState extends ConsumerState<EditBar> {
         column.type == ColumnType.formula) {
       // Une colonne Formule a une seule formule pour toutes ses lignes.
       content = _Line(
-        reference: columnTitle(column),
-        icon: column.type.icon,
-        type: column.type.label,
+        column: column,
         child: FormulaEditor(column: column),
       );
     } else if (selection is ColumnSelected && column != null) {
       content = _Line(
-        reference: columnTitle(column),
-        icon: column.type.icon,
-        type: column.type.label,
+        column: column,
         child: const Text(
           'Colonne entière sélectionnée : les réglages de la barre de '
           'style s\'appliquent à toutes ses cellules.',
@@ -156,9 +152,11 @@ class _EditBarState extends ConsumerState<EditBar> {
           ConstrainedBox(
             constraints: const BoxConstraints(minHeight: _editorHeight),
             child: _Line(
-              reference: '${cell.column.letter}${cell.row.position + 1}',
-              icon: cell.column.type.icon,
-              type: cell.column.type.label,
+              column: cell.column,
+              row: cell.row.position + 1,
+              beforeType: () => _keepTyped(cell),
+              // La saisie passe à l'éditeur du nouveau type.
+              afterType: ref.read(editRequestProvider.notifier).request,
               trailing: cell.column.type == ColumnType.formula
                   // Une cellule calculée ne se vide pas.
                   ? null
@@ -213,6 +211,18 @@ class _EditBarState extends ConsumerState<EditBar> {
   }
 
   static const double _editorHeight = 32;
+
+  /// Enregistre ce qui est en train d'être tapé dans [cell], comme en la
+  /// quittant : changer le type de la colonne le perdrait. Une saisie refusée
+  /// est abandonnée.
+  Future<void> _keepTyped(SelectedCell cell) async {
+    if (!_entry.pending || !typedInCell(cell.column.type)) return;
+    final typed = _entry.controller.text;
+    _entry.cancel();
+    await ref
+        .read(workbookServiceProvider)
+        .enterText(cell.row, cell.column, typed);
+  }
 
   Widget _editor(SelectedCell cell, CellInputError? error) {
     final service = ref.read(workbookServiceProvider);
@@ -547,43 +557,87 @@ class _Reference extends StatelessWidget {
   }
 }
 
-/// Une ligne de la barre d'édition : référence, type, trait, éditeur et
-/// action éventuelle à droite, espacés de 10 px comme dans la maquette.
+/// Une ligne de la barre d'édition : case colorée, type, trait, éditeur et
+/// action éventuelle à droite.
+///
+/// Pour une cellule ou une colonne, appuyer sur la case colorée renomme la
+/// colonne et appuyer sur le type en change. Une case de calcul affiche
+/// [reference], [icon] et [type], qui ne se modifient pas ici.
 class _Line extends StatelessWidget {
   const _Line({
-    required this.reference,
-    required this.icon,
-    required this.type,
+    this.column,
+    this.row,
+    this.beforeType,
+    this.afterType,
+    this.reference,
+    this.icon,
+    this.type,
     required this.child,
     this.trailing,
   });
 
-  final String reference;
-  final AppIconData icon;
-  final String type;
+  final ColumnDef? column;
+
+  /// Voir [ColumnNameButton].
+  final int? row;
+
+  /// Voir [ColumnTypeButton].
+  final Future<void> Function()? beforeType;
+  final VoidCallback? afterType;
+  final String? reference;
+  final AppIconData? icon;
+  final String? type;
   final Widget child;
   final Widget? trailing;
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      children: [
-        _Reference(reference),
-        const SizedBox(width: 10),
-        AppIcon(icon, size: 14, color: AppColors.textMuted),
-        const SizedBox(width: 6),
-        Text(
-          type,
-          style: const TextStyle(fontSize: 13, color: AppColors.textMuted),
-        ),
-        const SizedBox(width: 10),
-        const VSeparator(),
-        const SizedBox(width: 10),
-        Expanded(
-          child: Align(alignment: Alignment.centerLeft, child: child),
-        ),
-        if (trailing case final action?) ...[const SizedBox(width: 10), action],
-      ],
+    final column = this.column;
+    return LayoutBuilder(
+      builder: (context, box) => Row(
+        children: [
+          if (column != null) ...[
+            KeyedSubtree(
+              key: const Key('edit-reference'),
+              child: ColumnNameButton(
+                key: ValueKey(column.id),
+                column: column,
+                row: row,
+                // Dans une fenêtre étroite, il laisse la place à l'éditeur.
+                maxWidth: (box.maxWidth / 3.5).clamp(96, 240),
+              ),
+            ),
+            // 8 px de moins que l'écart voulu : le bouton a sa marge.
+            const SizedBox(width: 2),
+            ColumnTypeButton(
+              key: const Key('edit-type'),
+              column: column,
+              before: beforeType,
+              after: afterType,
+            ),
+            const SizedBox(width: 2),
+          ] else ...[
+            _Reference(reference!),
+            const SizedBox(width: 10),
+            AppIcon(icon!, size: 14, color: AppColors.textMuted),
+            const SizedBox(width: 6),
+            Text(
+              type!,
+              style: const TextStyle(fontSize: 13, color: AppColors.textMuted),
+            ),
+            const SizedBox(width: 10),
+          ],
+          const VSeparator(),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Align(alignment: Alignment.centerLeft, child: child),
+          ),
+          if (trailing case final action?) ...[
+            const SizedBox(width: 10),
+            action,
+          ],
+        ],
+      ),
     );
   }
 }

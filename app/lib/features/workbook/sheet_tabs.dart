@@ -268,48 +268,16 @@ class _NameEditor extends ConsumerWidget {
       color: AppColors.text,
     );
     final renaming = ref.read(renamingSheetProvider.notifier);
-    // La largeur du nom de départ : le champ ne rétrécit pas en dessous,
-    // pour que la flèche ne recule pas quand on commence à taper.
-    final painter = TextPainter(
-      text: TextSpan(
-        text: sheet.name,
-        style: DefaultTextStyle.of(context).style.merge(style),
-      ),
-      textDirection: Directionality.of(context),
-      textScaler: MediaQuery.textScalerOf(context),
-      maxLines: 1,
-    )..layout();
-    final width = painter.width;
-    painter.dispose();
     return Padding(
       padding: const EdgeInsets.only(left: _inset - NameField.margin),
-      child: Container(
-        decoration: BoxDecoration(
-          color: AppColors.surface,
-          borderRadius: BorderRadius.circular(6),
-        ),
-        // Le cadre est dessiné par-dessus, sans réduire le champ.
-        foregroundDecoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(6),
-          border: Border.all(color: AppColors.accent, width: 2),
-        ),
-        constraints: BoxConstraints(
-          minWidth: (width + 2 * NameField.margin + 3).clamp(48, 240),
-          maxWidth: 240,
-          maxHeight: AppSizes.smallControl,
-        ),
-        child: IntrinsicWidth(
-          child: NameField(
-            name: sheet.name,
-            semanticLabel: 'Nom de la feuille',
-            height: AppSizes.smallControl,
-            style: style,
-            // Un nom vide est refusé : la feuille garde le sien.
-            onSave: (name) =>
-                ref.read(workbookServiceProvider).renameSheet(sheet, name),
-            onDone: () => renaming.stop(sheet.id),
-          ),
-        ),
+      child: NameBox(
+        name: sheet.name,
+        semanticLabel: 'Nom de la feuille',
+        style: style,
+        // Un nom vide est refusé : la feuille garde le sien.
+        onSave: (name) =>
+            ref.read(workbookServiceProvider).renameSheet(sheet, name),
+        onDone: () => renaming.stop(sheet.id),
       ),
     );
   }

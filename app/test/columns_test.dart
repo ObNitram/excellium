@@ -49,8 +49,8 @@ void main() {
       await tester.tap(cell('B2'));
       await tester.pumpAndSettle();
 
-      expect(editReference('B2'), findsOneWidget);
-      expect(editReference('B2'), findsOneWidget);
+      expect(editReference('Budget:2'), findsOneWidget);
+      expect(editReference('Budget:2'), findsOneWidget);
     });
   });
 
@@ -171,7 +171,7 @@ void main() {
 
       expect(field, findsNothing);
       expect((await book.column('Coût')).name, 'Coût');
-      expect(editReference('A2'), findsOne);
+      expect(editReference('Tâche:2'), findsOne);
       final inCell = find.descendant(
         of: cellField('A2'),
         matching: find.byType(EditableText),
@@ -263,13 +263,13 @@ void main() {
         await press(tester, LogicalKeyboardKey.escape);
         expect(field, findsNothing);
         expect((await book.column('Budget')).name, 'Budget');
-        expect(editReference('A1'), findsOne);
+        expect(editReference('Tâche:1'), findsOne);
 
         await renameFromMenu('Budget');
         await submit(tester, 'Coût');
         expect(field, findsNothing);
         expect((await book.column('Coût')).name, 'Coût');
-        expect(editReference('A1'), findsOne);
+        expect(editReference('Tâche:1'), findsOne);
 
         // Les raccourcis du classeur fonctionnent de nouveau.
         await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
@@ -607,7 +607,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byKey(const Key('popover-panel')), findsNothing);
-      expect(editReference('A3'), findsOneWidget);
+      expect(editReference('Tâche:3'), findsOneWidget);
       expect(
         tester.widget<TextField>(cellField('A3')).focusNode?.hasFocus,
         isTrue,

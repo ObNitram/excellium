@@ -223,7 +223,7 @@ void main() {
       await tester.testTextInput.receiveAction(TextInputAction.done);
       await tester.pumpAndSettle();
       // Le champ est passé à la ligne suivante, sans saisie en cours.
-      expect(editReference('A2'), findsOneWidget);
+      expect(editReference('Tâche:2'), findsOneWidget);
 
       await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
       await tester.sendKeyEvent(LogicalKeyboardKey.keyZ);
@@ -275,7 +275,7 @@ void main() {
       expect(tester.getRect(cell('A1')).size, normal * 1.5);
       // Les cellules restent cliquables au bon endroit.
       await selectCell(tester, 'B2');
-      expect(editReference('B2'), findsOneWidget);
+      expect(editReference('Budget:2'), findsOneWidget);
     });
 
     testWidgets('Ctrl+- et Ctrl+0 règlent le zoom', (tester) async {

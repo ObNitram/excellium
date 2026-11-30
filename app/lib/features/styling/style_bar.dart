@@ -121,7 +121,7 @@ class _ZoomButton extends ConsumerWidget {
     final zoom = ref.watch(zoomProvider);
     return Popover(
       width: 160,
-      anchorBuilder: (context, toggle, _) => _DropButton(
+      anchorBuilder: (context, toggle, _) => DropButton(
         tooltip: 'Zoom',
         label: zoomLabel(zoom),
         onPressed: toggle,
@@ -440,66 +440,6 @@ class _Labelled extends StatelessWidget {
   }
 }
 
-/// Bouton de 32 px de haut avec libellé et flèche (zoom, police, taille).
-class _DropButton extends StatelessWidget {
-  const _DropButton({
-    required this.tooltip,
-    required this.label,
-    required this.onPressed,
-    this.width,
-  });
-
-  final String tooltip;
-  final String label;
-  final VoidCallback onPressed;
-
-  /// Largeur fixe (la police) ; sinon celle du libellé.
-  final double? width;
-
-  @override
-  Widget build(BuildContext context) {
-    return Tooltip(
-      message: tooltip,
-      child: Semantics(
-        button: true,
-        label: tooltip,
-        // Sans ce Material, le survol serait peint sous le fond de la barre.
-        child: Material(
-          type: MaterialType.transparency,
-          child: AppInkWell(
-            onTap: onPressed,
-            borderRadius: BorderRadius.circular(6),
-            child: Container(
-              width: width,
-              height: AppSizes.control,
-              padding: const EdgeInsets.symmetric(horizontal: 8),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Flexible(
-                    fit: width == null ? FlexFit.loose : FlexFit.tight,
-                    child: Text(
-                      label,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 13,
-                        color: AppColors.text,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 6),
-                  const AppIcon(AppIcons.chevronDown, size: 10),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 /// Choix de la police, chacune écrite dans sa propre police.
 class _FontButton extends StatelessWidget {
   const _FontButton({required this.style, required this.apply});
@@ -511,7 +451,7 @@ class _FontButton extends StatelessWidget {
   Widget build(BuildContext context) {
     return Popover(
       width: 220,
-      anchorBuilder: (context, toggle, _) => _DropButton(
+      anchorBuilder: (context, toggle, _) => DropButton(
         tooltip: 'Police',
         label: fontLabel(style.font),
         width: 104,
@@ -597,7 +537,7 @@ class _SizeButton extends StatelessWidget {
   Widget build(BuildContext context) {
     return Popover(
       width: 120,
-      anchorBuilder: (context, toggle, _) => _DropButton(
+      anchorBuilder: (context, toggle, _) => DropButton(
         tooltip: 'Taille de police',
         label: '${style.fontSize}',
         onPressed: toggle,
@@ -643,7 +583,7 @@ class _NumberFormats extends StatelessWidget {
     );
     return Popover(
       width: 260,
-      anchorBuilder: (context, toggle, _) => _DropButton(
+      anchorBuilder: (context, toggle, _) => DropButton(
         tooltip: 'Autres formats de nombre',
         label: '123',
         onPressed: toggle,

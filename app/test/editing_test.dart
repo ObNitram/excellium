@@ -90,7 +90,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(await book.cell(0, 'Budget'), const NumberValue(1500));
-      expect(editReference('B2'), findsOneWidget);
+      expect(editReference('Budget:2'), findsOneWidget);
       final field = focusedField(tester)!;
       expect(field.controller.text, '850');
       expect(
@@ -320,7 +320,7 @@ void main() {
         await click(tester, cell('A1'));
 
         await click(tester, cell('I2'));
-        expect(editReference('I2'), findsOneWidget);
+        expect(editReference('Responsable:2'), findsOneWidget);
         expect(focusedField(tester), isNull);
       },
       variant: desktop,

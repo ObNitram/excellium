@@ -49,7 +49,6 @@ class _ColumnMenuState extends ConsumerState<ColumnMenu> {
     final sheetId = column.sheetId;
     final spec = ref.watch(viewSpecProvider(sheetId));
     final view = ref.read(viewSpecProvider(sheetId).notifier);
-    final service = ref.read(workbookServiceProvider);
     final sort = spec.query.sort;
     final sortedHere = sort?.columnId == column.id;
     final filterOn = spec.query.activeFilters.containsKey(column.id);
@@ -173,37 +172,7 @@ class _ColumnMenuState extends ConsumerState<ColumnMenu> {
           ),
           onTap: () => setState(() => _typeOpen = !_typeOpen),
         ),
-        if (_typeOpen) ...[
-          for (final type in ColumnType.values)
-            PanelItem(
-              icon: type.icon,
-              label: type.label,
-              selected: type == column.type,
-              trailing: type == column.type
-                  ? null
-                  : Text(
-                      type.hint,
-                      style: const TextStyle(
-                        fontSize: 12,
-                        color: AppColors.textMuted,
-                      ),
-                    ),
-              onTap: () async {
-                final selection = ref.read(selectionProvider.notifier);
-                await service.changeColumnType(column, type);
-                // Une formule se saisit dans la barre d'édition : la colonne
-                // est sélectionnée pour l'écrire tout de suite.
-                if (type == ColumnType.formula) {
-                  selection.selectColumn(column.id);
-                }
-                // Une référence se paramètre aussitôt : on laisse le menu
-                // ouvert.
-                if (type != ColumnType.reference) widget.close();
-              },
-            ),
-          if (column.type == ColumnType.reference)
-            ReferenceConfigEditor(column: column),
-        ],
+        if (_typeOpen) ColumnTypeList(column: column, close: widget.close),
         const PanelDivider(),
         _Action(
           icon: AppIcons.delete,
@@ -220,6 +189,71 @@ class _ColumnMenuState extends ConsumerState<ColumnMenu> {
       ],
     );
   }
+}
+
+/// Les types possibles d'une colonne, dans un panneau : celui de l'en-tête et
+/// celui de la barre d'édition. En choisir un l'applique.
+class ColumnTypeList extends ConsumerWidget {
+  const ColumnTypeList({
+    super.key,
+    required this.column,
+    required this.close,
+    this.before,
+    this.after,
+  });
+
+  final ColumnDef column;
+
+  /// Ferme le panneau.
+  final VoidCallback close;
+
+  /// Appelé juste avant de changer le type.
+  final Future<void> Function()? before;
+
+  /// Appelé une fois le type changé et le panneau fermé.
+  final VoidCallback? after;
+
+  Future<void> _choose(WidgetRef ref, ColumnType type) async {
+    final service = ref.read(workbookServiceProvider);
+    final selection = ref.read(selectionProvider.notifier);
+    if (type != column.type) {
+      await before?.call();
+      await service.changeColumnType(column, type);
+    }
+    // Une formule se saisit dans la barre d'édition : la colonne est
+    // sélectionnée pour l'écrire tout de suite.
+    if (type == ColumnType.formula) selection.selectColumn(column.id);
+    // Une référence se paramètre aussitôt : le panneau reste ouvert.
+    if (type == ColumnType.reference) return;
+    close();
+    after?.call();
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      for (final type in ColumnType.values)
+        PanelItem(
+          icon: type.icon,
+          label: type.label,
+          selected: type == column.type,
+          trailing: type == column.type
+              ? null
+              : Text(
+                  type.hint,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: AppColors.textMuted,
+                  ),
+                ),
+          onTap: () => _choose(ref, type),
+        ),
+      if (column.type == ColumnType.reference)
+        ReferenceConfigEditor(column: column),
+    ],
+  );
 }
 
 class _SortButton extends StatelessWidget {

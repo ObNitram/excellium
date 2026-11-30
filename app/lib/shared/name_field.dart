@@ -160,3 +160,73 @@ class _NameFieldState extends State<NameField> {
     );
   }
 }
+
+/// Un [NameField] dans un cadre arrondi, comme les autres champs : à la place
+/// d'un nom posé dans une barre (onglet, barre d'édition). Il s'élargit avec
+/// le texte, jusqu'à [maxWidth].
+class NameBox extends StatelessWidget {
+  const NameBox({
+    super.key,
+    required this.name,
+    required this.semanticLabel,
+    required this.style,
+    required this.onSave,
+    required this.onDone,
+    this.hint,
+    this.height = AppSizes.smallControl,
+    this.maxWidth = 240,
+  });
+
+  final String name;
+  final String semanticLabel;
+  final TextStyle style;
+  final String? hint;
+  final double height;
+  final double maxWidth;
+  final Future<void> Function(String name) onSave;
+  final VoidCallback onDone;
+
+  @override
+  Widget build(BuildContext context) {
+    // La largeur du nom de départ : le champ ne rétrécit pas en dessous, pour
+    // que ce qui le suit ne recule pas quand on commence à taper.
+    final painter = TextPainter(
+      text: TextSpan(
+        text: name.isEmpty ? hint : name,
+        style: DefaultTextStyle.of(context).style.merge(style),
+      ),
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+      maxLines: 1,
+    )..layout();
+    final width = painter.width + 2 * NameField.margin + 3;
+    painter.dispose();
+    return Container(
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(6),
+      ),
+      // Le cadre est dessiné par-dessus, sans réduire le champ.
+      foregroundDecoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(color: AppColors.accent, width: 2),
+      ),
+      constraints: BoxConstraints(
+        minWidth: width.clamp(48, maxWidth),
+        maxWidth: maxWidth,
+        maxHeight: height,
+      ),
+      child: IntrinsicWidth(
+        child: NameField(
+          name: name,
+          semanticLabel: semanticLabel,
+          hint: hint,
+          height: height,
+          style: style,
+          onSave: onSave,
+          onDone: onDone,
+        ),
+      ),
+    );
+  }
+}
