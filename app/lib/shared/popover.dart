@@ -10,6 +10,10 @@ import 'pixel_lines.dart';
 /// Contrairement à un menu, le panneau peut contenir n'importe quel contenu
 /// (cases à cocher, champs de saisie) et reste ouvert pendant qu'on s'en sert.
 /// Il se ferme par un clic en dehors, par Échap ou par l'appel à `close`.
+///
+/// Le clic qui le ferme n'est pas retenu : il agit aussi là où il tombe,
+/// comme dans un tableur. Cliquer une cellule ferme le panneau et la
+/// sélectionne ; cliquer un autre bouton ferme le panneau et ouvre le sien.
 class Popover extends StatefulWidget {
   const Popover({
     super.key,
@@ -100,13 +104,6 @@ class _PopoverState extends State<Popover> {
           final horizontal = toLeft ? 1.0 : -1.0;
           return Stack(
             children: [
-              Positioned.fill(
-                child: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: _close,
-                  child: const SizedBox.expand(),
-                ),
-              ),
               CompositedTransformFollower(
                 link: _link,
                 // Au-dessus : bas du panneau sur le haut du bouton ; sinon
@@ -118,37 +115,45 @@ class _PopoverState extends State<Popover> {
                 offset: Offset(toLeft ? 0 : widget.dx, widget.above ? -4 : 4),
                 child: Align(
                   alignment: Alignment(horizontal, vertical),
-                  child: CallbackShortcuts(
-                    bindings: {
-                      const SingleActivator(LogicalKeyboardKey.escape): _close,
-                    },
-                    // Le panneau prend le focus à l'ouverture : Échap le ferme
-                    // même s'il ne contient aucun champ de saisie.
-                    child: FocusScope(
-                      node: _scope,
-                      autofocus: true,
-                      child: Container(
-                        key: const Key('popover-panel'),
-                        decoration: BoxDecoration(
-                          color: AppColors.surface,
-                          borderRadius: BorderRadius.circular(8),
-                          border: Border.all(color: AppColors.headerLine),
-                          boxShadow: AppShadows.panel,
-                        ),
-                        clipBehavior: Clip.antiAlias,
-                        child: Material(
-                          type: MaterialType.transparency,
-                          child: ConstrainedBox(
-                            constraints: BoxConstraints(
-                              minWidth: widget.width,
-                              maxWidth: widget.width,
-                              maxHeight: 520,
-                            ),
-                            child: SingleChildScrollView(
-                              padding: const EdgeInsets.all(6),
-                              child: widget.panelBuilder(
-                                overlayContext,
-                                _close,
+                  // Rien ne recouvre le reste de l'écran : un clic hors du
+                  // panneau et de son bouton le ferme, et arrive quand même
+                  // à ce qu'il vise.
+                  child: TapRegion(
+                    groupId: this,
+                    onTapOutside: (_) => _close(),
+                    child: CallbackShortcuts(
+                      bindings: {
+                        const SingleActivator(LogicalKeyboardKey.escape):
+                            _close,
+                      },
+                      // Le panneau prend le focus à l'ouverture : Échap le
+                      // ferme même s'il ne contient aucun champ de saisie.
+                      child: FocusScope(
+                        node: _scope,
+                        autofocus: true,
+                        child: Container(
+                          key: const Key('popover-panel'),
+                          decoration: BoxDecoration(
+                            color: AppColors.surface,
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(color: AppColors.headerLine),
+                            boxShadow: AppShadows.panel,
+                          ),
+                          clipBehavior: Clip.antiAlias,
+                          child: Material(
+                            type: MaterialType.transparency,
+                            child: ConstrainedBox(
+                              constraints: BoxConstraints(
+                                minWidth: widget.width,
+                                maxWidth: widget.width,
+                                maxHeight: 520,
+                              ),
+                              child: SingleChildScrollView(
+                                padding: const EdgeInsets.all(6),
+                                child: widget.panelBuilder(
+                                  overlayContext,
+                                  _close,
+                                ),
                               ),
                             ),
                           ),
@@ -161,7 +166,12 @@ class _PopoverState extends State<Popover> {
             ],
           );
         },
-        child: widget.anchorBuilder(context, _toggle, _controller.isShowing),
+        // Le bouton fait partie du panneau : le cliquer le referme, sans que
+        // le clic compte comme un clic en dehors.
+        child: TapRegion(
+          groupId: this,
+          child: widget.anchorBuilder(context, _toggle, _controller.isShowing),
+        ),
       ),
     );
   }

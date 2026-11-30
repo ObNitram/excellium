@@ -315,6 +315,60 @@ void main() {
       expect(find.byKey(const Key('popover-panel')), findsNothing);
     });
 
+    testWidgets('cliquer une cellule ferme le menu et la sélectionne', (
+      tester,
+    ) async {
+      await openTasks(tester);
+      await openColumnMenu(tester, 'Budget');
+      expect(find.byKey(const Key('popover-panel')), findsOneWidget);
+
+      // Un seul clic, comme dans un tableur.
+      await tester.tap(cell('A3'));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('popover-panel')), findsNothing);
+      expect(editReference('A3'), findsOneWidget);
+      expect(
+        tester.widget<TextField>(cellField('A3')).focusNode?.hasFocus,
+        isTrue,
+      );
+    });
+
+    testWidgets('cliquer le bouton d\'un autre menu ferme le premier', (
+      tester,
+    ) async {
+      await openTasks(tester);
+      await openColumnMenu(tester, 'Budget');
+      final first = tester.getRect(find.byKey(const Key('popover-panel')));
+
+      await openColumnMenu(tester, 'Tâche');
+
+      // Un seul panneau, celui de la colonne cliquée.
+      final second = tester.getRect(find.byKey(const Key('popover-panel')));
+      expect(second.left, lessThan(first.left));
+    });
+
+    testWidgets('recliquer sur son bouton ferme le menu', (tester) async {
+      await openTasks(tester);
+      await openColumnMenu(tester, 'Budget');
+      expect(find.byKey(const Key('popover-panel')), findsOneWidget);
+
+      await openColumnMenu(tester, 'Budget');
+
+      expect(find.byKey(const Key('popover-panel')), findsNothing);
+    });
+
+    testWidgets('un clic dans le menu le laisse ouvert', (tester) async {
+      await openTasks(tester);
+      await openColumnMenu(tester, 'Budget');
+
+      final panel = tester.getRect(find.byKey(const Key('popover-panel')));
+      await tester.tapAt(panel.topLeft + const Offset(3, 3));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('popover-panel')), findsOneWidget);
+    });
+
     testWidgets('masquer une colonne la retire de la grille', (tester) async {
       await openTasks(tester);
 
