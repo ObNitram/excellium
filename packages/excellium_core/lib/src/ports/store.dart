@@ -118,6 +118,10 @@ abstract interface class ExcelliumStore {
   ViewRepository get views;
 
   /// Exécute [action] de façon atomique : tout est enregistré, ou rien.
+  ///
+  /// Deux transactions ne se mélangent pas : la seconde attend la fin de la
+  /// première, et lit ce qu'elle a écrit. Une transaction ouverte dans une
+  /// autre en fait partie.
   Future<T> transaction<T>(Future<T> Function() action);
 
   /// Copie tout le classeur : feuilles, colonnes, lignes, cellules, styles

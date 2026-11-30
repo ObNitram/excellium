@@ -720,6 +720,29 @@ void runStoreContractTests(
       });
     });
 
+    group('modifications simultanées', () {
+      test(
+        'renommer et styler une colonne en même temps garde les deux',
+        () async {
+          final service = WorkbookService(store);
+          final sheet = await service.createSheet(columnCount: 1, rowCount: 1);
+          // La copie que l'écran a sous la main pour les deux actions.
+          final copy = (await store.columns.getColumns(sheet.id)).single;
+
+          await Future.wait([
+            service.renameColumn(copy, 'Prix'),
+            service.styleColumn(copy, const CellStyle(bold: true)),
+            service.resizeColumn(copy, 222),
+          ]);
+
+          final column = (await store.columns.getColumns(sheet.id)).single;
+          expect(column.name, 'Prix');
+          expect(column.style.bold, isTrue);
+          expect(column.width, 222);
+        },
+      );
+    });
+
     group('fichier de classeur', () {
       test('un classeur écrit dans un fichier se rouvre à l\'identique dans '
           'un autre stockage', () async {

@@ -54,6 +54,23 @@ final class WorkbookService {
     }
   }
 
+  /// Modifie une colonne : [change] reçoit la colonne telle qu'elle est
+  /// enregistrée, pas la copie [column] de l'appelant.
+  ///
+  /// Cette copie peut dater d'avant une modification encore en cours : un clic
+  /// sur « Gras » qui enregistre d'abord le nom en train d'être tapé, par
+  /// exemple. Comme une colonne s'écrit en entier, partir de la copie
+  /// effacerait cette modification. Sans effet si la colonne n'existe plus.
+  Future<void> _updateColumn(
+    ColumnDef column,
+    ColumnDef Function(ColumnDef current) change,
+  ) => _store.transaction(() async {
+    for (final current in await _store.columns.getColumns(column.sheetId)) {
+      if (current.id != column.id) continue;
+      await _store.columns.updateColumn(change(current));
+    }
+  });
+
   /// Exécute [action] sans l'enregistrer dans l'historique.
   Future<T> _quiet<T>(Future<T> Function() action) async {
     _depth++;
@@ -138,11 +155,12 @@ final class WorkbookService {
       _change(() => _store.views.deleteView(id));
 
   /// Renomme une feuille. Un nom vide est refusé : le nom ne change pas.
-  Future<void> renameSheet(Sheet sheet, String name) => _change(() async {
+  /// Dans ce cas, ou si le nom est le même, l'historique n'est pas touché.
+  Future<void> renameSheet(Sheet sheet, String name) async {
     final trimmed = name.trim();
     if (trimmed.isEmpty || trimmed == sheet.name) return;
-    await _store.sheets.renameSheet(sheet.id, trimmed);
-  });
+    await _change(() => _store.sheets.renameSheet(sheet.id, trimmed));
+  }
 
   /// Supprime une feuille avec tout son contenu.
   ///
@@ -304,8 +322,11 @@ final class WorkbookService {
   Future<bool> addCategory(ColumnDef column, String name) => _change(() async {
     final trimmed = name.trim();
     if (trimmed.isEmpty || column.options.contains(trimmed)) return false;
-    await _store.columns.updateColumn(
-      column.copyWith(options: [...column.options, trimmed]),
+    await _updateColumn(
+      column,
+      (current) => current.options.contains(trimmed)
+          ? current
+          : current.copyWith(options: [...current.options, trimmed]),
     );
     return true;
   }, changed: (done) => done);
@@ -325,15 +346,21 @@ final class WorkbookService {
         if (ids != null) await _store.columns.reorderColumns(sheetId, ids);
       });
 
-  /// Renomme une colonne ; un nom vide rétablit la lettre.
-  Future<void> renameColumn(ColumnDef column, String name) => _change(
-    () => _store.columns.updateColumn(column.copyWith(name: name.trim())),
-  );
+  /// Renomme une colonne ; un nom vide rétablit la lettre. Si le nom est le
+  /// même, l'historique n'est pas touché.
+  Future<void> renameColumn(ColumnDef column, String name) async {
+    final trimmed = name.trim();
+    if (trimmed == column.name) return;
+    await _change(
+      () => _updateColumn(column, (current) => current.copyWith(name: trimmed)),
+    );
+  }
 
   /// Règle la largeur d'une colonne, bornée aux limites autorisées.
   Future<void> resizeColumn(ColumnDef column, double width) => _change(
-    () => _store.columns.updateColumn(
-      column.copyWith(
+    () => _updateColumn(
+      column,
+      (current) => current.copyWith(
         width: width.clamp(ColumnDef.minWidth, ColumnDef.maxWidth).toDouble(),
       ),
     ),
@@ -355,8 +382,9 @@ final class WorkbookService {
   Future<void> styleColumn(ColumnDef column, CellStyle patch) =>
       _change(() async {
         return _store.transaction(() async {
-          await _store.columns.updateColumn(
-            column.copyWith(style: column.style.merge(patch)),
+          await _updateColumn(
+            column,
+            (current) => current.copyWith(style: current.style.merge(patch)),
           );
           final rows = await _store.rows.getRows(column.sheetId);
           for (final row in rows) {
@@ -391,8 +419,11 @@ final class WorkbookService {
     if (name.isEmpty) return Future.value();
     return _store.transaction(() async {
       if (!column.options.contains(name)) {
-        await _store.columns.updateColumn(
-          column.copyWith(options: [...column.options, name]),
+        await _updateColumn(
+          column,
+          (current) => current.options.contains(name)
+              ? current
+              : current.copyWith(options: [...current.options, name]),
         );
       }
       await _store.rows.setCell(
@@ -412,40 +443,53 @@ final class WorkbookService {
   /// enregistrées au passage.
   Future<void> reorderCategories(ColumnDef column, List<String> ordered) =>
       _change(
-        () => _store.columns.updateColumn(column.copyWith(options: ordered)),
+        () => _updateColumn(
+          column,
+          (current) => current.copyWith(options: ordered),
+        ),
       );
 
   /// Règle la feuille visée, la cardinalité et les colonnes de recherche d'une
   /// colonne Référence.
   Future<void> configureReference(ColumnDef column, ReferenceConfig config) =>
       _change(
-        () => _store.columns.updateColumn(column.copyWith(reference: config)),
+        () => _updateColumn(
+          column,
+          (current) => current.copyWith(reference: config),
+        ),
       );
 
   /// Fixe la formule d'une colonne Formule.
   Future<void> setFormula(ColumnDef column, String formula) => _change(
-    () => _store.columns.updateColumn(column.copyWith(formula: formula)),
+    () =>
+        _updateColumn(column, (current) => current.copyWith(formula: formula)),
     mergeKey: ('formula', column.id),
   );
 
   /// Fixe le contenu de la case de [column] sur les lignes de regroupement.
   Future<void> setGroupCalc(ColumnDef column, String content) => _change(
-    () => _store.columns.updateColumn(column.copyWith(groupCalc: content)),
+    () => _updateColumn(
+      column,
+      (current) => current.copyWith(groupCalc: content),
+    ),
     mergeKey: ('group', column.id),
   );
 
   /// Fixe le contenu d'une case de calcul sous [column], à la ligne [index]
   /// (à partir de 0). Un contenu vide retire la case.
   Future<void> setCalcCell(ColumnDef column, int index, String content) =>
-      _change(() async {
-        final cells = Map<int, String>.of(column.calcCells);
-        if (content.trim().isEmpty) {
-          cells.remove(index);
-        } else {
-          cells[index] = content;
-        }
-        return _store.columns.updateColumn(column.copyWith(calcCells: cells));
-      }, mergeKey: ('calc', column.id, index));
+      _change(
+        () => _updateColumn(column, (current) {
+          final cells = Map<int, String>.of(current.calcCells);
+          if (content.trim().isEmpty) {
+            cells.remove(index);
+          } else {
+            cells[index] = content;
+          }
+          return current.copyWith(calcCells: cells);
+        }),
+        mergeKey: ('calc', column.id, index),
+      );
 
   /// Enregistre une vue. Sans [name], elle s'appelle « Vue N ».
   Future<SavedView> saveView(SheetId sheetId, ViewSpec spec, {String? name}) =>
@@ -478,11 +522,12 @@ final class WorkbookService {
       _change(() async {
         if (column.type == type) return Future.value();
         return _store.transaction(() async {
-          await _store.columns.updateColumn(
-            column.copyWith(
+          await _updateColumn(
+            column,
+            (current) => current.copyWith(
               type: type,
               reference: type == ColumnType.reference
-                  ? (column.reference ?? const ReferenceConfig())
+                  ? (current.reference ?? const ReferenceConfig())
                   : null,
               clearReference: type != ColumnType.reference,
             ),

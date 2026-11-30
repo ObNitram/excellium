@@ -98,6 +98,19 @@ void main() {
       expect((await store.sheets.getSheets()).last.name, 'Tâches');
     });
 
+    test('un nom vide ou identique ne touche pas à l\'historique', () async {
+      // Une modification annulée, qu'on doit toujours pouvoir rétablir.
+      service.history.clear();
+      await service.renameSheet(tasks, 'Projets');
+      await service.history.undo();
+
+      for (final name in ['   ', 'Tâches', '  Tâches ']) {
+        await service.renameSheet(tasks, name);
+        expect(service.history.canUndo, isFalse, reason: 'nom « $name »');
+        expect(service.history.canRedo, isTrue, reason: 'nom « $name »');
+      }
+    });
+
     test('supprimer retire la feuille et son contenu', () async {
       expect(await service.deleteSheet(tasks.id), isTrue);
 
