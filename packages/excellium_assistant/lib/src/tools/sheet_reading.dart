@@ -1,0 +1,87 @@
+import 'package:excellium_core/excellium_core.dart';
+
+import '../workbook_tool_context.dart';
+import 'cell_json.dart';
+
+typedef LinkedRow = ({int rowNumber, String label});
+
+/// A sheet as the tools read it: its columns and rows, plus what the cells do
+/// not hold themselves, namely the values of the Formula columns and the rows
+/// the Reference columns point to.
+final class SheetReading {
+  SheetReading._(this.columns, this.rows, this.formulas, this.linkedRows);
+
+  static Future<SheetReading> load(
+    WorkbookToolContext context,
+    SheetId sheetId,
+  ) async {
+    final columns = await context.columns(sheetId);
+    final rows = await context.rows(sheetId);
+    final linkedRows = <RowId, LinkedRow>{};
+    final linkedSheetIds = {
+      for (final column in columns) ?column.reference?.targetSheetId,
+    };
+    for (final linkedSheetId in linkedSheetIds) {
+      final linkedColumns = await context.columns(linkedSheetId);
+      for (final row in await context.rows(linkedSheetId)) {
+        linkedRows[row.id] = (
+          rowNumber: row.position + 1,
+          label: rowLabel(row, linkedColumns),
+        );
+      }
+    }
+    return SheetReading._(
+      columns,
+      rows,
+      SheetFormulas(
+        engine: context.formulaEngine,
+        columns: columns,
+        rows: rows,
+      ),
+      linkedRows,
+    );
+  }
+
+  final List<ColumnDef> columns;
+  final List<SheetRow> rows;
+  final SheetFormulas formulas;
+
+  /// The rows of the other sheets that the Reference columns may point to.
+  final Map<RowId, LinkedRow> linkedRows;
+
+  /// Filtered and sorted the way the grid shows them.
+  List<SheetRow> rowsShownIn(ViewSpec view) => applyRowQuery(
+    rows,
+    columns,
+    view.query,
+    referenceLabel: (rowId) => linkedRows[rowId]?.label ?? '',
+    computed: (row, column) => formulas.valueAt(column, row),
+  );
+
+  /// See `cellValuesReadFormat`.
+  Object? cellJson(SheetRow row, ColumnDef column) {
+    if (column.type == ColumnType.formula) {
+      return formulaResultJson(
+        formulas.valueAt(column, row),
+        formulas.column(column.id).unit,
+      );
+    }
+    final value = row[column.id];
+    if (value is ReferenceValue) {
+      return [
+        for (final rowId in value.rowIds)
+          if (linkedRows[rowId] case final linkedRow?)
+            {'row': linkedRow.rowNumber, 'label': linkedRow.label},
+      ];
+    }
+    return cellValueToJson(value, column.type);
+  }
+}
+
+/// `null` when there is nothing to compute.
+Object? formulaResultJson(double? value, FormulaUnit unit) {
+  final computed = formulaAsCell(value, unit);
+  return computed == null
+      ? null
+      : cellValueToJson(computed.value, computed.type);
+}

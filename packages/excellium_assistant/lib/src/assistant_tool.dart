@@ -12,6 +12,7 @@ final class AssistantTool {
     required this.inputSchema,
     required this.activityLabel,
     required this.run,
+    this.confirmation,
   });
 
   /// The model calls the tool by this name: lowercase words joined by
@@ -33,6 +34,32 @@ final class AssistantTool {
   /// tells the model why the call could not be carried out, so that it can
   /// correct it.
   final Future<Map<String, Object?>> Function(ToolInput input) run;
+
+  /// When set, the tool only runs once the user has agreed to what it returns:
+  /// meant for what makes content disappear. Returns `null` when this call
+  /// loses nothing and needs no agreement. Like [run], it throws a
+  /// [ToolRejection] when the call cannot be carried out; the user is then not
+  /// asked anything.
+  final Future<ToolConfirmation?> Function(ToolInput input)? confirmation;
+}
+
+/// What the user is asked before a tool runs. Written for the user, in French.
+@immutable
+final class ToolConfirmation {
+  const ToolConfirmation({
+    required this.question,
+    required this.confirmLabel,
+    this.detail = '',
+  });
+
+  /// "Supprimer la colonne « Budget » ?"
+  final String question;
+
+  /// What agreeing leads to, when the question does not say it all.
+  final String detail;
+
+  /// Label of the button that agrees: "Supprimer".
+  final String confirmLabel;
 }
 
 /// Its [message] is written for the model, in English.
@@ -107,6 +134,16 @@ final class ToolInput {
         item
       else
         throw ToolRejection('"$property" must be a list of strings.'),
+  ];
+
+  List<int> integers(String property) => [
+    for (final item in list(property))
+      if (item is int)
+        item
+      else if (item is double && item == item.roundToDouble())
+        item.toInt()
+      else
+        throw ToolRejection('"$property" must be a list of whole numbers.'),
   ];
 
   List<ToolInput> objects(String property) => [

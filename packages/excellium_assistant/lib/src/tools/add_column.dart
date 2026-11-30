@@ -7,8 +7,9 @@ import 'column_types.dart';
 AssistantTool addColumn(WorkbookToolContext context) => AssistantTool(
   name: 'add_column',
   description:
-      'Adds a column at the right end of a sheet. Its cells start empty. '
-      'Returns the identifier of the column.',
+      'Adds a column at the right end of a sheet. Its cells start empty; a '
+      'formula column gets its formula from set_column_formula. Returns the '
+      'identifier of the column.',
   inputSchema: ToolSchema.object(
     properties: {
       'sheet_id': ToolSchema.string('Identifier of the sheet.'),

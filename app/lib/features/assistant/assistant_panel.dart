@@ -50,7 +50,10 @@ class AssistantPanel extends ConsumerWidget {
               AsyncData() =>
                 chat.entries.isEmpty
                     ? const _Suggestions()
-                    : _Conversation(entries: chat.entries),
+                    : _Conversation(
+                        entries: chat.entries,
+                        pendingConfirmation: chat.pendingConfirmation,
+                      ),
               AsyncError(:final error) => _ApiKeyRequest(
                 message: 'La clé API enregistrée n\'a pas pu être lue : $error',
               ),
@@ -220,9 +223,12 @@ class _Suggestions extends ConsumerWidget {
 }
 
 class _Conversation extends StatefulWidget {
-  const _Conversation({required this.entries});
+  const _Conversation({required this.entries, this.pendingConfirmation});
 
   final List<ChatEntry> entries;
+
+  /// Asked at the end of the reply in progress, the last entry.
+  final ToolConfirmation? pendingConfirmation;
 
   @override
   State<_Conversation> createState() => _ConversationState();
@@ -261,7 +267,12 @@ class _ConversationState extends State<_Conversation> {
         separatorBuilder: (_, _) => const SizedBox(height: 14),
         itemBuilder: (context, index) => switch (widget.entries[index]) {
           UserMessage(:final text) => _UserBubble(text),
-          final AssistantReply reply => _Reply(reply),
+          final AssistantReply reply => _Reply(
+            reply,
+            pendingConfirmation: index == widget.entries.length - 1
+                ? widget.pendingConfirmation
+                : null,
+          ),
         },
       ),
     );
@@ -297,9 +308,10 @@ const _messageStyle = TextStyle(
 );
 
 class _Reply extends ConsumerWidget {
-  const _Reply(this.reply);
+  const _Reply(this.reply, {this.pendingConfirmation});
 
   final AssistantReply reply;
+  final ToolConfirmation? pendingConfirmation;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -327,6 +339,13 @@ class _Reply extends ConsumerWidget {
           const _ActivityLine(
             leading: _Spinner(),
             label: 'L\'assistant réfléchit…',
+          ),
+        if (pendingConfirmation case final confirmation?)
+          _ConfirmationBox(
+            confirmation,
+            onAnswer: ({required approved}) => ref
+                .read(assistantChatProvider.notifier)
+                .answerConfirmation(approved: approved),
           ),
         if (failure != null)
           _FailureBox(
@@ -369,7 +388,15 @@ class _ToolCallLine extends StatelessWidget {
         size: 12,
         color: AppColors.textMuted,
       ),
-      label: '${call.activityLabel} (non abouti)',
+      label: '${call.activityLabel} (échec)',
+    ),
+    ToolCallStatus.declined => _ActivityLine(
+      leading: const AppIcon(
+        AppIcons.close,
+        size: 12,
+        color: AppColors.textMuted,
+      ),
+      label: '${call.activityLabel} (vous avez annulé)',
     ),
   };
 }
@@ -405,6 +432,61 @@ class _Spinner extends StatelessWidget {
     strokeWidth: 1.5,
     color: AppColors.textMuted,
   );
+}
+
+/// The tool that asks waits for the answer: nothing else happens meanwhile.
+class _ConfirmationBox extends StatelessWidget {
+  const _ConfirmationBox(this.confirmation, {required this.onAnswer});
+
+  final ToolConfirmation confirmation;
+  final void Function({required bool approved}) onAnswer;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+      decoration: BoxDecoration(
+        color: AppColors.header,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: AppColors.headerLine),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            confirmation.question,
+            style: _messageStyle.copyWith(fontWeight: FontWeight.w600),
+          ),
+          if (confirmation.detail.isNotEmpty) ...[
+            const SizedBox(height: 4),
+            Text(confirmation.detail, style: AppText.help),
+          ],
+          const SizedBox(height: 10),
+          // Buttons are not part of the text one may select and copy.
+          SelectionContainer.disabled(
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              spacing: 6,
+              children: [
+                TextButton(
+                  onPressed: () => onAnswer(approved: false),
+                  child: const Text('Annuler'),
+                ),
+                FilledButton(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: AppColors.danger,
+                  ),
+                  onPressed: () => onAnswer(approved: true),
+                  child: Text(confirmation.confirmLabel),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 class _FailureBox extends StatelessWidget {

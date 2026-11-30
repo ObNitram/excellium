@@ -16,8 +16,8 @@ String columnTypeName(ColumnType type) => switch (type) {
   ColumnType.formula => 'formula',
 };
 
-/// A Reference or Formula column is useless until it is configured (a linked
-/// sheet, a formula), which no tool does yet: the model cannot create one.
+/// A Reference column is useless until it is linked to a sheet, which no tool
+/// does yet: the model cannot create one.
 const List<ColumnType> columnTypesTheModelCanChoose = [
   ColumnType.text,
   ColumnType.number,
@@ -27,6 +27,7 @@ const List<ColumnType> columnTypesTheModelCanChoose = [
   ColumnType.singleCategory,
   ColumnType.multiCategory,
   ColumnType.boolean,
+  ColumnType.formula,
 ];
 
 Map<String, Object?> columnTypeProperty(String description) =>

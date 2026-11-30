@@ -146,21 +146,46 @@ Un panneau à droite du classeur (bouton « Assistant » de la barre de titre, o
 - Un outil ne fait jamais échouer la réponse : une valeur refusée ou un identifiant inconnu est expliqué au modèle, qui corrige son appel.
 - Changer de modèle (menu du panneau) commence une nouvelle conversation. La conversation n'est pas gardée d'une session à l'autre.
 
-Les outils actuels : `get_workbook_structure` (feuilles et colonnes), `read_rows` (cellules, valeurs des formules et libellés des références compris), `create_sheet`, `add_column`, `rename_column`, `change_column_type`, `add_rows` et `set_cells`. Le modèle désigne les feuilles et les colonnes par leur identifiant, et les lignes par le numéro affiché dans la grille.
+### Les outils
+
+Le modèle désigne les feuilles et les colonnes par leur identifiant, et les lignes par le numéro affiché dans la grille.
+
+| Pour | Outils |
+|---|---|
+| Lire | `get_workbook_structure` (feuilles et colonnes), `read_rows` (cellules, valeurs des formules, libellés des références, cases de calcul ; au choix toutes les lignes ou seulement celles que la vue affiche) |
+| Feuilles | `create_sheet`, `rename_sheet`, `delete_sheet` |
+| Colonnes | `add_column`, `rename_column`, `change_column_type`, `delete_column`, `set_style` (toute la colonne ou certaines de ses cellules) |
+| Lignes et cellules | `add_rows`, `set_cells`, `delete_rows` |
+| Formules | `list_formula_functions` (la syntaxe et les fonctions du moteur), `set_column_formula`, `set_calc_cell` |
+| Vue | `sort_rows`, `filter_rows`, `group_rows`, `clear_view`, `save_view` |
+
+Les outils de vue changent la vue en cours de la feuille, pas le classeur : comme un tri fait à la main, ils n'entrent pas dans l'historique d'annulation. `save_view` enregistre cette vue dans le classeur.
+
+Une formule ou un calcul en erreur est refusé avant d'être écrit, avec la raison, pour que le modèle le réécrive ; `set_calc_cell` rend le résultat du calcul et ouvre le volet des cases de calcul.
+
+### Confirmation avant une suppression
+
+`delete_rows`, `delete_column` et `delete_sheet` demandent l'accord de l'utilisateur : le panneau affiche la question (« Supprimer la colonne « Budget » de la feuille « Tâches » ? »), ce qui sera perdu, et les boutons Annuler et Supprimer. La réponse du modèle attend. Sans accord, l'outil ne tourne pas et le modèle est prévenu de ne pas réessayer. Des lignes vides se suppriment sans question, comme dans la grille.
+
+Un outil demande cet accord en renseignant `confirmation` ; `callAssistantTool` (`lib/src/tool_call.dart`), par où tout moteur appelle un outil, pose la question avant de le lancer. L'appel reste en attente de la réponse plutôt que d'interrompre la génération : les outils qui le suivent dans le même tour tournent donc après lui, dans l'ordre voulu par le modèle. Les « interrupts » de Genkit, eux, laissent tourner les autres outils du tour avant la reprise, ce qui inverse l'ordre alors qu'une suppression renumérote les lignes suivantes.
+
+### Ce que l'utilisateur a sous les yeux
+
+Chaque message part précédé d'un bloc `<user_view>` que l'application ajoute (`describeUserView`) : la feuille affichée, la sélection (cellule, colonne ou case de calcul) et la vue (tri, filtres, regroupement, colonnes masquées, affichage). Le modèle sait ainsi ce que désignent « cette colonne » ou « les lignes que je vois ». Le panneau n'affiche que ce que l'utilisateur a tapé.
 
 ### Ajouter un outil
 
-Dans `packages/excellium_assistant`, écrire un fichier dans `lib/src/tools/` et l'ajouter à la liste `workbookTools` (`lib/src/workbook_tools.dart`). Rien d'autre n'est à modifier : le moteur présente au modèle tous les outils de la liste, et le panneau affiche leur libellé pendant qu'ils tournent.
+Dans `packages/excellium_assistant`, écrire un fichier dans `lib/src/tools/` et l'ajouter à la liste `workbookTools` (`lib/src/workbook_tools.dart`). Rien d'autre n'est à modifier : le moteur présente au modèle tous les outils de la liste, et le panneau affiche leur libellé pendant qu'ils tournent. Par exemple, `rename_sheet` :
 
 ```dart
 AssistantTool renameSheet(WorkbookToolContext context) => AssistantTool(
   name: 'rename_sheet',
   // Read by the model: says when to use the tool and what it returns.
-  description: 'Changes the name of a sheet, shown on its tab.',
+  description: 'Changes the name of a sheet, the one shown on its tab.',
   inputSchema: ToolSchema.object(
     properties: {
       'sheet_id': ToolSchema.string('Identifier of the sheet.'),
-      'name': ToolSchema.string('New name.'),
+      'name': ToolSchema.string('New name. It cannot be empty.'),
     },
     required: ['sheet_id', 'name'],
   ),
@@ -168,23 +193,35 @@ AssistantTool renameSheet(WorkbookToolContext context) => AssistantTool(
   activityLabel: 'Renommage d\'une feuille',
   run: (input) async {
     final sheet = await context.sheet(input.string('sheet_id'));
-    await context.service.renameSheet(sheet, input.string('name'));
-    return {'sheet_id': sheet.id.value, 'name': input.string('name')};
+    final name = input.string('name').trim();
+    if (name.isEmpty) {
+      throw const ToolRejection('The name of a sheet cannot be empty.');
+    }
+    await context.service.renameSheet(sheet, name);
+    return {'sheet_id': sheet.id.value, 'name': name};
   },
 );
 ```
 
-`ToolInput` vérifie ce que le modèle envoie, et `context.sheet` ou `context.column` retrouvent une feuille ou une colonne par son identifiant ; tous lèvent une `ToolRejection`, dont le message est rendu au modèle. Un outil qui écrit plusieurs fois le fait dans `context.atomically` : tout est enregistré, ou rien. Les consignes générales données au modèle sont dans `lib/src/assistant_instructions.dart`.
+`ToolInput` vérifie ce que le modèle envoie, et `context.sheet`, `context.column` ou `context.rowsNumbered` retrouvent une feuille, une colonne ou des lignes ; tous lèvent une `ToolRejection`, dont le message est rendu au modèle. Un outil qui écrit plusieurs fois le fait dans `context.atomically` : tout est enregistré, ou rien. Un outil qui fait disparaître du contenu renseigne `confirmation`. Les consignes générales données au modèle sont dans `lib/src/assistant_instructions.dart`.
 
 ### Changer de moteur
 
-Écrire une classe qui implémente `AssistantEngine` (la liste des modèles proposés et `startConversation`) et la renvoyer depuis `app/lib/bootstrap/assistant.dart`. Le moteur reçoit les consignes, les outils et, à chaque message, la clé ; il rend le texte de la réponse au fil de l'eau et signale le début et la fin de chaque appel d'outil. Les outils et le panneau ne changent pas. Le test `app/test/architecture_test.dart` échoue si un fichier hors de `lib/bootstrap/` importe Genkit.
+Écrire une classe qui implémente `AssistantEngine` (la liste des modèles proposés et `startConversation`) et la renvoyer depuis `app/lib/bootstrap/assistant.dart`. Le moteur reçoit les consignes, les outils et, à chaque message, la clé et de quoi demander une confirmation ; il rend le texte de la réponse au fil de l'eau et signale le début et la fin de chaque appel d'outil. Les outils et le panneau ne changent pas. Le test `app/test/architecture_test.dart` échoue si un fichier hors de `lib/bootstrap/` importe Genkit.
 
 ### La clé API
 
 Elle se saisit dans le menu Assistant (« Clé API Anthropic… ») ou depuis le panneau, et se remplace ou se supprime au même endroit. Elle est rangée par le paquet `flutter_secure_storage`, derrière l'interface `ApiKeyStore` (`app/lib/features/assistant/`) : trousseau de session sous macOS, gestionnaire d'identifiants sous Windows, service de secrets (GNOME Keyring, KWallet) sous Linux. Dans un navigateur, elle est chiffrée dans le stockage du site, à côté de ce qui sert à la déchiffrer : elle n'y est pas plus à l'abri que le reste des données du site.
 
 Compiler l'application sous Linux demande désormais les fichiers de développement de libsecret (`libsecret-1-dev` sous Debian et Ubuntu, `libsecret-devel` sous Fedora).
+
+### Tester sans modèle
+
+Aucun test n'appelle Anthropic. Chaque niveau a sa doublure :
+
+- les outils (`packages/excellium_assistant/test/`) tournent sur le stockage en mémoire, avec un classeur d'exemple (`TestWorkbook`) qui tient lieu d'application : feuille affichée, sélection, vue, réponse aux confirmations ;
+- le moteur (`packages/excellium_assistant_genkit/test/`) parle à un faux Anthropic (`FakeAnthropic`) qui répond au format de l'API : on y vérifie la requête envoyée, la boucle d'outils, la confirmation, l'historique et le classement des erreurs ;
+- l'interface (`app/test/assistant_test.dart`) reçoit un moteur à scénario (`ScriptedAssistantEngine`) dont chaque réponse appelle de vrais outils.
 
 ## Commandes
 
@@ -224,6 +261,14 @@ cd packages/excellium_storage_drift && dart test
 
 ```bash
 cd packages/excellium_formula && dart test
+```
+
+```bash
+cd packages/excellium_assistant && dart test
+```
+
+```bash
+cd packages/excellium_assistant_genkit && dart test
 ```
 
 ```bash
@@ -371,7 +416,7 @@ Fait :
 - dans le kanban, création d'une carte (une ligne) dans une étape et d'une étape (une catégorie de la colonne) ;
 - enregistrer une copie du classeur dans un fichier `.excellium` et ouvrir un tel fichier (menu Fichier) ;
 - persistance SQLite, avec migration du schéma, sur le bureau comme dans un navigateur ;
-- assistant : conversation avec un modèle d'Anthropic qui décrit le classeur, crée des feuilles et des colonnes, renomme ou change le type d'une colonne, ajoute des lignes et modifie des cellules (voir « Assistant »).
+- assistant : conversation avec un modèle d'Anthropic qui décrit le classeur, crée, renomme et supprime feuilles, colonnes et lignes, modifie et met en forme des cellules, écrit des formules et des cases de calcul, trie, filtre et regroupe la vue ; il tient compte de la sélection et demande confirmation avant de supprimer (voir « Assistant »).
 
 Pas encore fait :
 
@@ -380,4 +425,4 @@ Pas encore fait :
 - la hauteur d'une ligne ne s'adapte pas à une grande police ou au retour à la ligne : on la règle à la main ;
 - formules : pas de texte, de condition (`Si`) ni de référence d'une case de calcul à une autre ; la hauteur du volet de calcul et les groupes repliés ne sont pas mémorisés d'une session à l'autre ;
 - import et export vers d'autres formats (CSV, tableur) ;
-- assistant : pas d'outil pour supprimer, trier, filtrer, mettre en forme, écrire une formule ou lier deux feuilles ; pas de confirmation avant une action ; les réponses s'affichent en texte brut.
+- assistant : pas d'outil pour lier deux feuilles, déplacer ou masquer des colonnes, changer d'affichage (kanban, calendrier) ni écrire le calcul des lignes de regroupement ; les réponses s'affichent en texte brut.

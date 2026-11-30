@@ -8,7 +8,9 @@ AssistantTool changeColumnType(WorkbookToolContext context) => AssistantTool(
       'Changes the type of the cells of a column. Existing values are '
       'converted when they make sense in the new type ("12" becomes the '
       'number 12); the others are erased, and "erased_cell_count" tells how '
-      'many.',
+      'many. A formula column holds no value of its own: turning a column '
+      'into one erases all its values, and set_column_formula then gives it '
+      'its formula.',
   inputSchema: ToolSchema.object(
     properties: {
       'column_id': ToolSchema.string('Identifier of the column.'),
