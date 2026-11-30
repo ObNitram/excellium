@@ -9,6 +9,9 @@ import '../ports/store.dart';
 /// As-you-type input (a formula, a calc cell) saves on every character: it
 /// carries a merge key, and records with the same key that are close in time
 /// count as one. Undoing then erases the whole input, not a single letter.
+///
+/// Changes made inside a [group] count as one too, however long they take: a
+/// whole request to the assistant is undone at once.
 final class UndoHistory {
   UndoHistory(
     this._store, {
@@ -27,6 +30,11 @@ final class UndoHistory {
   final List<WorkbookSnapshot> _redo = [];
   Object? _lastKey;
   DateTime? _lastAt;
+  int _openGroupCount = 0;
+
+  /// Whether the open group already added its snapshot. Reset by an undo or a
+  /// redo: what the group changes afterwards is a new step.
+  bool _openGroupHasSnapshot = false;
   final StreamController<void> _changes = StreamController.broadcast();
 
   bool get canUndo => _undo.isNotEmpty;
@@ -40,16 +48,22 @@ final class UndoHistory {
   /// Returns `false` if no snapshot was added because the change extends the
   /// previous one (same [mergeKey], shortly after).
   Future<bool> record({Object? mergeKey}) async {
+    final inGroup = _openGroupCount > 0;
+    if (inGroup && _openGroupHasSnapshot) return false;
     final now = _clock();
+    // A group merges neither into the input that precedes it nor with the one
+    // that follows.
     final merged =
+        !inGroup &&
         mergeKey != null &&
         mergeKey == _lastKey &&
         _lastAt != null &&
         now.difference(_lastAt!) < mergeWindow &&
         _undo.isNotEmpty;
-    _lastKey = mergeKey;
+    _lastKey = inGroup ? null : mergeKey;
     _lastAt = now;
     if (merged) return false;
+    if (inGroup) _openGroupHasSnapshot = true;
     _undo.add(await _store.snapshot());
     if (_undo.length > limit) _undo.removeAt(0);
     _redo.clear();
@@ -57,10 +71,24 @@ final class UndoHistory {
     return true;
   }
 
+  /// Every change recorded while [changes] runs is undone in one step. That
+  /// includes the changes made elsewhere in the meantime: the user typing in a
+  /// cell while the assistant works, for example.
+  Future<T> group<T>(Future<T> Function() changes) async {
+    _openGroupCount++;
+    try {
+      return await changes();
+    } finally {
+      _openGroupCount--;
+      if (_openGroupCount == 0) _openGroupHasSnapshot = false;
+    }
+  }
+
   /// Meant for when the change finally did nothing (rejected, or in error).
   void discardLast() {
     if (_undo.isEmpty) return;
     _undo.removeLast();
+    _openGroupHasSnapshot = false;
     _lastKey = null;
     _changes.add(null);
   }
@@ -81,6 +109,7 @@ final class UndoHistory {
     await _store.restore(target);
     // After going back, new input must not merge into the previous one.
     _lastKey = null;
+    _openGroupHasSnapshot = false;
     _changes.add(null);
     return true;
   }
