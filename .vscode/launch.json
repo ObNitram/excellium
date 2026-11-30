@@ -19,8 +19,9 @@
       "deviceId": "linux",
       "flutterMode": "release"
     },
-    // Le port est fixe, et le même en debug et en release : le navigateur
-    // range la base par adresse, un autre port ouvrirait un classeur vide.
+    // The port is fixed, and the same in debug and in release: the browser
+    // stores the database by address, so another port would open an empty
+    // workbook.
     {
       "name": "Web (debug)",
       "type": "dart",

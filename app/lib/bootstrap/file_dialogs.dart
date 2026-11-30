@@ -6,11 +6,10 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 
 import '../features/files/file_dialogs.dart';
 
-/// Les boîtes de fichiers du système : celles de GTK sous Linux, du Finder
-/// sous macOS, de l'Explorateur sous Windows ; dans un navigateur, son
-/// sélecteur de fichier et un téléchargement.
+/// GTK dialogs on Linux, Finder ones on macOS, Explorer ones on Windows; in a
+/// browser, its file picker and a download.
 ///
-/// C'est le seul fichier qui connaît le paquet `file_selector`.
+/// This is the only file that knows the `file_selector` package.
 final class SystemFileDialogs implements FileDialogs {
   const SystemFileDialogs();
 
@@ -19,13 +18,14 @@ final class SystemFileDialogs implements FileDialogs {
     extensions: [workbookFileExtension],
   );
 
-  /// Pour retrouver un classeur enregistré sous un autre nom.
+  /// Lets the user find a workbook saved under another name.
   static const _anyFile = XTypeGroup(label: 'Tous les fichiers');
 
   @override
   Future<PickedFile?> open() async {
     final file = await openFile(
-      // Un navigateur ne filtre plus rien dès qu'un groupe accepte tout.
+      // A browser no longer filters anything as soon as one group accepts
+      // everything.
       acceptedTypeGroups: const [_workbooks, if (!kIsWeb) _anyFile],
     );
     if (file == null) return null;
@@ -40,8 +40,7 @@ final class SystemFileDialogs implements FileDialogs {
       mimeType: 'application/json',
     );
     if (kIsWeb) {
-      // Pas de boîte « Enregistrer » dans un navigateur : le fichier est
-      // téléchargé sous son nom.
+      // A browser has no "Save" dialog: the file is downloaded under its name.
       await file.saveTo(name);
       return true;
     }

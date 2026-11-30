@@ -2,20 +2,19 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 
-/// Garde-fou de la séparation des responsabilités : seule la racine de
-/// composition (`lib/bootstrap/`) a le droit de connaître le moteur de
-/// stockage. Si ce test échoue, c'est qu'un écran ou un provider s'est mis à
-/// dépendre de Drift, ce qui rendrait le changement de backend coûteux.
+/// Only the composition root (`lib/bootstrap/`) may know the storage engine. If
+/// this test fails, a screen or a provider has come to depend on Drift, which
+/// would make changing the backend costly.
 void main() {
   const forbidden = [
     'package:drift/',
     'package:drift_flutter/',
     'package:excellium_storage_drift/',
     'package:sqlite3/',
-    // Le moteur de formules se remplace de la même façon.
+    // The formula engine is replaced in the same way.
     'package:excellium_formula/',
-    // Les boîtes de fichiers du système aussi : les écrans passent par
-    // l'interface `FileDialogs`.
+    // So are the system file dialogs: screens go through the `FileDialogs`
+    // interface.
     'package:file_selector/',
   ];
 
@@ -43,9 +42,9 @@ void main() {
   });
 
   test('les boutons passent par AppInkWell, pas par InkWell', () {
-    // Sur ordinateur, un InkWell laisse la flèche là où on attend la main, et
-    // aucun thème ne permet de le changer. AppInkWell le fait par défaut ;
-    // ce qui n'est pas un bouton y choisit son curseur.
+    // On desktop, an InkWell keeps the arrow where a hand is expected, and no
+    // theme can change that. AppInkWell does so by default; what is not a
+    // button picks its own cursor there.
     const only = 'lib/shared/app_ink_well.dart';
     final direct = RegExp(r'(?<!\w)Ink(Well|Response)\b');
     final files = Directory('lib')

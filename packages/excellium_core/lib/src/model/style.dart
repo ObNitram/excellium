@@ -2,41 +2,30 @@ import 'package:meta/meta.dart';
 
 enum TextAlignment { left, center, right }
 
-/// Façon d'afficher un booléen dans la grille.
 enum BoolDisplay { checkbox, toggle, text }
 
-/// Façon d'afficher un pourcentage dans la grille.
 enum PercentDisplay { value, bar }
 
-/// Police du texte d'une cellule. L'application associe chacune à une
-/// famille de caractères.
+/// The application maps each one to a font family.
 enum CellFont {
-  /// Sans empattement, la police de l'interface.
+  /// The font of the interface.
   sans,
-
-  /// À empattements.
   serif,
-
-  /// À chasse fixe.
   mono,
 }
 
-/// Bordure tracée autour d'une cellule.
 enum CellBorder { none, bottom, box }
 
-/// Présentation d'un nombre.
 enum NumberDisplay {
-  /// Tel que saisi, sans zéros inutiles.
+  /// As entered, without trailing zeros.
   automatic,
 
-  /// Suivi du symbole €.
+  /// Followed by the € symbol.
   currency,
 }
 
-/// Style d'une colonne ou d'une cellule.
-///
-/// Chaque propriété est facultative : `null` signifie « non précisé ». Le
-/// style d'une cellule complète celui de sa colonne (voir [merge]).
+/// Every property is optional: `null` means "unspecified". A cell style
+/// complements the style of its column (see [merge]).
 @immutable
 final class CellStyle {
   const CellStyle({
@@ -58,13 +47,12 @@ final class CellStyle {
 
   static const CellStyle none = CellStyle();
 
-  /// Tailles de police proposées, en points.
+  /// In points.
   static const fontSizes = [8, 9, 10, 11, 12, 14, 18, 24];
 
-  /// Taille par défaut, en points.
+  /// In points.
   static const defaultFontSize = 10;
 
-  /// Nombre de décimales le plus grand.
   static const maxDecimals = 6;
 
   final bool? bold;
@@ -75,28 +63,28 @@ final class CellStyle {
   final PercentDisplay? percentDisplay;
   final CellFont? font;
 
-  /// Taille en points.
+  /// In points.
   final int? fontSize;
 
-  /// Couleur du texte, en ARGB sur 32 bits (`0xFF1C2026`) ; 0 revient à la
-  /// couleur par défaut, même si la colonne en précise une.
+  /// In 32-bit ARGB (`0xFF1C2026`); 0 goes back to the default color, even when
+  /// the column specifies one.
   final int? textColor;
 
-  /// Couleur de fond, en ARGB sur 32 bits ; 0 : pas de fond.
+  /// In 32-bit ARGB; 0 means no fill.
   final int? fillColor;
   final CellBorder? border;
 
-  /// Le texte trop long passe à la ligne au lieu d'être coupé.
+  /// Text that is too long wraps instead of being clipped.
   final bool? wrap;
   final NumberDisplay? numberFormat;
 
-  /// Nombre fixe de décimales d'un nombre ; -1 revient à l'affichage sans
-  /// zéros inutiles, même si la colonne précise un nombre de décimales.
+  /// -1 goes back to the display without trailing zeros, even when the column
+  /// specifies a number of decimals.
   final int? decimals;
 
   bool get isEmpty => this == none;
 
-  /// Ce style complété par [over], dont les propriétés précisées l'emportent.
+  /// The properties specified by [over] take precedence.
   CellStyle merge(CellStyle? over) => over == null
       ? this
       : CellStyle(
@@ -116,7 +104,7 @@ final class CellStyle {
           decimals: over.decimals ?? decimals,
         );
 
-  /// Ce style sans les propriétés que [patch] précise.
+  /// Clears the properties that [patch] specifies.
   CellStyle without(CellStyle patch) => CellStyle(
     bold: patch.bold != null ? null : bold,
     italic: patch.italic != null ? null : italic,

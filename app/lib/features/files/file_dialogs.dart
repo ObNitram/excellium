@@ -2,24 +2,19 @@ import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-/// Un fichier choisi par l'utilisateur : son nom et son contenu.
 typedef PickedFile = ({String name, Uint8List bytes});
 
-/// Les boîtes « Ouvrir » et « Enregistrer » du système, vues à travers leur
-/// interface.
-///
-/// L'implémentation réelle est dans `bootstrap/file_dialogs.dart` ; les tests
-/// la remplacent par une fausse.
+/// The actual implementation is in `bootstrap/file_dialogs.dart`; tests replace
+/// it with a fake one.
 abstract interface class FileDialogs {
-  /// Fait choisir un classeur. `null` si l'utilisateur renonce.
+  /// Returns `null` if the user gives up.
   Future<PickedFile?> open();
 
-  /// Fait choisir où enregistrer [bytes], sous le nom proposé [name] ; dans
-  /// un navigateur, lance le téléchargement. Faux si l'utilisateur renonce.
+  /// In a browser, starts the download. Returns `false` if the user gives up.
   Future<bool> save({required String name, required Uint8List bytes});
 }
 
-/// Fourni au démarrage, comme le stockage.
+/// Provided at startup, like the store.
 final fileDialogsProvider = Provider<FileDialogs>(
   (ref) => throw UnimplementedError(
     'fileDialogsProvider doit être surchargé au démarrage de l\'application.',

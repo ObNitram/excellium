@@ -12,7 +12,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'support.dart';
 
-/// Renommer et supprimer une feuille, supprimer une colonne ou une ligne.
+/// Renaming and deleting a sheet, deleting a column or a row.
 void main() {
   late Workbook book;
   late ProviderContainer container;
@@ -66,7 +66,7 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    /// Le champ est ouvert dans la barre d'onglets, prêt à être remplacé.
+    /// The field is open in the tab bar, with its text ready to be replaced.
     void expectRenaming(WidgetTester tester, String name) {
       expect(find.byType(AlertDialog), findsNothing);
       expect(
@@ -88,7 +88,7 @@ void main() {
 
       await doubleClick(tester, 'Tâches');
       expectRenaming(tester, 'Tâches');
-      // Le texte ne bouge pas en passant en saisie.
+      // The text does not move when it turns into an input field.
       final text = tester.getTopLeft(
         find.descendant(of: field, matching: find.byType(EditableText)),
       );
@@ -140,8 +140,7 @@ void main() {
         await submit(tester, 'Suivi');
 
         expect(await sheetNames(), ['Équipe', 'Suivi']);
-        // La cellule est restée sélectionnée, et les raccourcis du classeur
-        // fonctionnent de nouveau.
+        // The cell is still selected, and the workbook shortcuts work again.
         expect(editReference('Tâche:1'), findsOne);
         await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
         await tester.sendKeyEvent(LogicalKeyboardKey.keyZ);
@@ -149,8 +148,8 @@ void main() {
         await tester.pumpAndSettle();
         expect(await sheetNames(), ['Équipe', 'Tâches']);
       },
-      // Le focus d'un champ suit d'autres règles sur ordinateur que sur
-      // Android, le mode par défaut des tests (voir menu_focus_test.dart).
+      // The focus of a field follows other rules on desktop than on Android,
+      // the default mode of the tests (see menu_focus_test.dart).
       variant: TargetPlatformVariant.only(TargetPlatform.linux),
     );
 
@@ -295,7 +294,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.getSize(field).width, 240);
 
-      // Plus court que le nom de départ, il ne rétrécit pas.
+      // Shorter than the initial name, it does not shrink.
       await tester.enterText(field, 'T');
       await tester.pumpAndSettle();
       expect(tester.getSize(field).width, start);
@@ -326,7 +325,6 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Supprimer la feuille « Tâches » ?'), findsOneWidget);
 
-      // Annuler ne supprime rien.
       await tester.tap(find.widgetWithText(TextButton, 'Annuler'));
       await tester.pumpAndSettle();
       expect(await sheetNames(), ['Équipe', 'Tâches']);
@@ -338,7 +336,6 @@ void main() {
       await confirm(tester);
 
       expect(await sheetNames(), ['Équipe']);
-      // L'autre feuille est affichée à la place.
       expect(find.text('Camille Martin'), findsOneWidget);
       expect(find.text('Tâches'), findsNothing);
     });
@@ -408,7 +405,6 @@ void main() {
         for (final c in await book.columns()) c.name,
       ], isNot(contains('Budget')));
       expect(find.text('Budget'), findsNothing);
-      // Les autres colonnes gardent leurs valeurs.
       expect(await book.cell(0, 'Tâche'), const TextValue('Maquette'));
     });
 
@@ -436,7 +432,7 @@ void main() {
 
       expect(container.read(viewSpecProvider(book.tasks.id)).isFull, isTrue);
       expect(find.text('Vue : complète'), findsOneWidget);
-      // Toutes les lignes sont de nouveau affichées, dans leur ordre.
+      // All the rows are displayed again, in their order.
       expect(
         [
           for (final row in container.read(visibleRowsProvider(book.tasks.id)))
@@ -453,7 +449,7 @@ void main() {
       await openColumnMenu(tester, 'Statut');
       await tester.tap(find.text('Utiliser comme vue Kanban'));
       await tester.pumpAndSettle();
-      // Retour à la grille pour atteindre le menu de la colonne.
+      // Back to the grid to reach the menu of the column.
       container
           .read(viewSpecProvider(book.tasks.id).notifier)
           .setLayout(const ViewLayout.grid());
@@ -526,7 +522,7 @@ void main() {
       tester,
     ) async {
       container = await pumpApp(tester, book.store);
-      // Feuille « Équipe » : Camille Martin est responsable de « Maquette ».
+      // "Équipe" sheet: Camille Martin is in charge of "Maquette".
       await tester.tap(find.byTooltip('Options de la ligne 1'));
       await tester.pumpAndSettle();
       await tester.tap(inPanel('Supprimer la ligne 1'));
@@ -534,7 +530,6 @@ void main() {
       await confirm(tester);
 
       expect(await book.cell(0, 'Responsable'), isNull);
-      // Les autres références sont intactes.
       final people = await book.rows(book.team);
       expect(await book.cell(1, 'Responsable'), ReferenceValue([people[0].id]));
     });

@@ -7,11 +7,11 @@ import '../../shared/providers.dart';
 import '../grid/grid_providers.dart';
 import '../views/view_providers.dart';
 
-/// Supprime [column] après confirmation, et la retire de la vue en cours.
+/// Asks for confirmation, and also removes [column] from the current view.
 Future<void> deleteColumn(BuildContext context, ColumnDef column) async {
-  // Le menu qui lance la suppression se ferme aussitôt : on garde le
-  // conteneur de providers plutôt que la référence du menu, qui ne sera plus
-  // utilisable après la confirmation.
+  // The menu that starts the deletion closes right away: the provider container
+  // is kept rather than the ref of the menu, which will no longer be usable
+  // after the confirmation.
   final container = ProviderScope.containerOf(context, listen: false);
   final service = container.read(workbookServiceProvider);
   final rows = container.read(rowsProvider(column.sheetId)).value ?? const [];

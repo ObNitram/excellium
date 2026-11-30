@@ -15,10 +15,10 @@ import '../grid/column_type_ui.dart';
 import '../grid/grid_providers.dart';
 import '../views/view_providers.dart';
 
-/// Affichage kanban : une colonne « catégorie unique » fournit les étapes, et
-/// chaque ligne devient une carte dans l'étape de sa catégorie. Glisser une
-/// carte vers une autre étape change la catégorie de la ligne. On peut y créer
-/// une carte (une ligne) dans une étape, et une étape (une catégorie).
+/// A single-category column provides the steps, and each row becomes a card in
+/// the step of its category. Dragging a card to another step changes the
+/// category of the row. A card (a row) can be created in a step, and so can a
+/// step (a category).
 class KanbanBoard extends ConsumerWidget {
   const KanbanBoard({super.key, required this.sheet});
 
@@ -51,7 +51,7 @@ class KanbanBoard extends ConsumerWidget {
       (row) => !row.isEmpty && stepOf(row).isEmpty,
     );
 
-    // Le titre d'une carte vient de la première colonne Texte affichée.
+    // The title of a card comes from the first displayed Text column.
     final others = [
       for (final column in columns)
         if (column.id != keyColumn.id) column,
@@ -69,8 +69,8 @@ class KanbanBoard extends ConsumerWidget {
         if (column.id != titleColumn?.id) column,
     ];
 
-    // Le titre d'une nouvelle carte se saisit quand la colonne de titre est
-    // une colonne Texte ; sinon la carte est créée avec sa seule étape.
+    // The title of a new card is typed when the title column is a Text column;
+    // otherwise the card is created with its step alone.
     final typedTitle = titleColumn?.type == ColumnType.text;
     final selectionNotifier = ref.read(selectionProvider.notifier);
 
@@ -82,8 +82,8 @@ class KanbanBoard extends ConsumerWidget {
       };
       if (values.isEmpty) return;
       final created = await service.addRowWith(sheet.id, values);
-      // La carte créée est sélectionnée : la barre d'édition permet de
-      // compléter ses autres valeurs.
+      // The created card gets selected: its other values can be completed in
+      // the edit bar.
       if (titleColumn != null) {
         selectionNotifier.select(created.id, titleColumn.id);
       }
@@ -126,16 +126,16 @@ class KanbanBoard extends ConsumerWidget {
               if (hasUnassigned) '',
             ].indexed)
               Padding(
-                // La clé garde l'état de l'étape (saisie d'une carte en
-                // cours) quand les étapes changent autour d'elle.
+                // The key keeps the state of the step (a card being typed) when
+                // the steps change around it.
                 key: ValueKey('lane-$step'),
                 padding: const EdgeInsets.only(right: 12),
                 child: _Lane(
                   step: step,
                   hiddenCount: hiddenIn(step),
                   typedTitle: typedTitle,
-                  // Sans titre à saisir, une carte « sans étape » serait une
-                  // ligne vide : rien à créer.
+                  // Without a title to type, a card "without step" would be an
+                  // empty row: there is nothing to create.
                   onAddCard: step.isEmpty && !typedTitle
                       ? null
                       : (title) => addCard(step, title),
@@ -151,7 +151,7 @@ class KanbanBoard extends ConsumerWidget {
                         _Card(
                           row: row,
                           title: _title(row, titleColumn),
-                          fields: _fields(ref, row, fieldColumns),
+                          fields: _upToFourOtherValues(ref, row, fieldColumns),
                           selected:
                               selection is CellSelected &&
                               selection.rowId == row.id,
@@ -178,9 +178,8 @@ class KanbanBoard extends ConsumerWidget {
     return text.isEmpty ? 'Ligne ${row.position + 1}' : text;
   }
 
-  /// Jusqu'à quatre autres valeurs de la ligne, précédées du nom de leur
-  /// colonne quand elle en a un.
-  static List<({AppIconData icon, String text})> _fields(
+  /// Preceded by the name of their column when it has one.
+  static List<({AppIconData icon, String text})> _upToFourOtherValues(
     WidgetRef ref,
     SheetRow row,
     List<ColumnDef> columns,
@@ -239,18 +238,18 @@ class _Lane extends StatefulWidget {
     required this.onDrop,
   });
 
-  /// La catégorie de l'étape ; vide pour « Sans étape ».
+  /// The category of the step; empty for "Sans étape".
   final String step;
   final String name;
   final List<_Card> cards;
 
-  /// Cartes de l'étape que les filtres de la vue masquent.
+  /// Cards of the step hidden by the filters of the view.
   final int hiddenCount;
 
-  /// Vrai si une nouvelle carte se crée en saisissant son titre.
+  /// Whether a new card is created by typing its title.
   final bool typedTitle;
 
-  /// Crée une carte dans l'étape ; `null` si ce n'est pas possible.
+  /// `null` if no card can be created in the step.
   final Future<void> Function(String title)? onAddCard;
   final bool canMoveLeft;
   final bool canMoveRight;
@@ -279,7 +278,7 @@ class _LaneState extends State<_Lane> {
     setState(() => _adding = false);
   }
 
-  /// Crée la carte et garde le champ ouvert pour saisir la suivante.
+  /// The field stays open to type the next card.
   Future<void> _submit() async {
     final text = _title.text.trim();
     if (text.isEmpty) return _close();
@@ -302,7 +301,7 @@ class _LaneState extends State<_Lane> {
           color: candidates.isEmpty ? AppColors.track : AppColors.accentTint12,
           borderRadius: BorderRadius.circular(10),
         ),
-        // Cadre de dépôt par-dessus, comme l'ombre intérieure de la maquette.
+        // The drop frame is drawn on top, like the inner shadow of the mockup.
         foregroundDecoration: candidates.isEmpty
             ? null
             : BoxDecoration(
@@ -343,8 +342,8 @@ class _LaneState extends State<_Lane> {
                       ),
                     ),
                   ),
-                  // Les flèches de toutes les étapes nommées, comme dans la
-                  // maquette ; celle qui ne mène nulle part est inactive.
+                  // All the named steps have the arrows, as in the mockup; the
+                  // one that leads nowhere is disabled.
                   if (widget.canMoveLeft || widget.canMoveRight) ...[
                     const SizedBox(width: 4),
                     _LaneArrow(
@@ -415,12 +414,11 @@ class _LaneState extends State<_Lane> {
   }
 }
 
-/// Emplacement, après la dernière étape, pour en créer une nouvelle : elle
-/// s'ajoute aux catégories de la colonne.
+/// After the last step. The new step is added to the categories of the column.
 class _AddStep extends StatefulWidget {
   const _AddStep({required this.onAdd});
 
-  /// Renvoie `false` si l'étape n'a pas pu être ajoutée (nom déjà pris).
+  /// Returns `false` if the step could not be added (name already taken).
   final Future<bool> Function(String name) onAdd;
 
   @override
@@ -508,7 +506,7 @@ class _AddStepState extends State<_AddStep> {
   }
 }
 
-/// Bouton discret « + … » en bas d'une étape.
+/// Low-key "+ …" button at the bottom of a step.
 class _GhostButton extends StatelessWidget {
   const _GhostButton({super.key, required this.label, required this.onPressed});
 
@@ -552,7 +550,7 @@ class _GhostButton extends StatelessWidget {
   }
 }
 
-/// Champ de saisie sur place : Entrée valide, Échap ou la croix annulent.
+/// Enter confirms, Escape or the cross cancel.
 class _InlineField extends StatelessWidget {
   const _InlineField({
     required this.fieldKey,
@@ -586,8 +584,8 @@ class _InlineField extends StatelessWidget {
                 autofocus: true,
                 style: const TextStyle(fontSize: 13),
                 textAlignVertical: TextAlignVertical.center,
-                // Entrée ne doit pas retirer le focus : on enchaîne les
-                // saisies.
+                // Enter must not take the focus away, so that inputs can be
+                // chained.
                 onEditingComplete: () {},
                 onSubmitted: (_) => onSubmit(),
                 decoration: InputDecoration(
@@ -632,8 +630,8 @@ class _Card extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // La carte choisie est entourée d'un anneau de 2 px, dessiné autour
-    // sans changer sa taille ; les autres ont une ombre légère.
+    // The selected card is surrounded by a 2 px ring, drawn around it without
+    // changing its size; the others have a light shadow.
     final card = Container(
       width: 252,
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
@@ -701,7 +699,7 @@ class _Card extends StatelessWidget {
   }
 }
 
-/// Message affiché à la place d'un affichage qui ne peut pas se construire.
+/// Shown in place of a layout that cannot be built.
 class LayoutNotice extends StatelessWidget {
   const LayoutNotice(this.message, {super.key});
 
@@ -728,7 +726,6 @@ class LayoutNotice extends StatelessWidget {
   }
 }
 
-/// Flèche de 24 px qui déplace une étape.
 class _LaneArrow extends StatelessWidget {
   const _LaneArrow({
     required this.tooltip,

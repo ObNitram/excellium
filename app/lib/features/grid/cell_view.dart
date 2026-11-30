@@ -15,7 +15,6 @@ import 'cell_format.dart';
 import 'column_type_ui.dart';
 import 'grid_providers.dart';
 
-/// Une cellule de la grille, rendue selon le type et le style de sa colonne.
 class CellView extends ConsumerWidget {
   const CellView({
     super.key,
@@ -31,33 +30,31 @@ class CellView extends ConsumerWidget {
   final ColumnDef column;
   final double width;
   final double height;
-
-  /// Vrai quand cette cellule est la cellule sélectionnée.
   final bool selected;
 
-  /// Vrai quand toute la colonne est sélectionnée.
   final bool inSelectedColumn;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final style = resolveStyle(column, row);
-    // La case sélectionnée d'un type qui se tape devient un champ de saisie.
+    // The selected cell of a type entered with the keyboard turns into an input
+    // field.
     final editing = selected && typedInCell(column.type);
     final refused = editing && ref.watch(cellEntryProvider) != null;
     return Semantics(
       label: 'Cellule ${column.letter}${row.position + 1}',
       selected: selected,
       child: AppInkWell(
-        // Une cellule n'est pas un bouton.
+        // A cell is not a button.
         mouseCursor: SystemMouseCursors.basic,
-        // Un clic sélectionne la cellule et ouvre la saisie : on tape tout
-        // de suite, dans la case.
+        // A click selects the cell and opens the input: the user types right
+        // away, in the cell.
         onTap: () => ref
             .read(selectionProvider.notifier)
             .select(row.id, column.id, edit: true),
-        // Traits nets d'un pixel (voir Lined). Le cadre de la cellule
-        // sélectionnée et les bordures choisies sont dessinés par-dessus,
-        // comme l'ombre intérieure de la maquette : le texte ne bouge pas.
+        // Sharp one-pixel lines (see Lined). The frame of the selected cell and
+        // the chosen borders are drawn on top, like the inner shadow of the
+        // mockup, so that the text does not move.
         child: Lined(
           color: inSelectedColumn
               ? AppColors.columnTint
@@ -108,7 +105,7 @@ class CellView extends ConsumerWidget {
     TextAlignment.right => TextAlign.right,
   };
 
-  /// 7 px de marge, 4 et 5 px pour les pastilles des catégories.
+  /// 7 px of padding, 4 and 5 px for the category pills.
   EdgeInsets get _padding =>
       column.type.isCategory || column.type == ColumnType.reference
       ? const EdgeInsets.only(left: 4, right: 5)
@@ -122,8 +119,8 @@ class CellView extends ConsumerWidget {
           CellFont.mono => AppFonts.mono,
         },
         fontSize: AppFonts.pixels(style.fontSize),
-        // La couleur choisie l'emporte sur celle qu'impose la valeur (Faux
-        // en gris, erreur en rouge reste rouge).
+        // The chosen color takes precedence over the one required by the value
+        // (Faux in gray), except for errors, which stay red.
         color: style.textColor != null && color != AppColors.danger
             ? Color(style.textColor!)
             : color,
@@ -139,8 +136,8 @@ class CellView extends ConsumerWidget {
     Color color = AppColors.text,
   }) => Text(
     text,
-    // Avec le retour à la ligne, le texte occupe toute la hauteur de la
-    // ligne ; ce qui dépasse est coupé.
+    // With wrapping, the text takes the whole height of the row; what exceeds
+    // it is clipped.
     maxLines: style.wrap ? null : 1,
     softWrap: style.wrap,
     overflow: style.wrap ? TextOverflow.clip : TextOverflow.ellipsis,
@@ -148,7 +145,6 @@ class CellView extends ConsumerWidget {
     style: _textStyle(style, color: color),
   );
 
-  /// Un nombre de la cellule, avec les décimales et le symbole choisis.
   String _number(CellValue? value, ColumnType type, ResolvedStyle style) =>
       formatCell(
         value,
@@ -230,7 +226,7 @@ class CellView extends ConsumerWidget {
         ], style);
 
       case ColumnType.formula:
-        // Valeur calculée ; une ligne vide n'en a pas.
+        // An empty row has no computed value.
         final computed = ref.watch(sheetFormulasProvider(row.sheetId));
         final values = computed.column(column.id);
         if (values.hasError) {
@@ -238,8 +234,8 @@ class CellView extends ConsumerWidget {
               ? const SizedBox.shrink()
               : _text(formulaErrorMark, style, color: AppColors.danger);
         }
-        // Un résultat numérique suit les décimales et le symbole choisis ;
-        // une date ou une durée garde sa présentation.
+        // A numeric result follows the chosen decimals and symbol; a date or a
+        // duration keeps its own presentation.
         final cell = formulaAsCell(values.values[row.id], values.unit);
         if (cell == null) return const SizedBox.shrink();
         return _text(
@@ -259,14 +255,14 @@ class CellView extends ConsumerWidget {
     }
   }
 
-  /// Les pastilles, suivies de la petite flèche des cellules à choix, comme
-  /// dans la maquette. Celles qui dépassent la largeur de la cellule sont
-  /// coupées, sans erreur de mise en page.
+  /// The pills are followed by the small arrow of the cells with choices, as in
+  /// the mockup. Those that exceed the width of the cell are clipped, without
+  /// any layout error.
   Widget _chips(Iterable<String> labels, ResolvedStyle style) => Row(
     children: [
       Expanded(
-        // Avec le retour à la ligne, les pastilles passent à la ligne ; ce
-        // qui dépasse la hauteur de la ligne est coupé.
+        // With wrapping, pills wrap; what exceeds the height of the row is
+        // clipped.
         child: style.wrap
             ? ClipRect(
                 child: Align(
@@ -339,5 +335,5 @@ class CellView extends ConsumerWidget {
   }
 }
 
-/// Pastille d'une catégorie ou d'une ligne référencée.
+/// Also used for referenced rows.
 typedef CategoryChip = CategoryPill;

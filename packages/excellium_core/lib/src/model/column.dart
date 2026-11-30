@@ -4,7 +4,6 @@ import 'package:meta/meta.dart';
 import 'ids.dart';
 import 'style.dart';
 
-/// Les types de colonne proposés à l'utilisateur.
 enum ColumnType {
   text,
   number,
@@ -16,20 +15,19 @@ enum ColumnType {
   boolean,
   reference,
 
-  /// Colonne calculée : sa valeur vient d'une formule, pas d'une saisie.
+  /// Its value is computed, never entered.
   formula,
 }
 
-/// Cardinalité d'une colonne de référence, vue depuis la cellule.
+/// As seen from the cell.
 enum Cardinality {
-  /// Relation 1–n : chaque cellule pointe vers une seule ligne.
+  /// 1–n relation: each cell points to a single row.
   one,
 
-  /// Relation n–n : chaque cellule peut pointer vers plusieurs lignes.
+  /// n–n relation: each cell may point to several rows.
   many,
 }
 
-/// Paramètres d'une colonne de type [ColumnType.reference].
 @immutable
 final class ReferenceConfig {
   const ReferenceConfig({
@@ -38,11 +36,11 @@ final class ReferenceConfig {
     this.searchColumnIds = const [],
   });
 
-  /// Feuille visée ; `null` tant que la relation n'est pas paramétrée.
+  /// `null` until the relation is configured.
   final SheetId? targetSheetId;
   final Cardinality cardinality;
 
-  /// Colonnes de la feuille visée prises en compte par la recherche.
+  /// Columns of the target sheet.
   final List<ColumnId> searchColumnIds;
 
   ReferenceConfig copyWith({
@@ -73,10 +71,7 @@ final class ReferenceConfig {
   );
 }
 
-/// Définition d'une colonne d'une feuille.
-///
-/// Nommée `ColumnDef` pour ne pas entrer en conflit avec le widget `Column`
-/// de Flutter.
+/// Named `ColumnDef` to avoid clashing with Flutter's `Column` widget.
 @immutable
 final class ColumnDef {
   const ColumnDef({
@@ -101,42 +96,37 @@ final class ColumnDef {
   final ColumnId id;
   final SheetId sheetId;
 
-  /// Rang de la colonne dans la feuille, à partir de 0.
+  /// Zero-based.
   final int position;
 
-  /// Nom donné par l'utilisateur ; vide si la colonne n'a pas été renommée.
+  /// Empty while the user has not renamed the column.
   final String name;
   final ColumnType type;
   final double width;
 
-  /// Renseigné uniquement pour [ColumnType.reference].
+  /// Only set for [ColumnType.reference].
   final ReferenceConfig? reference;
 
-  /// Style appliqué à toutes les cellules de la colonne.
   final CellStyle style;
 
-  /// Catégories définies pour une colonne Catégorie, dans l'ordre choisi par
-  /// l'utilisateur. C'est aussi l'ordre des étapes d'un kanban.
+  /// Defined categories of a Category column, in the order chosen by the user,
+  /// which is also the order of the kanban steps.
   final List<String> options;
 
-  /// Formule d'une colonne [ColumnType.formula], par exemple
-  /// `Quantité × Prix`. Vide pour les autres types.
+  /// For example `Quantité × Prix`. Empty for types other than
+  /// [ColumnType.formula].
   final String formula;
 
-  /// Contenu de la case de cette colonne sur les lignes de regroupement : un
-  /// texte, ou un calcul qui commence par `=` et que chaque groupe évalue sur
-  /// ses propres lignes.
+  /// Content of this column's cell on group rows: a text, or a calculation
+  /// starting with `=` that each group evaluates on its own rows.
   final String groupCalc;
 
-  /// Cases de calcul sous la colonne, en bas de la grille : contenu par
-  /// numéro de ligne (à partir de 0). Même convention que [groupCalc], sur
-  /// toute la table.
+  /// Cells of the calc pane, below the grid, by zero-based line number. Same
+  /// convention as [groupCalc], but evaluated on the whole table.
   final Map<int, String> calcCells;
 
-  /// Lettre de la colonne d'après son rang (A, B, …, Z, AA, …).
   String get letter => columnLetter(position);
 
-  /// Libellé affiché : le nom s'il existe, sinon la lettre.
   String get label => name.trim().isEmpty ? letter : name.trim();
 
   ColumnDef copyWith({
@@ -202,7 +192,7 @@ final class ColumnDef {
   String toString() => 'ColumnDef($label, $type, #$position)';
 }
 
-/// Lettre de colonne façon tableur pour un rang à partir de 0.
+/// Spreadsheet style (A, B, …, Z, AA, …), from a zero-based index.
 String columnLetter(int index) {
   var n = index + 1;
   final buffer = StringBuffer();

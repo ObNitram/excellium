@@ -1,11 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 
-/// Couleurs de l'interface, reprises telles quelles de la maquette.
+/// Taken as is from the mockup.
 abstract final class AppColors {
   static const accent = Color(0xFF3D4FD6);
 
-  /// Teintes de l'accent mêlé au blanc, comme `color-mix(in srgb, accent
-  /// N %, #FFFFFF)` dans la maquette.
+  /// Accent mixed with white, like `color-mix(in srgb, accent N %, #FFFFFF)` in
+  /// the mockup.
   static const accentTint8 = Color(0xFFEFF1FC);
   static const accentTint12 = Color(0xFFE8EAFA);
   static const accentTint = Color(0xFFE4E6F9); // 14 %
@@ -13,7 +13,7 @@ abstract final class AppColors {
   static const accentTint18 = Color(0xFFDCDFF8);
   static const accentTint30 = Color(0xFFC5CAF3);
 
-  /// Fond des cellules d'une colonne entièrement sélectionnée.
+  /// Cells of an entirely selected column.
   static const columnTint = accentTint8;
 
   static const text = Color(0xFF1C2026);
@@ -21,38 +21,33 @@ abstract final class AppColors {
   static const textMuted = Color(0xFF5A6270);
   static const surface = Color(0xFFFFFFFF);
 
-  /// Fond des en-têtes, de la barre de vue, des onglets et des groupes.
+  /// Background of the headers, the view bar, the tabs and the groups.
   static const header = Color(0xFFF4F5F7);
 
-  /// Fond des cases de calcul.
+  /// Background of the calc cells.
   static const calcSurface = Color(0xFFFAFBFC);
 
-  /// Fond d'un sélecteur à segments et d'une colonne du kanban.
+  /// Background of a segmented control and of a kanban column.
   static const track = Color(0xFFE6E9ED);
 
-  /// Survol d'un bouton.
   static const hover = Color(0xFFE9ECF0);
 
-  /// Survol d'un bouton posé sur un fond coloré (en-tête, colonne du kanban).
+  /// For a button laid on a colored background (header, kanban column).
   static const hoverOnTint = Color(0x141C2026);
 
-  /// Traits entre les cellules, sous la barre de titre, entre les entrées
-  /// d'un menu.
+  /// Between cells, under the title bar, between the entries of a menu.
   static const gridLine = Color(0xFFE3E6EA);
 
-  /// Traits des en-têtes, sous les barres, séparateurs verticaux, bord des
-  /// panneaux.
+  /// Around headers, under bars, vertical separators, edge of the panels.
   static const headerLine = Color(0xFFD5D9DF);
 
-  /// Bord des champs et des boutons à bordure.
+  /// Also used for bordered buttons.
   static const fieldBorder = Color(0xFF7A828E);
   static const danger = Color(0xFFB3261E);
 
-  /// Bouton ou entrée inactifs.
   static const disabled = Color(0xFFA9AFB8);
 }
 
-/// Dimensions de l'interface.
 abstract final class AppSizes {
   static const double rowHeight = 28;
   static const double rowHeaderWidth = 46;
@@ -62,34 +57,32 @@ abstract final class AppSizes {
   static const double viewBarHeight = 40;
   static const double tabsHeight = 44;
 
-  /// Hauteur des boutons et des champs des barres.
+  /// Height of the buttons and fields of the bars.
   static const double control = 32;
 
-  /// Hauteur des boutons de la barre de vue, des pastilles et des segments.
+  /// Height of the view bar buttons, the pills and the segments.
   static const double smallControl = 28;
 }
 
-/// Ombres de la maquette.
+/// Taken as is from the mockup.
 abstract final class AppShadows {
-  /// Panneau flottant : `0 8px 24px rgba(28, 32, 38, 0.14)`.
+  /// `0 8px 24px rgba(28, 32, 38, 0.14)`
   static const panel = [
     BoxShadow(color: Color(0x241C2026), blurRadius: 24, offset: Offset(0, 8)),
   ];
 
-  /// Segment choisi : `0 1px 2px rgba(28, 32, 38, 0.18)`.
+  /// `0 1px 2px rgba(28, 32, 38, 0.18)`
   static const segment = [
     BoxShadow(color: Color(0x2E1C2026), blurRadius: 2, offset: Offset(0, 1)),
   ];
 
-  /// Carte du kanban : `0 1px 2px rgba(28, 32, 38, 0.10)`.
+  /// `0 1px 2px rgba(28, 32, 38, 0.10)`
   static const card = [
     BoxShadow(color: Color(0x1A1C2026), blurRadius: 2, offset: Offset(0, 1)),
   ];
 }
 
-/// Styles de texte récurrents.
 abstract final class AppText {
-  /// Titre de section d'un panneau : petites capitales espacées.
   static const panelTitle = TextStyle(
     fontSize: 11,
     fontWeight: FontWeight.w600,
@@ -97,29 +90,27 @@ abstract final class AppText {
     color: AppColors.textMuted,
   );
 
-  /// Texte d'aide, sur 12 px.
   static const help = TextStyle(
     fontSize: 12,
     height: 1.4,
     color: AppColors.textMuted,
   );
 
-  /// Police à chasse fixe des formules.
+  /// Monospaced font of the formulas.
   static const mono = TextStyle(fontSize: 12, fontFamily: 'JetBrains Mono');
 }
 
-/// Familles de caractères des polices proposées pour les cellules.
+/// Font families available for cells.
 abstract final class AppFonts {
   static const sans = 'Inter';
   static const serif = 'Liberation Serif';
   static const mono = 'JetBrains Mono';
 
-  /// Une taille en points devient des pixels : 10 points font les 13 px du
-  /// texte de la grille.
+  /// 10 points give the 13 px of the grid text.
   static double pixels(int points) => points * 1.3;
 }
 
-/// Bord d'un champ de saisie ou d'un bouton à bordure.
+/// Also used for bordered buttons.
 OutlineInputBorder fieldBorder({Color color = AppColors.fieldBorder}) =>
     OutlineInputBorder(
       borderRadius: BorderRadius.circular(6),
@@ -138,12 +129,12 @@ ThemeData buildTheme() {
   return base.copyWith(
     scaffoldBackgroundColor: AppColors.surface,
     visualDensity: VisualDensity.compact,
-    // Dimensions de bureau, quelle que soit la plateforme : sans cela les
-    // boutons seraient plus grands sur mobile, et dans les tests, qui
-    // s'exécutent par défaut avec les réglages mobiles.
+    // Desktop dimensions whatever the platform: otherwise buttons would be
+    // larger on mobile, and in tests, which run with the mobile settings by
+    // default.
     materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-    // Comme dans la maquette : un bouton survolé prend un fond gris, sans
-    // onde au clic.
+    // As in the mockup: a hovered button gets a gray background, without a
+    // ripple on click.
     hoverColor: AppColors.hover,
     splashFactory: NoSplash.splashFactory,
     highlightColor: Colors.transparent,
@@ -158,9 +149,9 @@ ThemeData buildTheme() {
         titleMedium: const TextStyle(fontSize: 13, color: AppColors.text),
       ),
     ),
-    // Champs de 32 px : 20 px de texte et 6 px de marge en haut et en bas.
-    // La densité compacte du reste de l'interface retirerait 4 px à ces
-    // marges ; les champs gardent donc la densité normale.
+    // 32 px fields: 20 px of text plus 6 px of padding above and below. The
+    // compact density of the rest of the interface would take 4 px off this
+    // padding, so fields keep the standard density.
     inputDecorationTheme: InputDecorationTheme(
       isDense: true,
       filled: true,
@@ -180,7 +171,7 @@ ThemeData buildTheme() {
       style:
           TextButton.styleFrom(
             foregroundColor: AppColors.accent,
-            // Hauteur exacte, sans la réduction de la densité compacte.
+            // Exact height, without the reduction of the compact density.
             visualDensity: VisualDensity.standard,
             minimumSize: const Size(0, AppSizes.smallControl),
             padding: const EdgeInsets.symmetric(horizontal: 10),
@@ -200,7 +191,7 @@ ThemeData buildTheme() {
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(
         backgroundColor: AppColors.accent,
-        // Hauteur exacte, sans la réduction de la densité compacte.
+        // Exact height, without the reduction of the compact density.
         visualDensity: VisualDensity.standard,
         foregroundColor: AppColors.surface,
         minimumSize: const Size(0, AppSizes.smallControl),
@@ -250,13 +241,12 @@ ThemeData buildTheme() {
   );
 }
 
-/// Une main sur un bouton, une flèche s'il est désactivé. Sans cela, sur
-/// ordinateur, les boutons gardent la flèche. Les zones cliquables qui ne sont
-/// pas des boutons de Material passent par `AppInkWell`, qui fait de même.
+/// On desktop, Material buttons keep the arrow cursor without this. Clickable
+/// areas that are not Material buttons use `AppInkWell`, which does the same.
 const _buttonCursor = WidgetStateMouseCursor.clickable;
 
-/// Chiffres à chasse fixe partout, comme `font-variant-numeric:
-/// tabular-nums` dans la maquette : les nombres s'alignent en colonne.
+/// Tabular figures everywhere, like `font-variant-numeric: tabular-nums` in the
+/// mockup, so that numbers line up in columns.
 TextTheme _tabular(TextTheme theme) {
   TextStyle? fix(TextStyle? style) => style?.copyWith(
     fontFamily: 'Inter',

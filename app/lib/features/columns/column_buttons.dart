@@ -11,11 +11,11 @@ import '../../shared/providers.dart';
 import '../grid/column_type_ui.dart';
 import 'column_menu.dart';
 
-/// La case colorée au début de la barre d'édition : « Budget:1 » pour une
-/// cellule, « Budget » pour la colonne entière. Appuyer dessus renomme la
-/// colonne, sur place. Un nom vide rétablit sa lettre.
+/// The colored box at the start of the edit bar: "Budget:1" for a cell,
+/// "Budget" for the whole column. Pressing it renames the column in place. An
+/// empty name restores its letter.
 ///
-/// À donner avec la colonne pour clé : changer de colonne ferme le champ.
+/// Must be keyed by column, so that changing column closes the field.
 class ColumnNameButton extends ConsumerStatefulWidget {
   const ColumnNameButton({
     super.key,
@@ -26,7 +26,7 @@ class ColumnNameButton extends ConsumerStatefulWidget {
 
   final ColumnDef column;
 
-  /// Le numéro de la ligne de la cellule ; `null` pour la colonne entière.
+  /// Row number of the cell; `null` for the whole column.
   final int? row;
   final double maxWidth;
 
@@ -50,7 +50,7 @@ class _ColumnNameButtonState extends ConsumerState<ColumnNameButton> {
     );
     if (_renaming) {
       return Padding(
-        // Le nom ne bouge pas en passant en saisie.
+        // The name does not move when it turns into an input field.
         padding: const EdgeInsets.only(left: _padding - NameField.margin),
         child: NameBox(
           name: column.name,
@@ -67,8 +67,8 @@ class _ColumnNameButtonState extends ConsumerState<ColumnNameButton> {
         ),
       );
     }
-    // Appuyer ici ne retire pas le curseur à la cellule avant que le champ le
-    // prenne : il pourra le lui rendre.
+    // Pressing here does not take the cursor away from the cell before the
+    // field takes it, so that the field can give it back.
     return TextFieldTapRegion(
       child: Tooltip(
         message: 'Renommer la colonne',
@@ -101,7 +101,8 @@ class _ColumnNameButtonState extends ConsumerState<ColumnNameButton> {
                         style: style,
                       ),
                     ),
-                    // Un nom trop long est coupé, pas le numéro de la ligne.
+                    // A name that is too long is clipped, but not the row
+                    // number.
                     if (row != null) Text(':$row', style: style),
                   ],
                 ),
@@ -114,8 +115,6 @@ class _ColumnNameButtonState extends ConsumerState<ColumnNameButton> {
   }
 }
 
-/// Le type d'une colonne, qui déroule la liste des types quand on appuie
-/// dessus.
 class ColumnTypeButton extends StatelessWidget {
   const ColumnTypeButton({
     super.key,
@@ -126,7 +125,7 @@ class ColumnTypeButton extends StatelessWidget {
 
   final ColumnDef column;
 
-  /// Voir [ColumnTypeList].
+  /// See [ColumnTypeList].
   final Future<void> Function()? before;
   final VoidCallback? after;
 

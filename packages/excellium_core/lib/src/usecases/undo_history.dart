@@ -2,16 +2,13 @@ import 'dart:async';
 
 import '../ports/store.dart';
 
-/// Historique des modifications du classeur, pour annuler et rétablir.
+/// Before each change, [WorkbookService] asks the history to keep a snapshot of
+/// the workbook ([record]). Undoing puts the last snapshot back in place, and
+/// the state being left goes to the redo stack.
 ///
-/// Avant chaque modification, [WorkbookService] demande à l'historique de
-/// garder un instantané du classeur ([record]). Annuler remet le dernier
-/// instantané en place ; l'état qu'on quitte part dans la pile « rétablir ».
-///
-/// Les saisies au fil de la frappe (une formule, une case de calcul)
-/// enregistrent à chaque caractère : elles portent une clé, et les
-/// enregistrements de même clé rapprochés dans le temps n'en font qu'un.
-/// Annuler efface alors toute la saisie, pas une lettre.
+/// As-you-type input (a formula, a calc cell) saves on every character: it
+/// carries a merge key, and records with the same key that are close in time
+/// count as one. Undoing then erases the whole input, not a single letter.
 final class UndoHistory {
   UndoHistory(
     this._store, {
@@ -21,11 +18,8 @@ final class UndoHistory {
   }) : _clock = clock ?? DateTime.now;
 
   final ExcelliumStore _store;
-
-  /// Nombre de modifications qu'on peut annuler.
   final int limit;
 
-  /// Délai sous lequel deux modifications de même clé sont fusionnées.
   final Duration mergeWindow;
   final DateTime Function() _clock;
 
@@ -38,13 +32,13 @@ final class UndoHistory {
   bool get canUndo => _undo.isNotEmpty;
   bool get canRedo => _redo.isNotEmpty;
 
-  /// Émet quand [canUndo] ou [canRedo] peut avoir changé.
+  /// Emits when [canUndo] or [canRedo] may have changed.
   Stream<void> get changes => _changes.stream;
 
-  /// Garde l'état actuel du classeur, juste avant une modification.
+  /// Must be called right before a change.
   ///
-  /// Renvoie vrai si un instantané a été ajouté, faux si la modification
-  /// prolonge la précédente (même [mergeKey], peu de temps après).
+  /// Returns `false` if no snapshot was added because the change extends the
+  /// previous one (same [mergeKey], shortly after).
   Future<bool> record({Object? mergeKey}) async {
     final now = _clock();
     final merged =
@@ -63,8 +57,7 @@ final class UndoHistory {
     return true;
   }
 
-  /// Oublie le dernier instantané : la modification n'a finalement rien
-  /// changé (refusée, ou en erreur).
+  /// Meant for when the change finally did nothing (rejected, or in error).
   void discardLast() {
     if (_undo.isEmpty) return;
     _undo.removeLast();
@@ -72,12 +65,10 @@ final class UndoHistory {
     _changes.add(null);
   }
 
-  /// Revient à l'état d'avant la dernière modification. Faux s'il n'y a
-  /// rien à annuler.
+  /// Returns `false` if there is nothing to undo.
   Future<bool> undo() => _move(_undo, _redo);
 
-  /// Refait la dernière modification annulée. Faux s'il n'y a rien à
-  /// rétablir.
+  /// Returns `false` if there is nothing to redo.
   Future<bool> redo() => _move(_redo, _undo);
 
   Future<bool> _move(
@@ -88,14 +79,12 @@ final class UndoHistory {
     final target = from.removeLast();
     to.add(await _store.snapshot());
     await _store.restore(target);
-    // Après un retour en arrière, une nouvelle saisie ne se fond pas dans
-    // celle d'avant.
+    // After going back, new input must not merge into the previous one.
     _lastKey = null;
     _changes.add(null);
     return true;
   }
 
-  /// Vide l'historique.
   void clear() {
     _undo.clear();
     _redo.clear();

@@ -2,7 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'theme.dart';
 
-/// Affiché quand le stockage n'a pas pu être ouvert au démarrage.
+/// Shown when the storage could not be opened at startup.
 class StartupErrorApp extends StatelessWidget {
   const StartupErrorApp({super.key, required this.error});
 

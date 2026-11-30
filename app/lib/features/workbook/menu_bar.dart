@@ -17,9 +17,8 @@ import '../views/view_providers.dart';
 import 'sheet_actions.dart';
 import 'workbook_providers.dart';
 
-/// Menus de la barre de titre : Fichier, Édition, Affichage, Insertion,
-/// Format et Données. Ils regroupent les actions déjà offertes ailleurs
-/// (barres, menus de colonne, onglets) et leurs raccourcis clavier.
+/// Gathers the actions already offered elsewhere (bars, column menus, tabs) and
+/// their keyboard shortcuts.
 class WorkbookMenuBar extends StatelessWidget {
   const WorkbookMenuBar({super.key});
 
@@ -40,9 +39,9 @@ class WorkbookMenuBar extends StatelessWidget {
   }
 }
 
-/// Construit les entrées d'un menu. [watch] suit l'état pour mettre les
-/// entrées à jour ; [act] et [screen] restent valables après la fermeture du
-/// menu, pour les actions qui attendent (une confirmation, une création).
+/// [watch] follows the state to keep the items up to date; [act] and [screen]
+/// stay valid after the menu closes, for the actions that wait (a confirmation,
+/// a creation).
 typedef _MenuBuilder = List<Widget> Function(
   BuildContext screen,
   WidgetRef watch,
@@ -84,8 +83,8 @@ class _Menu extends ConsumerWidget {
           ),
         ),
       ),
-      // Le panneau est reconstruit à chaque ouverture : les entrées suivent
-      // la sélection et l'état du classeur.
+      // The panel is rebuilt on every opening: the items follow the selection
+      // and the state of the workbook.
       panelBuilder: (panelContext, close) => Consumer(
         builder: (_, watch, _) => Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -97,7 +96,6 @@ class _Menu extends ConsumerWidget {
   }
 }
 
-/// Entrée de menu avec son raccourci clavier à droite.
 Widget _item({
   required String label,
   required VoidCallback? onTap,
@@ -130,8 +128,6 @@ const _divider = Padding(
   child: PanelDivider(),
 );
 
-// ---------------------------------------------------------------- Fichier
-
 List<Widget> _file(
   BuildContext screen,
   WidgetRef watch,
@@ -147,7 +143,7 @@ List<Widget> _file(
       onTap: () => openWorkbookFile(screen, act),
     ),
     _item(
-      // Un navigateur n'a pas de boîte « Enregistrer » : il télécharge.
+      // A browser has no "Save" dialog: it downloads.
       label: kIsWeb ? 'Télécharger le classeur' : 'Enregistrer une copie…',
       close: close,
       onTap: () => saveWorkbookCopy(screen, act),
@@ -184,8 +180,6 @@ Future<void> _newSheet(WidgetRef ref) async {
   final created = await ref.read(workbookServiceProvider).createSheet();
   ref.read(chosenSheetIdProvider.notifier).choose(created.id);
 }
-
-// ---------------------------------------------------------------- Édition
 
 List<Widget> _edit(
   BuildContext screen,
@@ -247,8 +241,6 @@ List<Widget> _edit(
     ),
   ];
 }
-
-// -------------------------------------------------------------- Affichage
 
 List<Widget> _display(
   BuildContext screen,
@@ -318,8 +310,6 @@ List<Widget> _display(
   ];
 }
 
-// -------------------------------------------------------------- Insertion
-
 List<Widget> _insert(
   BuildContext screen,
   WidgetRef watch,
@@ -349,8 +339,6 @@ List<Widget> _insert(
     ),
   ];
 }
-
-// ----------------------------------------------------------------- Format
 
 List<Widget> _format(
   BuildContext screen,
@@ -413,8 +401,6 @@ List<Widget> _format(
       ),
   ];
 }
-
-// ---------------------------------------------------------------- Données
 
 List<Widget> _data(
   BuildContext screen,

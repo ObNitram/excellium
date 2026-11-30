@@ -7,7 +7,6 @@ import '../model/view.dart';
 import '../model/workbook_content.dart';
 import '../ports/store.dart';
 
-/// Lit tout le classeur de [store].
 Future<WorkbookContent> readWorkbook(ExcelliumStore store) =>
     store.transaction(() async {
       return WorkbookContent([
@@ -21,15 +20,13 @@ Future<WorkbookContent> readWorkbook(ExcelliumStore store) =>
       ]);
     });
 
-/// Remplace tout le classeur de [store] par [content].
+/// Only uses the repositories, so it works with any storage engine. The
+/// workbook gets new identifiers: those cited by [content] (Reference cells,
+/// search columns, sorts, filters, hidden columns…) are translated, and those
+/// that refer to nothing are dropped. A value that does not fit the type of its
+/// column is not carried over.
 ///
-/// N'utilise que les dépôts : cela vaut donc pour tout moteur de stockage.
-/// Le classeur reçoit de nouveaux identifiants ; ceux que cite [content]
-/// (cellules Référence, colonnes de recherche, tris, filtres, colonnes
-/// masquées…) sont traduits, et ceux qui ne désignent rien sont retirés.
-/// Une valeur qui ne convient pas au type de sa colonne n'est pas reprise.
-///
-/// À appeler dans une transaction.
+/// Must be called within a transaction.
 Future<void> writeWorkbook(
   ExcelliumStore store,
   WorkbookContent content,
@@ -38,8 +35,8 @@ Future<void> writeWorkbook(
     await store.sheets.deleteSheet(sheet.id);
   }
 
-  // D'abord toutes les feuilles, colonnes et lignes : une référence peut
-  // viser une feuille placée après la sienne.
+  // All sheets, columns and rows first: a reference may target a sheet placed
+  // after its own.
   final sheetIds = <SheetId, SheetId>{};
   final columnIds = <ColumnId, ColumnId>{};
   final rowIds = <RowId, RowId>{};
@@ -59,7 +56,7 @@ Future<void> writeWorkbook(
       columnIds[column.id] = created.id;
       columns[column.id] = created;
     }
-    // Une feuille a toujours au moins une colonne.
+    // A sheet always has at least one column.
     if (source.columns.isEmpty) await store.columns.addColumn(sheet.id);
     for (final row in source.rows) {
       rowIds[row.id] = (await store.rows.addRow(sheet.id)).id;

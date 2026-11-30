@@ -1,30 +1,26 @@
 import 'package:collection/collection.dart';
 import 'package:meta/meta.dart';
 
-/// Interface du moteur de formules (« port »).
+/// Port of the formula engine.
 ///
-/// Le cœur métier et l'application ne connaissent que ces types. Le moteur
-/// lui-même vit dans un autre paquet (`excellium_formula` aujourd'hui) : on
-/// peut le réécrire, ou en brancher un autre, sans toucher au reste.
+/// The core and the application only know these types. The engine itself lives
+/// in another package (`excellium_formula` today), so it can be rewritten or
+/// replaced without touching the rest.
 ///
-/// Le moteur ne connaît ni les feuilles ni les cellules. Il reçoit un texte
-/// et un [FormulaScope] qui lui donne, pour un nom de colonne, une série de
-/// valeurs ; il rend un [FormulaOutcome].
+/// The engine knows neither sheets nor cells. It receives a text and a
+/// [FormulaScope] that gives it a series of values for a column name, and
+/// returns a [FormulaOutcome].
 
-/// Unité d'une valeur numérique, pour l'afficher correctement.
-///
-/// - [duration] : la valeur est un nombre d'heures ;
-/// - [date] : la valeur est un nombre de jours depuis le 1er janvier 1970.
+/// - [duration]: the value is a number of hours.
+/// - [date]: the value is a number of days since January 1, 1970.
 enum FormulaUnit { number, percent, duration, date }
 
-/// Ce qu'une formule peut lire sous un nom de colonne.
 @immutable
 sealed class FormulaOperand {
   const FormulaOperand();
 }
 
-/// Une colonne numérique : une valeur par ligne, `null` si la cellule est
-/// vide.
+/// One value per row, `null` when the cell is empty.
 final class FormulaSeries extends FormulaOperand {
   const FormulaSeries(
     this.values, {
@@ -36,34 +32,33 @@ final class FormulaSeries extends FormulaOperand {
   final List<double?> values;
   final FormulaUnit unit;
 
-  /// Nom affiché de la colonne, pour étiqueter un résultat.
+  /// Displayed name of the column, used to label a result.
   final String name;
 
-  /// Lignes à compter par une fonction de dénombrement. Par défaut, celles
-  /// qui ont une valeur. Une colonne Booléen compte ses cases cochées.
+  /// Rows counted by a counting function; defaults to those with a value. A
+  /// Boolean column counts its checked boxes.
   final List<bool>? filled;
 
-  /// Nombre de lignes renseignées.
   int get filledCount => filled == null
       ? values.where((v) => v != null).length
       : filled!.where((f) => f).length;
 }
 
-/// Une colonne non numérique (texte, catégorie, référence) : on peut
-/// seulement compter ses cellules renseignées.
+/// A non-numeric column (text, category, reference): its non-empty cells can
+/// only be counted.
 final class FormulaLabels extends FormulaOperand {
   const FormulaLabels(this.filled, {required this.name});
 
   final List<bool> filled;
 
-  /// Nom affiché de la colonne, pour les messages d'erreur.
+  /// Displayed name of the column, for error messages.
   final String name;
 
   int get filledCount => filled.where((f) => f).length;
 }
 
-/// Une colonne Formule qui ne se calcule pas : sa formule est en erreur, ou
-/// elle dépend d'elle-même ([cyclic]).
+/// A Formula column that cannot be computed: its formula is in error, or it
+/// depends on itself ([cyclic]).
 final class FormulaBroken extends FormulaOperand {
   const FormulaBroken({required this.name, this.cyclic = false});
 
@@ -71,63 +66,60 @@ final class FormulaBroken extends FormulaOperand {
   final bool cyclic;
 }
 
-/// Donne au moteur les colonnes qu'une formule cite.
 abstract interface class FormulaScope {
-  /// La colonne nommée [name] (nom ou lettre), ou `null` si elle n'existe pas.
+  /// [name] is either a column name or a column letter. Returns `null` when
+  /// there is no such column.
   FormulaOperand? column(String name);
 }
 
-/// Pourquoi une formule est refusée.
 enum FormulaErrorCode {
-  /// Caractère que le moteur ne comprend pas. [FormulaError.detail] : le
-  /// caractère.
+  /// [FormulaError.detail]: the character.
   unexpectedCharacter,
 
-  /// Il manque le crochet fermant d'un nom de colonne.
+  /// The closing bracket of a column name is missing.
   missingBracket,
 
-  /// Il manque une parenthèse fermante.
+  /// The closing parenthesis is missing.
   missingParenthesis,
 
-  /// La formule s'arrête trop tôt.
+  /// The formula ends too early.
   incomplete,
 
-  /// Élément qui n'a rien à faire là. [FormulaError.detail] : l'élément.
+  /// [FormulaError.detail]: the token.
   unexpectedToken,
 
-  /// Point-virgule en dehors d'une fonction.
+  /// A semicolon outside any function.
   strayArgumentSeparator,
 
-  /// Colonne inconnue. [FormulaError.detail] : le nom écrit.
+  /// [FormulaError.detail]: the name as written.
   unknownColumn,
 
-  /// Fonction inconnue. [FormulaError.detail] : le nom écrit.
+  /// [FormulaError.detail]: the name as written.
   unknownFunction,
 
-  /// Mauvais nombre d'arguments. [FormulaError.detail] : le nom de la
-  /// fonction.
+  /// [FormulaError.detail]: the function name.
   wrongArgumentCount,
 
-  /// Colonne non numérique utilisée dans un calcul. [FormulaError.detail] :
-  /// le nom de la colonne.
+  /// A non-numeric column used in a calculation. [FormulaError.detail]: the
+  /// column name.
   notNumeric,
 
-  /// Opération impossible sur des dates (somme, moyenne, arithmétique).
+  /// An operation that makes no sense on dates (sum, average, arithmetic).
   datesNotComputable,
 
-  /// Résultat multiple (une fonction appliquée à plusieurs colonnes) utilisé
-  /// dans un calcul.
+  /// A multiple result (a function applied to several columns) used in a
+  /// calculation.
   multipleNotCombinable,
 
-  /// Un paramètre devait être un simple nombre. [FormulaError.detail] : le
-  /// nom de la fonction.
+  /// A parameter had to be a plain number. [FormulaError.detail]: the function
+  /// name.
   numberExpected,
 
-  /// La formule dépend d'elle-même.
+  /// The formula depends on itself.
   cyclic,
 
-  /// La formule cite une colonne Formule en erreur. [FormulaError.detail] :
-  /// le nom de cette colonne.
+  /// The formula cites a Formula column in error. [FormulaError.detail]: the
+  /// name of that column.
   brokenColumn,
 }
 
@@ -137,7 +129,7 @@ final class FormulaError {
 
   final FormulaErrorCode code;
 
-  /// Précision selon le code : un nom de colonne, de fonction, un caractère.
+  /// Depends on [code]: a column name, a function name, a character.
   final String detail;
 
   @override
@@ -151,13 +143,12 @@ final class FormulaError {
   String toString() => 'FormulaError(${code.name}, $detail)';
 }
 
-/// Résultat de l'évaluation d'une formule.
 @immutable
 sealed class FormulaOutcome {
   const FormulaOutcome();
 }
 
-/// Le texte était vide.
+/// The source text was blank.
 final class FormulaEmpty extends FormulaOutcome {
   const FormulaEmpty();
 }
@@ -171,8 +162,8 @@ final class FormulaFailure extends FormulaOutcome {
   String toString() => 'FormulaFailure($error)';
 }
 
-/// Une seule valeur, par exemple `Somme(Budget)`. [value] est `null` quand il
-/// n'y a rien à calculer (colonne vide, division par zéro).
+/// For example `Somme(Budget)`. [value] is `null` when there is nothing to
+/// compute (empty column, division by zero).
 final class FormulaScalar extends FormulaOutcome {
   const FormulaScalar(this.value, [this.unit = FormulaUnit.number]);
 
@@ -183,7 +174,7 @@ final class FormulaScalar extends FormulaOutcome {
   String toString() => 'FormulaScalar($value, ${unit.name})';
 }
 
-/// Une valeur par ligne, par exemple `Quantité × Prix`.
+/// One value per row, for example `Quantité × Prix`.
 final class FormulaColumn extends FormulaOutcome {
   const FormulaColumn(this.values, [this.unit = FormulaUnit.number]);
 
@@ -194,7 +185,7 @@ final class FormulaColumn extends FormulaOutcome {
   String toString() => 'FormulaColumn($values, ${unit.name})';
 }
 
-/// Plusieurs valeurs nommées, par exemple `Somme(Budget; Durée)`.
+/// Several named values, for example `Somme(Budget; Durée)`.
 final class FormulaMultiple extends FormulaOutcome {
   const FormulaMultiple(this.parts);
 
@@ -208,7 +199,7 @@ final class FormulaMultiple extends FormulaOutcome {
 final class FormulaPart {
   const FormulaPart(this.label, this.value, [this.unit = FormulaUnit.number]);
 
-  /// Ce à quoi la valeur se rapporte, en général un nom de colonne.
+  /// What the value relates to, usually a column name.
   final String label;
   final double? value;
   final FormulaUnit unit;
@@ -227,16 +218,15 @@ final class FormulaPart {
   String toString() => '$label=$value';
 }
 
-/// Façon dont une fonction s'applique.
 enum FormulaFunctionKind {
-  /// Sur une colonne entière : rend une seule valeur (Somme, Moyenne…).
+  /// Applies to a whole column and returns a single value (Somme, Moyenne…).
   column,
 
-  /// Ligne à ligne (Arrondi, Abs…).
+  /// Applies row by row (Arrondi, Abs…).
   row,
 }
 
-/// Description d'une fonction, pour l'aide à la saisie.
+/// Meant for the input help.
 @immutable
 final class FormulaFunctionInfo {
   const FormulaFunctionInfo({
@@ -248,7 +238,7 @@ final class FormulaFunctionInfo {
   final String name;
   final FormulaFunctionKind kind;
 
-  /// Exemple d'appel, par exemple `Arrondi(Prix; 2)`.
+  /// For example `Arrondi(Prix; 2)`.
   final String example;
 
   @override
@@ -262,16 +252,13 @@ final class FormulaFunctionInfo {
   int get hashCode => Object.hash(name, kind, example);
 }
 
-/// Le moteur de formules.
 abstract interface class FormulaEngine {
-  /// Les fonctions disponibles, dans l'ordre où les proposer.
+  /// In the order in which they should be suggested.
   List<FormulaFunctionInfo> get functions;
 
-  /// Évalue [source] en lisant les colonnes dans [scope]. Ne lève jamais
-  /// d'exception pour une formule incorrecte : rend un [FormulaFailure].
+  /// Never throws for an incorrect formula: returns a [FormulaFailure].
   FormulaOutcome evaluate(String source, FormulaScope scope);
 }
 
-/// Égalité de deux listes de valeurs, pour les tests et les comparaisons.
 bool sameFormulaValues(List<double?> a, List<double?> b) =>
     const ListEquality<double?>().equals(a, b);

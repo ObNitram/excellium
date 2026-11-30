@@ -18,11 +18,10 @@ import 'calc_editor.dart';
 import 'cell_entry.dart';
 import 'reference_picker.dart';
 
-/// Barre d'édition : remplit la cellule sélectionnée avec l'éditeur adapté au
-/// type de sa colonne.
+/// Fills the selected cell with the editor suited to the type of its column.
 ///
-/// Pour un type qui se tape au clavier, son champ montre la même saisie que
-/// celui de la case (voir [CellEntry]) : on tape dans l'un ou dans l'autre.
+/// For a type entered with the keyboard, its field shows the same input as that
+/// of the cell (see [CellEntry]): the user types in either one.
 class EditBar extends ConsumerStatefulWidget {
   const EditBar({super.key});
 
@@ -57,19 +56,19 @@ class _EditBarState extends ConsumerState<EditBar> {
     super.dispose();
   }
 
-  /// Donne la saisie à l'éditeur de la cellule sélectionnée, une fois
-  /// l'écran reconstruit pour elle : le champ de la case, ou celui de la
-  /// barre si la case n'est pas à l'écran. Le texte est sélectionné en
-  /// entier : taper remplace la valeur, comme dans un tableur.
+  /// Gives the input to the editor of the selected cell, once the screen has
+  /// been rebuilt for it: the field of the cell, or that of the bar if the cell
+  /// is not on screen. The whole text is selected, so that typing replaces the
+  /// value, as in a spreadsheet.
   ///
-  /// Un booléen ou une référence n'ont pas de champ de saisie : rien ne se
-  /// passe. Les formules et les cases de calcul ont leur propre champ, qui
-  /// suit [editRequestProvider] de son côté.
+  /// A boolean or a reference has no input field: nothing happens. Formulas and
+  /// calc cells have their own field, which follows [editRequestProvider] on
+  /// its own.
   void _startEditing() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      // Le champ à viser dépend du type de la colonne affichée maintenant,
-      // pas des champs qui ont existé pour la cellule précédente.
+      // The field to target depends on the type of the column displayed now,
+      // not on the fields that existed for the previous cell.
       switch (ref.read(selectedCellProvider)?.column.type) {
         case ColumnType.text:
         case ColumnType.number:
@@ -102,7 +101,7 @@ class _EditBarState extends ConsumerState<EditBar> {
 
     final Widget content;
     if (calcColumn != null && selection != null) {
-      // Une case de calcul : en bas de la grille, ou sur une ligne de groupe.
+      // A calc cell: at the bottom of the grid, or on a group row.
       final bottom = selection is CalcCellSelected;
       content = _Line(
         reference: bottom
@@ -115,7 +114,7 @@ class _EditBarState extends ConsumerState<EditBar> {
     } else if (selection is ColumnSelected &&
         column != null &&
         column.type == ColumnType.formula) {
-      // Une colonne Formule a une seule formule pour toutes ses lignes.
+      // A Formula column has a single formula for all its rows.
       content = _Line(
         column: column,
         child: FormulaEditor(column: column),
@@ -146,19 +145,19 @@ class _EditBarState extends ConsumerState<EditBar> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Même hauteur d'un type de colonne à l'autre : la grille ne bouge
-          // pas quand on change de cellule. Seule une longue liste de
-          // catégories, qui passe à la ligne, agrandit la barre.
+          // Same height from one column type to another, so that the grid does
+          // not move when changing cell. Only a long list of categories, which
+          // wraps, makes the bar taller.
           ConstrainedBox(
             constraints: const BoxConstraints(minHeight: _editorHeight),
             child: _Line(
               column: cell.column,
               row: cell.row.position + 1,
-              beforeType: () => _keepTyped(cell),
-              // La saisie passe à l'éditeur du nouveau type.
+              beforeType: () => _savePendingEntry(cell),
+              // The input moves to the editor of the new type.
               afterType: ref.read(editRequestProvider.notifier).request,
               trailing: cell.column.type == ColumnType.formula
-                  // Une cellule calculée ne se vide pas.
+                  // A computed cell cannot be emptied.
                   ? null
                   : IconBtn(
                       tooltip: 'Vider la cellule',
@@ -199,8 +198,8 @@ class _EditBarState extends ConsumerState<EditBar> {
     }
 
     return LinedBox(
-      // + 1 pour la bordure : la barre a la même hauteur vide ou remplie.
-      // 32 px de champ, 8 px de marge en haut et en bas, 1 px de bordure.
+      // + 1 for the border: the bar has the same height empty or filled. 32 px
+      // of field, 8 px of padding above and below, 1 px of border.
       constraints: const BoxConstraints(minHeight: AppSizes.barHeight + 1),
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       color: AppColors.surface,
@@ -212,10 +211,9 @@ class _EditBarState extends ConsumerState<EditBar> {
 
   static const double _editorHeight = 32;
 
-  /// Enregistre ce qui est en train d'être tapé dans [cell], comme en la
-  /// quittant : changer le type de la colonne le perdrait. Une saisie refusée
-  /// est abandonnée.
-  Future<void> _keepTyped(SelectedCell cell) async {
+  /// Saves what is being typed in [cell], as when leaving it: changing the type
+  /// of the column would lose it. A rejected input is given up.
+  Future<void> _savePendingEntry(SelectedCell cell) async {
     if (!_entry.pending || !typedInCell(cell.column.type)) return;
     final typed = _entry.controller.text;
     _entry.cancel();
@@ -309,13 +307,13 @@ class _EditBarState extends ConsumerState<EditBar> {
               child: _textField(
                 cell,
                 error,
-                // Le bouton du calendrier est dans le champ, comme celui
-                // d'un champ date de navigateur.
+                // The calendar button is inside the field, like that of a
+                // browser date field.
                 suffix: DateDropdown(
                   value: value is DateValue ? value : null,
                   initial: _typedDate,
-                  // Le calendrier s'aligne sur la gauche du champ, pas sur
-                  // son bouton.
+                  // The calendar is aligned on the left of the field, not on
+                  // its button.
                   dx: _dateButtonWidth - _dateFieldWidth,
                   onChanged: (date) => _setDate(cell, date),
                   anchorBuilder: (context, toggle, _) => IconBtn(
@@ -354,19 +352,17 @@ class _EditBarState extends ConsumerState<EditBar> {
     }
   }
 
-  /// Largeur du champ d'une date, et de la place de son bouton à droite.
+  /// The button lies inside the field, on its right.
   static const double _dateFieldWidth = 180;
   static const double _dateButtonWidth = 32;
 
-  /// La date en train d'être tapée, si c'en est une.
   DateValue? _typedDate() =>
       switch (parseCellInput(ColumnType.date, _entry.controller.text)) {
         CellInputOk(value: final DateValue date) => date,
         _ => null,
       };
 
-  /// Enregistre la date choisie dans le calendrier. Elle remplace ce qui
-  /// était en train d'être tapé.
+  /// The date picked in the calendar replaces what was being typed.
   Future<void> _setDate(SelectedCell cell, DateValue? date) {
     _entry.cancel();
     return ref
@@ -380,8 +376,7 @@ class _EditBarState extends ConsumerState<EditBar> {
     Widget? suffix,
   }) {
     final type = cell.column.type;
-    // Une date est à gauche de son bouton, comme dans un champ date de
-    // navigateur.
+    // A date is on the left of its button, as in a browser date field.
     final alignRight =
         type != ColumnType.date &&
         defaultAlignment(type) == TextAlignment.right;
@@ -397,7 +392,7 @@ class _EditBarState extends ConsumerState<EditBar> {
           style: const TextStyle(fontSize: 13),
           textAlignVertical: TextAlignVertical.center,
           textAlign: alignRight ? TextAlign.right : TextAlign.left,
-          // Reprendre le focus, après un menu, laisse le curseur où il était.
+          // Getting focus back, after a menu, leaves the cursor where it was.
           selectAllOnFocus: false,
           decoration: InputDecoration(
             hintText: _hint(type),
@@ -426,7 +421,6 @@ class _EditBarState extends ConsumerState<EditBar> {
     );
   }
 
-  /// Catégories proposées en pastilles, plus un champ pour en créer une.
   Widget _categories(SelectedCell cell, CellValue? value) {
     final service = ref.read(workbookServiceProvider);
     final rows = ref.watch(rowsProvider(cell.row.sheetId)).value ?? const [];
@@ -557,12 +551,11 @@ class _Reference extends StatelessWidget {
   }
 }
 
-/// Une ligne de la barre d'édition : case colorée, type, trait, éditeur et
-/// action éventuelle à droite.
+/// Colored box, type, separator, editor and possible action on the right.
 ///
-/// Pour une cellule ou une colonne, appuyer sur la case colorée renomme la
-/// colonne et appuyer sur le type en change. Une case de calcul affiche
-/// [reference], [icon] et [type], qui ne se modifient pas ici.
+/// For a cell or a column, pressing the colored box renames the column and
+/// pressing the type changes it. A calc cell displays [reference], [icon] and
+/// [type], which cannot be changed here.
 class _Line extends StatelessWidget {
   const _Line({
     this.column,
@@ -578,10 +571,10 @@ class _Line extends StatelessWidget {
 
   final ColumnDef? column;
 
-  /// Voir [ColumnNameButton].
+  /// See [ColumnNameButton].
   final int? row;
 
-  /// Voir [ColumnTypeButton].
+  /// See [ColumnTypeButton].
   final Future<void> Function()? beforeType;
   final VoidCallback? afterType;
   final String? reference;
@@ -603,11 +596,11 @@ class _Line extends StatelessWidget {
                 key: ValueKey(column.id),
                 column: column,
                 row: row,
-                // Dans une fenêtre étroite, il laisse la place à l'éditeur.
+                // In a narrow window, it leaves room for the editor.
                 maxWidth: (box.maxWidth / 3.5).clamp(96, 240),
               ),
             ),
-            // 8 px de moins que l'écart voulu : le bouton a sa marge.
+            // 8 px less than the intended gap: the button has its own padding.
             const SizedBox(width: 2),
             ColumnTypeButton(
               key: const Key('edit-type'),

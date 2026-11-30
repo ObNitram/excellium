@@ -1,12 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 
-/// Le [InkWell] de l'application : le curseur y est une main tant qu'on peut
-/// cliquer, une flèche sinon.
+/// The cursor is a hand while the area is clickable, an arrow otherwise.
 ///
-/// Sur ordinateur, un [InkWell] ordinaire laisse la flèche, et aucun thème ne
-/// permet de le changer. Toute zone cliquable passe donc par celui-ci ; une
-/// zone qui n'est pas un bouton (une cellule, un faux champ) y choisit un
-/// autre curseur. Le test `architecture_test.dart` vérifie cette règle.
+/// On desktop, a plain [InkWell] keeps the arrow, and no theme can change that.
+/// Every clickable area therefore uses this one; an area that is not a button
+/// (a cell, a mock field) picks another cursor. This rule is enforced by
+/// `architecture_test.dart`.
 class AppInkWell extends InkWell {
   const AppInkWell({
     super.key,

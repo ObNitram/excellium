@@ -2,10 +2,7 @@ import 'dart:convert';
 
 import 'package:excellium_core/excellium_core.dart';
 
-/// Écrit et relit les valeurs de cellule et les paramètres de colonne en JSON.
-///
-/// Le format est propre à ce moteur de stockage : un autre backend peut
-/// choisir le sien.
+/// JSON format specific to this storage engine: another one may choose its own.
 
 String encodeCellValue(CellValue value) => jsonEncode(switch (value) {
   TextValue(:final text) => {'t': 'text', 'v': text},
@@ -23,8 +20,8 @@ String encodeCellValue(CellValue value) => jsonEncode(switch (value) {
   },
 });
 
-/// Renvoie `null` si [source] n'est pas une valeur reconnue, plutôt que de
-/// faire échouer la lecture de toute la feuille.
+/// Returns `null` if [source] is not a recognized value, rather than failing
+/// the reading of the whole sheet.
 CellValue? decodeCellValue(String source) {
   final Object? decoded;
   try {
@@ -75,8 +72,8 @@ ReferenceConfig decodeReferenceConfig(String source) {
   );
 }
 
-/// Type inconnu (base écrite par une version plus récente) : on retombe sur
-/// Texte pour que la feuille reste lisible.
+/// An unknown type (database written by a newer version) falls back to Text, so
+/// that the sheet stays readable.
 ColumnType decodeColumnType(String name) =>
     ColumnType.values.asNameMap()[name] ?? ColumnType.text;
 
@@ -137,7 +134,7 @@ List<String> decodeOptions(String? source) {
   }
 }
 
-/// Cases de calcul d'une colonne : numéro de ligne → contenu.
+/// Line number → content.
 String? encodeCalcCells(Map<int, String> cells) => cells.isEmpty
     ? null
     : jsonEncode({
@@ -172,8 +169,8 @@ String encodeViewSpec(ViewSpec spec) => jsonEncode({
   'group': spec.groupBy?.value,
 });
 
-/// Une vue illisible redevient la vue complète, plutôt que de bloquer la
-/// feuille.
+/// An unreadable view falls back to the full view, rather than blocking the
+/// sheet.
 ViewSpec decodeViewSpec(String source) {
   final map = _decodeMap(source);
   if (map == null) return ViewSpec.full;

@@ -13,8 +13,8 @@ import 'package:material_ui/material_ui.dart';
 
 import 'support.dart';
 
-/// Barre de style complète (annuler, zoom, formats, police, couleurs,
-/// bordures, fonctions) et menus de la barre de titre.
+/// Whole style bar (undo, zoom, formats, font, colors, borders, functions) and
+/// menus of the title bar.
 void main() {
   late Workbook book;
   late ProviderContainer container;
@@ -50,7 +50,6 @@ void main() {
           .onPressed !=
       null;
 
-  /// Le texte affiché dans une cellule.
   Finder textIn(String reference, String text) =>
       find.descendant(of: cell(reference), matching: find.text(text));
 
@@ -58,8 +57,8 @@ void main() {
       (await book.column(name)).style;
 
   group('survol', () {
-    /// La couleur affichée en [at]. Lue dans l'image : un effet de survol
-    /// peint sous un fond opaque existe, mais ne se voit pas.
+    /// The displayed color, read from the image: a hover effect painted under
+    /// an opaque background exists, but cannot be seen.
     Future<Color> pixel(WidgetTester tester, Offset at) async {
       final layer = tester.binding.renderViews.first.debugLayer! as OffsetLayer;
       final color = await tester.runAsync(() async {
@@ -78,9 +77,10 @@ void main() {
       return color!;
     }
 
-    /// Vérifie que survoler le bouton [tooltip] fait passer son fond de
-    /// [rest] à [hover], sans recouvrir le trait de son bas, [line]. Le fond
-    /// est lu près du bord gauche, où il n'y a ni texte ni pictogramme.
+    /// Expects that hovering the button [tooltip] changes its background from
+    /// [rest] to [hover], without covering its bottom line, [line]. The
+    /// background is read near the left edge, where there is neither text nor
+    /// icon.
     Future<void> expectHover(
       WidgetTester tester,
       String tooltip, {
@@ -149,7 +149,7 @@ void main() {
       await openTasks(tester);
       await selectCell(tester, 'A1');
 
-      // La colonne et la ligne de la cellule sélectionnée sont teintées.
+      // The column and the row of the selected cell are tinted.
       await expectHover(
         tester,
         'Options de la colonne Tâche',
@@ -222,7 +222,7 @@ void main() {
       tester.testTextInput.enterText('Refonte');
       await tester.testTextInput.receiveAction(TextInputAction.done);
       await tester.pumpAndSettle();
-      // Le champ est passé à la ligne suivante, sans saisie en cours.
+      // The field moved to the next row, without any input in progress.
       expect(editReference('Tâche:2'), findsOneWidget);
 
       await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
@@ -237,7 +237,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(await book.cell(0, 'Tâche'), const TextValue('Refonte'));
 
-      // Une saisie en cours : Ctrl+Z ne touche pas au classeur.
+      // Input in progress: Ctrl+Z does not touch the workbook.
       tester.testTextInput.enterText('Brouillon');
       await tester.pumpAndSettle();
       await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
@@ -273,7 +273,7 @@ void main() {
 
       expect(container.read(zoomProvider), 1.5);
       expect(tester.getRect(cell('A1')).size, normal * 1.5);
-      // Les cellules restent cliquables au bon endroit.
+      // The cells can still be clicked at the right place.
       await selectCell(tester, 'B2');
       expect(editReference('Budget:2'), findsOneWidget);
     });
@@ -322,12 +322,12 @@ void main() {
       final rows = await book.rows();
       final tache = await book.column('Tâche');
       expect(rows[1].styles[tache.id]?.fontSize, 14);
-      // La case sélectionnée est en saisie : son champ suit le style.
+      // The selected cell is an input field, which follows the style.
       final field = tester.widget<EditableText>(
         find.descendant(of: cell('A2'), matching: find.byType(EditableText)),
       );
       expect(field.style.fontSize, closeTo(18.2, 0.01));
-      // Une fois quittée, le texte affiché aussi.
+      // Once the cell is left, so does the displayed text.
       await selectCell(tester, 'A1');
       final text = tester.widget<Text>(textIn('A2', 'Import CSV'));
       expect(text.style?.fontSize, closeTo(18.2, 0.01));

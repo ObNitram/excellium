@@ -1,6 +1,6 @@
 import 'package:excellium_core/excellium_core.dart';
 
-/// Lève une erreur de formule ; le moteur la convertit en `FormulaFailure`.
+/// Converted to a `FormulaFailure` by the engine.
 final class FormulaException implements Exception {
   const FormulaException(this.error);
 
@@ -33,20 +33,19 @@ final class Token {
 
   final TokenKind kind;
 
-  /// Position dans le texte de la formule.
+  /// Offset in the formula text.
   final int start;
   final int end;
   final double number;
 
-  /// Nom de colonne ou de fonction, sans ses crochets.
+  /// Column or function name, without its brackets.
   final String text;
 }
 
-/// Arbre d'une formule.
 sealed class Node {
   const Node(this.start, this.end);
 
-  /// Portion du texte dont le nœud est issu, pour étiqueter un résultat.
+  /// Portion of the text the node comes from, used to label a result.
   final int start;
   final int end;
 }
@@ -57,7 +56,6 @@ final class NumberNode extends Node {
   final double value;
 }
 
-/// Un nom de colonne.
 final class NameNode extends Node {
   const NameNode(this.name, super.start, super.end);
 
@@ -108,8 +106,8 @@ const _symbols = {
   ';': TokenKind.separator,
 };
 
-/// Découpe le texte en éléments. La virgule est le séparateur décimal ; un
-/// nom de colonne avec des espaces s'écrit entre crochets.
+/// The comma is the decimal separator; a column name with spaces is written in
+/// brackets.
 List<Token> tokenize(String source) {
   final tokens = <Token>[];
   var index = 0;
@@ -163,12 +161,10 @@ List<Token> tokenize(String source) {
   return tokens;
 }
 
-/// Construit l'arbre d'une formule.
-///
 /// ```
-/// expression := terme (('+' | '-') terme)*
-/// terme      := facteur (('×' | '/') facteur)*
-/// facteur    := '-' facteur | nombre | nom | nom '(' arguments ')' | '(' expression ')'
+/// expression := term (('+' | '-') term)*
+/// term       := factor (('×' | '/') factor)*
+/// factor     := '-' factor | number | name | name '(' arguments ')' | '(' expression ')'
 /// arguments  := expression (';' expression)*
 /// ```
 final class Parser {
@@ -262,7 +258,7 @@ final class Parser {
     }
   }
 
-  /// Consomme la parenthèse fermante et rend sa position de fin.
+  /// Returns the end offset of the closing parenthesis.
   int _closing() {
     final token = _current;
     if (token == null || token.kind != TokenKind.close) {

@@ -4,12 +4,11 @@ import 'package:meta/meta.dart';
 import 'column.dart';
 import 'ids.dart';
 
-/// Valeur typée d'une cellule. Une cellule vide n'a pas de valeur (`null`).
+/// An empty cell has no value (`null`).
 @immutable
 sealed class CellValue {
   const CellValue();
 
-  /// Indique si cette valeur peut être stockée dans une colonne de ce type.
   bool fits(ColumnType type);
 }
 
@@ -31,8 +30,7 @@ final class TextValue extends CellValue {
   String toString() => 'TextValue($text)';
 }
 
-/// Nombre, utilisé par les colonnes Nombre et Pourcentage. Pour un
-/// pourcentage, 12.5 signifie 12,5 %.
+/// Used by Number and Percent columns. For a percentage, 12.5 means 12.5 %.
 final class NumberValue extends CellValue {
   const NumberValue(this.number);
 
@@ -53,7 +51,7 @@ final class NumberValue extends CellValue {
   String toString() => 'NumberValue($number)';
 }
 
-/// Date du calendrier, sans heure ni fuseau.
+/// Calendar date, without time or time zone.
 final class DateValue extends CellValue {
   DateValue(int year, int month, int day)
     : date = DateTime.utc(year, month, day);
@@ -61,16 +59,16 @@ final class DateValue extends CellValue {
   DateValue.fromDateTime(DateTime value)
     : date = DateTime.utc(value.year, value.month, value.day);
 
-  /// Minuit UTC du jour concerné.
+  /// Midnight UTC of that day.
   final DateTime date;
 
-  /// Forme ISO `AAAA-MM-JJ`.
+  /// `YYYY-MM-DD` form.
   String get iso =>
       '${date.year.toString().padLeft(4, '0')}-'
       '${date.month.toString().padLeft(2, '0')}-'
       '${date.day.toString().padLeft(2, '0')}';
 
-  /// Lit une date ISO `AAAA-MM-JJ`, ou renvoie `null`.
+  /// Expects the `YYYY-MM-DD` form.
   static DateValue? tryParseIso(String input) {
     final match = RegExp(r'^(\d{4})-(\d{2})-(\d{2})$').firstMatch(input.trim());
     if (match == null) return null;
@@ -78,7 +76,8 @@ final class DateValue extends CellValue {
     final month = int.parse(match.group(2)!);
     final day = int.parse(match.group(3)!);
     final value = DateValue(year, month, day);
-    // DateTime normalise les dates impossibles (31 février) : on les refuse.
+    // DateTime normalizes impossible dates (February 31) instead of rejecting
+    // them.
     final same =
         value.date.year == year &&
         value.date.month == month &&
@@ -118,8 +117,7 @@ final class DurationValue extends CellValue {
   String toString() => 'DurationValue($duration)';
 }
 
-/// Une ou plusieurs catégories. Une colonne « catégorie unique » n'en
-/// contient qu'une.
+/// A single-category column holds exactly one.
 final class CategoryValue extends CellValue {
   CategoryValue(Iterable<String> categories)
     : categories = List.unmodifiable(categories);
@@ -166,7 +164,7 @@ final class BoolValue extends CellValue {
   String toString() => 'BoolValue($value)';
 }
 
-/// Référence vers une ou plusieurs lignes d'une autre feuille.
+/// The rows belong to another sheet.
 final class ReferenceValue extends CellValue {
   ReferenceValue(Iterable<RowId> rowIds) : rowIds = List.unmodifiable(rowIds);
 

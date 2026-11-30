@@ -7,9 +7,9 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../tool/web_storage.dart';
 
-/// Dans un navigateur, Drift charge deux fichiers de `web/` que rien ne
-/// vérifie à la compilation. S'ils manquent ou datent d'une autre version des
-/// paquets, l'application web ne s'en aperçoit qu'au démarrage.
+/// In a browser, Drift loads two files of `web/` that nothing checks at compile
+/// time. If they are missing or date from another version of the packages, the
+/// web application only finds out at startup.
 void main() {
   const update = 'Lancer : cd app && dart run tool/web_storage.dart';
 

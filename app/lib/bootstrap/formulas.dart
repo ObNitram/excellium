@@ -1,10 +1,7 @@
 import 'package:excellium_core/excellium_core.dart';
 import 'package:excellium_formula/excellium_formula.dart';
 
-/// Crée le moteur de formules de l'application.
-///
-/// Avec `storage.dart`, c'est le seul endroit qui connaît un moteur concret.
-/// Pour en changer, ou pour lui donner d'autres fonctions, on modifie cette
-/// fonction ; le reste de l'application ne voit que l'interface
-/// [FormulaEngine].
+/// Along with `storage.dart`, this is the only place that knows a concrete
+/// engine. To replace it, or to give it other functions, change this function;
+/// the rest of the application only sees the [FormulaEngine] interface.
 FormulaEngine createFormulaEngine() => ExcelliumFormulaEngine();

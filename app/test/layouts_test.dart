@@ -48,7 +48,7 @@ void main() {
 
       expect(find.text('Affichage : Kanban'), findsOneWidget);
       expect(find.text('Étapes : Statut'), findsOneWidget);
-      // Les étapes suivent l'ordre défini sur la colonne.
+      // The steps follow the order defined on the column.
       final lanes = ['À faire', 'En cours', 'Terminé'];
       final xs = [
         for (final lane in lanes) tester.getTopLeft(find.text(lane)).dx,
@@ -59,11 +59,11 @@ void main() {
         find.bySemanticsLabel(RegExp('^Carte Import CSV')),
         findsOneWidget,
       );
-      // Les autres valeurs de la ligne figurent sur la carte, avec leur nom.
-      // Les milliers sont séparés par une espace insécable.
+      // The other values of the row are on the card, with their name. Thousands
+      // are separated by a non-breaking space.
       expect(find.text('Budget : 1\u00a0200'), findsOneWidget);
       expect(find.text('Échéance : 04/12/2026'), findsOneWidget);
-      // Une carte se limite à quatre champs : les colonnes suivantes n'y sont pas.
+      // A card is limited to four fields: the following columns are left out.
       expect(find.textContaining('Responsable : '), findsNothing);
     });
 
@@ -130,7 +130,7 @@ void main() {
 
       expect(find.bySemanticsLabel(RegExp('^Carte Maquette')), findsOneWidget);
       expect(find.bySemanticsLabel(RegExp('^Carte Import CSV')), findsNothing);
-      // L'étape reste affichée même si le filtre la vide.
+      // The step stays displayed even if the filter empties it.
       expect(find.text('À faire'), findsOneWidget);
     });
 
@@ -151,7 +151,7 @@ void main() {
       tester,
     ) async {
       container = await pumpApp(tester, book.store);
-      // La feuille « Équipe » n'a que des colonnes Texte.
+      // The "Équipe" sheet only has Text columns.
       await chooseLayout(tester, 'Kanban');
 
       expect(
@@ -186,7 +186,7 @@ void main() {
       expect(await book.cell(3, 'Tâche'), const TextValue('Recette'));
       expect(await book.cell(3, 'Statut'), CategoryValue.single('Terminé'));
       expect(find.bySemanticsLabel(RegExp('^Carte Recette')), findsOneWidget);
-      // La carte créée est sélectionnée, prête à être complétée.
+      // The created card is selected, ready to be completed.
       expect(editReference('Tâche:4'), findsOneWidget);
     });
 
@@ -197,7 +197,7 @@ void main() {
       await tester.tap(find.byKey(const Key('add-card-À faire')));
       await tester.pumpAndSettle();
 
-      // Saisie au clavier, carte après carte, sans recliquer.
+      // Keyboard input, card after card, without clicking again.
       for (final title in ['Un', 'Deux']) {
         tester.testTextInput.enterText(title);
         await tester.testTextInput.receiveAction(TextInputAction.done);
@@ -274,14 +274,13 @@ void main() {
         'Terminé',
         'En recette',
       ]);
-      // La nouvelle étape est affichée, vide, après les autres.
+      // The new step is displayed, empty, after the others.
       expect(find.text('En recette'), findsOneWidget);
       expect(
         tester.getTopLeft(find.text('En recette')).dx,
         greaterThan(tester.getTopLeft(find.text('Terminé')).dx),
       );
       expect(find.byKey(const Key('add-card-En recette')), findsOneWidget);
-      // Aucune ligne n'a changé.
       expect(await book.rows(), hasLength(3));
     });
 
@@ -311,8 +310,8 @@ void main() {
             const NumberRange(min: 1000),
           );
       await chooseLayout(tester, 'Kanban');
-      // « Import CSV » (850) est masquée dans « À faire », « Atelier client »
-      // (600) dans « Terminé ».
+      // "Import CSV" (850) is hidden in "À faire", "Atelier client" (600) in
+      // "Terminé".
       expect(find.text('1 carte masquée par les filtres'), findsNWidgets(2));
 
       await tester.tap(find.byKey(const Key('add-card-À faire')));
@@ -350,10 +349,10 @@ void main() {
       expect(find.text('Décembre 2026'), findsOneWidget);
       expect(find.text('Maquette'), findsOneWidget);
       expect(find.text('Import CSV'), findsOneWidget);
-      // « Atelier client » est le 27 novembre, hors de la grille de décembre.
+      // "Atelier client" is on November 27, outside the December grid.
       expect(find.text('Atelier client'), findsNothing);
 
-      // L'étiquette est dans la case du 4.
+      // The label is in the cell of the 4th.
       final label = tester.getCenter(find.text('Maquette'));
       final day = tester.getRect(find.bySemanticsLabel('04/12/2026'));
       expect((label.dx - day.center.dx).abs(), lessThan(120));
@@ -389,19 +388,18 @@ void main() {
     testWidgets('une case trop basse annonce les lignes qui ne tiennent pas', (
       tester,
     ) async {
-      // Trois lignes le même jour.
       final due = await book.column('Échéance');
       for (final row in await book.rows()) {
         await book.store.rows.setCell(row.id, due.id, DateValue(2026, 12, 4));
       }
 
-      // Dans une grande fenêtre, les trois tiennent.
+      // In a large window, all three fit.
       await openDecember(tester);
       expect(find.text('Maquette'), findsOneWidget);
       expect(find.text('Atelier client'), findsOneWidget);
       expect(find.textContaining('autre'), findsNothing);
 
-      // Dans une fenêtre peu haute, la case les annonce sans déborder.
+      // In a low window, the cell announces them without overflowing.
       tester.view.physicalSize = const Size(1440, 700);
       await tester.pumpAndSettle();
       expect(find.text('+ 3 autres'), findsOneWidget);

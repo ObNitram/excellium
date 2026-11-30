@@ -2,20 +2,20 @@ import 'dart:async';
 
 import 'package:flutter/gestures.dart' show kDoubleTapTimeout;
 
-/// Reconnaît le second de deux clics rapprochés, sans retarder le premier.
+/// Recognizes the second of two close taps without delaying the first one.
 ///
-/// Le détecteur de gestes de Flutter attend la fin du délai de double-clic
-/// avant de signaler un clic simple. Ici l'appelant traite chaque clic tout
-/// de suite, et demande à [tap] si ce clic complète un double-clic.
+/// Flutter's gesture detector waits for the end of the double-tap delay before
+/// reporting a single tap. Here the caller handles each tap right away, and
+/// asks [tap] whether it completes a double tap.
 ///
-/// Le délai est tenu par un minuteur et non par l'heure de l'ordinateur : il
-/// ne dépend ni d'un changement d'heure ni, dans les tests, du temps que la
-/// machine met à dessiner entre les deux clics.
+/// The delay is kept by a timer rather than by the clock of the computer: it
+/// depends neither on a clock change nor, in tests, on the time the machine
+/// takes to draw between the two taps.
 class DoubleTap {
   Timer? _window;
 
-  /// Signale un clic. Renvoie `true` s'il suit le précédent d'assez près ;
-  /// le clic suivant en commence alors un nouveau.
+  /// Returns `true` if this tap closely follows the previous one; the next tap
+  /// then starts a new sequence.
   bool tap() {
     final window = _window;
     _window = null;
@@ -27,6 +27,5 @@ class DoubleTap {
     return false;
   }
 
-  /// À appeler quand le composant disparaît.
   void dispose() => _window?.cancel();
 }

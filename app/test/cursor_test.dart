@@ -10,11 +10,11 @@ import 'package:material_ui/material_ui.dart';
 
 import 'support.dart';
 
-/// Le curseur est une main sur tout ce qui se clique comme un bouton, une
-/// flèche sur un bouton désactivé et sur les cellules.
+/// The cursor is a hand on everything that is clicked like a button, an arrow
+/// on a disabled button and on the cells.
 ///
-/// En mode Linux : sur ordinateur, Flutter laisse la flèche sur les boutons
-/// si on ne lui demande rien. Dans un navigateur, il met déjà la main.
+/// In Linux mode: on desktop, Flutter keeps the arrow on buttons if it is not
+/// asked anything. In a browser, it already uses the hand.
 void main() {
   late Workbook book;
   late ProviderContainer container;
@@ -37,13 +37,12 @@ void main() {
     if (select != null) await click(tester, cell(select));
   }
 
-  /// Montre les cases de calcul, que leur volet soit replié ou non au départ.
+  /// Whether the calc pane is initially folded or not.
   Future<void> showCalcs(WidgetTester tester) async {
     container.read(calcPaneProvider.notifier).show();
     await tester.pumpAndSettle();
   }
 
-  /// Le curseur demandé quand la souris est sur [target].
   Future<void> expectCursor(
     WidgetTester tester,
     Finder target,
@@ -53,7 +52,7 @@ void main() {
     await mouse.addPointer(location: tester.getCenter(target.first));
     await tester.pump();
     expect(
-      // L'appareil 1 est la souris.
+      // Device 1 is the mouse.
       RendererBinding.instance.mouseTracker.debugDeviceActiveCursor(1),
       expected,
       reason: '$target',
@@ -131,7 +130,7 @@ void main() {
     await click(tester, cell(await at('Responsable')));
     await expectCursor(tester, find.byTooltip('Paramétrer la recherche'), hand);
     await expectCursor(tester, find.text('Paramétrer la relation'), hand);
-    // Cette zone imite un champ : elle garde le curseur de texte.
+    // This area mimics a field: it keeps the text cursor.
     await expectCursor(
       tester,
       find.text('Rechercher dans Équipe'),

@@ -6,12 +6,12 @@ import '../../shared/workbook_fields.dart';
 import '../editing/cell_entry.dart';
 import 'grid_providers.dart';
 
-/// Le champ de saisie affiché dans la case sélectionnée, à la place de son
-/// texte, comme dans la maquette : on tape dans la case elle-même.
+/// Takes the place of the text of the selected cell, as in the mockup: the user
+/// types in the cell itself.
 ///
-/// Il a la police, la taille et l'alignement du texte qu'il remplace, qui ne
-/// bouge donc pas quand la case passe en saisie. Son contenu est celui de
-/// [CellEntry], partagé avec la barre d'édition.
+/// It has the font, the size and the alignment of the text it replaces, which
+/// therefore does not move when the cell turns into an input field. Its content
+/// is that of [CellEntry], shared with the edit bar.
 class CellField extends ConsumerStatefulWidget {
   const CellField({
     super.key,
@@ -24,16 +24,13 @@ class CellField extends ConsumerStatefulWidget {
   final SelectedCell cell;
   final TextStyle style;
   final TextAlign textAlign;
-
-  /// Vrai si le texte de la case passe à la ligne.
   final bool wrap;
 
-  /// Largeur du curseur.
   static const double _cursorWidth = 2;
 
-  /// Place qu'un champ de saisie réserve à son curseur, au bout du texte :
-  /// le curseur et 1 px d'écart. La case l'ajoute à droite du champ, pour
-  /// qu'un texte centré ou aligné à droite reste où il était affiché.
+  /// Room that an input field reserves for its cursor at the end of the text:
+  /// the cursor and a 1 px gap. The cell adds it to the right of the field, so
+  /// that a centered or right-aligned text stays where it was displayed.
   static const double caretMargin = _cursorWidth + 1;
 
   @override
@@ -54,7 +51,7 @@ class _CellFieldState extends ConsumerState<CellField> {
 
   @override
   void dispose() {
-    // La case suivante a peut-être déjà inscrit son champ.
+    // The next cell may have registered its field already.
     if (identical(_entry.cellField, _focus)) _entry.cellField = null;
     WorkbookFields.unregister(_focus);
     _focus.dispose();
@@ -63,8 +60,8 @@ class _CellFieldState extends ConsumerState<CellField> {
 
   @override
   Widget build(BuildContext context) {
-    // Le style exact du texte remplacé : celui que `Text` aurait calculé ici,
-    // sans rien hériter du style par défaut des champs de saisie.
+    // The exact style of the replaced text: the one `Text` would have computed
+    // here, without inheriting anything from the default style of input fields.
     final style = DefaultTextStyle.of(context).style
         .merge(widget.style)
         .copyWith(inherit: false);
@@ -76,19 +73,19 @@ class _CellFieldState extends ConsumerState<CellField> {
         controller: _entry.controller,
         focusNode: _focus,
         style: style,
-        // Comme `Text` : la hauteur de ligne est celle du texte.
+        // Like `Text`: the line height is that of the text.
         strutStyle: StrutStyle.disabled,
         cursorWidth: CellField._cursorWidth,
         textAlign: widget.textAlign,
         maxLines: widget.wrap ? null : 1,
-        // Même sur plusieurs lignes, Entrée valide.
+        // Enter confirms, even on several lines.
         keyboardType: TextInputType.text,
         textInputAction: TextInputAction.done,
-        // Ni cadre ni marge : le cadre est celui de la case sélectionnée.
+        // Neither frame nor padding: the frame is that of the selected cell.
         decoration: null,
         scrollPadding: EdgeInsets.zero,
-        // Reprendre le focus, après un menu, laisse le curseur où il était.
-        // Quand il le faut, c'est [CellEntry] qui sélectionne le texte.
+        // Getting focus back, after a menu, leaves the cursor where it was.
+        // When needed, [CellEntry] selects the text.
         selectAllOnFocus: false,
         onSubmitted: (_) => _entry.submit(widget.cell, _focus),
       ),

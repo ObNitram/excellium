@@ -3,12 +3,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../shared/providers.dart';
 
-/// Les feuilles du classeur, dans l'ordre des onglets.
+/// In tab order.
 final sheetsProvider = StreamProvider<List<Sheet>>(
   (ref) => ref.watch(storeProvider).sheets.watchSheets(),
 );
 
-/// L'onglet choisi par l'utilisateur, s'il en a choisi un.
+/// `null` until the user chooses a tab.
 final chosenSheetIdProvider = NotifierProvider<ChosenSheet, SheetId?>(
   ChosenSheet.new,
 );
@@ -20,8 +20,7 @@ class ChosenSheet extends Notifier<SheetId?> {
   void choose(SheetId id) => state = id;
 }
 
-/// La feuille affichée : celle choisie si elle existe encore, sinon la
-/// première.
+/// The chosen sheet if it still exists, otherwise the first one.
 final activeSheetProvider = Provider<Sheet?>((ref) {
   final sheets = ref.watch(sheetsProvider).value ?? const <Sheet>[];
   if (sheets.isEmpty) return null;
@@ -32,8 +31,8 @@ final activeSheetProvider = Provider<Sheet?>((ref) {
   return sheets.first;
 });
 
-/// La feuille dont l'onglet montre un champ de saisie à la place du nom, s'il
-/// y en a une. L'état est partagé : le menu Fichier l'ouvre aussi.
+/// The sheet whose tab shows an input field in place of its name, if any. The
+/// state is shared because the File menu opens that field too.
 final renamingSheetProvider = NotifierProvider<RenamingSheet, SheetId?>(
   RenamingSheet.new,
 );
@@ -44,8 +43,8 @@ class RenamingSheet extends Notifier<SheetId?> {
 
   void start(SheetId id) => state = id;
 
-  /// La saisie du nom de [id] est finie. Celle d'une autre feuille, commencée
-  /// pendant que ce nom s'enregistrait, continue.
+  /// The input of another sheet, started while the name of [id] was being
+  /// saved, goes on.
   void stop(SheetId id) {
     if (state == id) state = null;
   }

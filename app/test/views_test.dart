@@ -20,7 +20,7 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  /// Rangs (à partir de 1) des lignes affichées, dans l'ordre d'affichage.
+  /// One-based positions, in display order.
   List<int> shownRows() => [
     for (final row in container.read(visibleRowsProvider(book.tasks.id)))
       row.position + 1,
@@ -41,7 +41,7 @@ void main() {
       expect(shownRows(), [3, 2, 1]);
       expect(find.text('Trié par Budget, croissant'), findsOneWidget);
       expect(find.bySemanticsLabel(RegExp('Colonne triée')), findsOneWidget);
-      // Le tri ne change pas les données : les rangs enregistrés restent.
+      // Sorting does not change the data: the saved positions remain.
       expect([for (final r in await book.rows()) r.position], [0, 1, 2]);
     });
 
@@ -115,8 +115,8 @@ void main() {
       await tester.tap(find.byKey(const Key('filter-field-Minimum')));
       await tester.pumpAndSettle();
 
-      // Saisie caractère par caractère, comme au clavier : le filtre devient
-      // actif dès le premier, et le champ doit rester en cours de saisie.
+      // Character by character, as with the keyboard: the filter becomes active
+      // from the first one, and the field must keep the input.
       for (final text in ['8', '80', '800']) {
         tester.testTextInput.enterText(text);
         await tester.pumpAndSettle();
@@ -228,7 +228,7 @@ void main() {
 
       await tester.tap(find.text('Colonnes'));
       await tester.pumpAndSettle();
-      // La ligne affiche le nom de la colonne puis son type, tous deux « Durée ».
+      // The line displays the name of the column, then its type, both "Durée".
       await tester.tap(inPanel('Durée').first);
       await tester.pumpAndSettle();
       await closePanel(tester);
@@ -272,7 +272,6 @@ void main() {
       expect(find.text('Vue : Suivi'), findsOneWidget);
       expect(find.text('Enregistrer la vue'), findsNothing);
 
-      // On efface les critères, puis on réapplique la vue enregistrée.
       await tester.tap(find.text('Tout effacer'));
       await tester.pumpAndSettle();
       expect(find.text('Vue : complète'), findsOneWidget);

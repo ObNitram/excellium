@@ -2,9 +2,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../app/theme.dart';
 
-/// Demande confirmation avant une suppression, ou toute action qui fait
-/// disparaître du contenu ; [action] nomme le bouton qui confirme. Renvoie
-/// `true` si l'utilisateur confirme.
+/// Also meant for any action that makes content disappear; [action] is the
+/// label of the confirmation button.
 Future<bool> confirmDelete(
   BuildContext context, {
   required String title,
@@ -36,7 +35,6 @@ Future<bool> confirmDelete(
   return confirmed ?? false;
 }
 
-/// Affiche un message que l'utilisateur ferme par « OK ».
 Future<void> showMessage(
   BuildContext context, {
   required String title,

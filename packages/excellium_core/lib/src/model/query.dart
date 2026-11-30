@@ -4,7 +4,6 @@ import 'package:meta/meta.dart';
 import 'cell_value.dart';
 import 'ids.dart';
 
-/// Tri des lignes sur une colonne.
 @immutable
 final class SortSpec {
   const SortSpec(this.columnId, {this.ascending = true});
@@ -22,17 +21,16 @@ final class SortSpec {
   int get hashCode => Object.hash(columnId, ascending);
 }
 
-/// Critère de filtre posé sur une colonne. Le critère utilisable dépend du
-/// type de la colonne.
+/// Each criterion only applies to some column types.
 @immutable
 sealed class FilterSpec {
   const FilterSpec();
 
-  /// Un filtre inactif ne masque aucune ligne.
+  /// An inactive filter hides no row.
   bool get isActive;
 }
 
-/// Colonnes Texte : la cellule contient [query], sans tenir compte de la casse.
+/// For Text columns. Case-insensitive.
 final class TextContains extends FilterSpec {
   const TextContains(this.query);
 
@@ -49,7 +47,7 @@ final class TextContains extends FilterSpec {
   int get hashCode => Object.hash(TextContains, query);
 }
 
-/// Colonnes Nombre et Pourcentage : valeur comprise entre [min] et [max].
+/// For Number and Percent columns. Bounds are inclusive.
 final class NumberRange extends FilterSpec {
   const NumberRange({this.min, this.max});
 
@@ -67,7 +65,7 @@ final class NumberRange extends FilterSpec {
   int get hashCode => Object.hash(NumberRange, min, max);
 }
 
-/// Colonnes Date : date comprise entre [from] et [to], bornes incluses.
+/// For Date columns. Bounds are inclusive.
 final class DateRange extends FilterSpec {
   const DateRange({this.from, this.to});
 
@@ -85,7 +83,7 @@ final class DateRange extends FilterSpec {
   int get hashCode => Object.hash(DateRange, from, to);
 }
 
-/// Colonnes Durée : durée comprise entre [min] et [max].
+/// For Duration columns. Bounds are inclusive.
 final class DurationRange extends FilterSpec {
   const DurationRange({this.min, this.max});
 
@@ -103,7 +101,7 @@ final class DurationRange extends FilterSpec {
   int get hashCode => Object.hash(DurationRange, min, max);
 }
 
-/// Colonnes Catégorie : la cellule contient au moins une des [categories].
+/// For Category columns.
 final class CategoryAnyOf extends FilterSpec {
   CategoryAnyOf(Iterable<String> categories)
     : categories = Set.unmodifiable(categories);
@@ -123,7 +121,7 @@ final class CategoryAnyOf extends FilterSpec {
       Object.hash(CategoryAnyOf, const SetEquality<String>().hash(categories));
 }
 
-/// Colonnes Booléen : la cellule vaut [value]. Une cellule vide vaut faux.
+/// For Boolean columns. An empty cell counts as false.
 final class BoolIs extends FilterSpec {
   // ignore: avoid_positional_boolean_parameters
   const BoolIs(this.value);
@@ -140,7 +138,7 @@ final class BoolIs extends FilterSpec {
   int get hashCode => Object.hash(BoolIs, value);
 }
 
-/// Colonnes Référence : la cellule pointe vers au moins une des [rowIds].
+/// For Reference columns.
 final class ReferenceAnyOf extends FilterSpec {
   ReferenceAnyOf(Iterable<RowId> rowIds) : rowIds = Set.unmodifiable(rowIds);
 
@@ -159,7 +157,6 @@ final class ReferenceAnyOf extends FilterSpec {
       Object.hash(ReferenceAnyOf, const SetEquality<RowId>().hash(rowIds));
 }
 
-/// Tri et filtres appliqués aux lignes d'une feuille.
 @immutable
 final class RowQuery {
   RowQuery({this.sort, Map<ColumnId, FilterSpec> filters = const {}})
@@ -170,7 +167,6 @@ final class RowQuery {
   final SortSpec? sort;
   final Map<ColumnId, FilterSpec> filters;
 
-  /// Filtres qui masquent effectivement des lignes.
   Map<ColumnId, FilterSpec> get activeFilters => {
     for (final entry in filters.entries)
       if (entry.value.isActive) entry.key: entry.value,

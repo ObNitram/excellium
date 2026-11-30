@@ -12,9 +12,9 @@ import 'package:material_ui/material_ui.dart';
 
 import 'support.dart';
 
-/// Le calendrier déroulant : seul, dans la barre d'édition et dans le filtre
-/// d'une colonne Date. En mode Linux et à la souris, où un champ rend le focus
-/// dès qu'on clique ailleurs.
+/// On its own, in the edit bar and in the filter of a Date column. In Linux
+/// mode and with the mouse, where a field gives up focus as soon as there is a
+/// click elsewhere.
 void main() {
   final linux = TargetPlatformVariant.only(TargetPlatform.linux);
   final calendar = find.byType(DateCalendar);
@@ -37,7 +37,7 @@ void main() {
   Finder inCalendar(String text) =>
       find.descendant(of: calendar, matching: find.text(text));
 
-  /// Un jour du calendrier, par son libellé complet.
+  /// [label] is the full accessibility label of the day.
   Finder day(String label) => find.bySemanticsLabel(label);
 
   group('calendrier', () {
@@ -71,7 +71,7 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    /// Les jours affichés, dans l'ordre.
+    /// In display order.
     List<DateTime> days(WidgetTester tester) => [
       for (final element
           in find
@@ -192,7 +192,7 @@ void main() {
       final today = DateTime.utc(now.year, now.month, now.day);
       expect(frame(today).color, AppColors.fieldBorder);
 
-      // Les flèches partent d'aujourd'hui.
+      // The arrows start from today.
       await press(tester, LogicalKeyboardKey.arrowRight);
       final tomorrow = today.add(const Duration(days: 1));
       expect(frame(tomorrow).color, AppColors.accent);
@@ -208,14 +208,14 @@ void main() {
       await show(tester, value: DateValue(2026, 12, 31));
       await click(tester, inCalendar('Décembre 2026'));
 
-      // L'année en cours est dépliée, en haut de la liste.
+      // The current year is unfolded, at the top of the list.
       expect(inCalendar('2026'), findsOne);
       expect(inCalendar('déc.'), findsOne);
       expect(inCalendar('2027'), findsOne);
       expect(find.byTooltip('Mois suivant'), findsNothing);
       expect(tester.getSize(calendar).height, DateCalendar.height);
 
-      // Déplier une autre année la met en haut, ses mois visibles.
+      // Unfolding another year moves it to the top, with its months visible.
       final top = tester.getTopLeft(inCalendar('2026')).dy;
       await click(tester, inCalendar('2028'));
       expect(tester.getTopLeft(inCalendar('2028')).dy, top);
@@ -225,7 +225,7 @@ void main() {
       await click(tester, inCalendar('2027'));
       expect(tester.getTopLeft(inCalendar('2027')).dy, top);
       await click(tester, inCalendar('févr.'));
-      // Retour au mois, sans rien choisir.
+      // Back to the month, without picking anything.
       expect(inCalendar('Février 2027'), findsOne);
       expect(picked, isEmpty);
       await click(tester, day('dimanche 14 février 2027'));
@@ -234,7 +234,7 @@ void main() {
 
     testWidgets('les années sont sur fond gris, soulignées, les mois sur fond '
         'blanc', (tester) async {
-      /// La couleur réellement affichée en [at].
+      /// The color actually displayed, read from the image.
       Future<Color> pixel(Offset at) async {
         final view = tester.binding.renderViews.first;
         final layer = view.debugLayer! as OffsetLayer;
@@ -263,13 +263,13 @@ void main() {
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
       await show(tester, value: DateValue(2026, 12, 4));
-      // Au doigt : la souris n'arrive qu'à la fin, pour le survol.
+      // With a finger: the mouse only comes at the end, for the hover.
       await tester.tap(inCalendar('Décembre 2026'));
       await tester.pumpAndSettle();
       final area = tester.getRect(calendar);
 
       for (final year in ['2026', '2027', '2028']) {
-        // Le fond va d'un bord à l'autre de la liste.
+        // The background runs from edge to edge of the list.
         final middle = tester.getCenter(inCalendar(year)).dy;
         for (final x in [area.left + 6, area.right - 12]) {
           expect(
@@ -278,7 +278,7 @@ void main() {
             reason: '$year en $x',
           );
         }
-        // Un trait sous chaque année.
+        // A line below each year.
         expect(
           await pixel(Offset(area.center.dx, middle + 13)),
           AppColors.headerLine,
@@ -288,14 +288,14 @@ void main() {
       final month = tester.getCenter(inCalendar('mai'));
       expect(await pixel(Offset(area.left + 8, month.dy)), AppColors.surface);
 
-      // La dernière année visible n'est pas coupée : son trait se voit.
+      // The last visible year is not cut off: its line can be seen.
       final last = tester.getCenter(inCalendar('2029')).dy;
       expect(
         await pixel(Offset(area.center.dx, last + 13)),
         AppColors.headerLine,
       );
 
-      // Le survol se voit par-dessus le fond.
+      // The hover can be seen on top of the background.
       final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
       final row = tester.getCenter(inCalendar('2028'));
       await mouse.addPointer(location: row);
@@ -440,13 +440,13 @@ void main() {
       expect(await book.cell(0, 'Échéance'), DateValue(2026, 12, 16));
       expect(inCell(tester).controller.text, '16/12/2026');
       expect(inCell(tester).focusNode.hasFocus, isTrue);
-      // La date est sélectionnée : en taper une autre la remplace.
+      // The date is selected: typing another one replaces it.
       expect(
         inCell(tester).controller.selection,
         const TextSelection(baseOffset: 0, extentOffset: 10),
       );
 
-      // En une seule étape d'annulation.
+      // In a single undo step.
       await click(tester, find.byTooltip('Annuler (Ctrl+Z)'));
       expect(await book.cell(0, 'Échéance'), DateValue(2026, 12, 4));
       expect(inCell(tester).controller.text, '04/12/2026');
@@ -591,7 +591,7 @@ void main() {
       final today = DateValue.fromDateTime(DateTime.now());
       expect((await filter())?.from, today);
 
-      // L'autre borne, à partir d'un jour choisi dans le calendrier.
+      // The other bound, from a day picked in the calendar.
       await click(tester, to);
       await click(tester, find.byTooltip('Mois suivant'));
       final next = DateTime.utc(today.date.year, today.date.month + 1, 15);

@@ -14,36 +14,36 @@
 #include "fractional-scale-v1-client-protocol.h"
 #include "viewporter-client-protocol.h"
 
-// Comment ça marche
+// How it works
 //
-// Sous Wayland, Flutter présente ses images dans une surface à lui (une
-// sous-surface de la fenêtre GTK), à l'échelle entière de GTK. Deux protocoles
-// permettent de faire mieux :
+// On Wayland, Flutter presents its images in a surface of its own (a
+// subsurface of the GTK window), at the integer scale of GTK. Two protocols
+// make it possible to do better:
 //
-// - wp_fractional_scale_v1 : le compositeur annonce l'échelle réelle de
-//   l'écran, par exemple 1,5 ;
-// - wp_viewport : le client dit quelle partie de son image afficher, et dans
-//   quelle taille.
+// - wp_fractional_scale_v1: the compositor reports the actual scale of the
+//   screen, for example 1.5;
+// - wp_viewport: the client tells which part of its image to display, and at
+//   which size.
 //
-// L'application reçoit l'échelle réelle et dessine à cette échelle, dans le
-// coin haut gauche de l'image que Flutter croit devoir remplir à l'échelle de
-// GTK. À chaque image présentée, ce module demande au compositeur de n'en
-// afficher que cette partie, sur toute la fenêtre : elle a exactement le
-// nombre de pixels de la fenêtre à l'écran, donc rien n'est redimensionné.
+// The application receives the actual scale and draws at that scale, in the top
+// left corner of the image Flutter believes it has to fill at the scale of GTK.
+// For each presented image, this module asks the compositor to display only
+// that part, over the whole window: it has exactly as many pixels as the window
+// on screen, so nothing is resized.
 //
-// Flutter n'offre aucun accès à sa surface. Le module s'en saisit en
-// remplaçant trois fonctions de libwayland-egl que Flutter appelle pour la
-// créer, la redimensionner et la détruire, et deux fonctions d'EGL, par
-// lesquelles il la présente. C'est le point fragile : si une version de
-// Flutter s'y prend autrement, le module ne voit plus passer d'image,
-// n'annonce aucune échelle, et l'application garde celle de GTK.
+// Flutter offers no access to its surface. The module gets hold of it by
+// replacing three libwayland-egl functions that Flutter calls to create, resize
+// and destroy it, and two EGL functions, through which Flutter presents it.
+// This is the fragile point: if a version of Flutter goes about it differently,
+// the module no longer sees any image, reports no scale, and the application
+// keeps that of GTK.
 
 namespace {
 
 constexpr char kChannelName[] = "excellium/fractional_scale";
 
-// Flutter arrondit la taille de son tampon à un multiple de l'échelle de GTK :
-// le tampon peut dépasser l'image de quelques pixels.
+// Flutter rounds the size of its buffer to a multiple of the scale of GTK: the
+// buffer may exceed the image by a few pixels.
 constexpr int kMaxBufferPadding = 8;
 
 using SwapBuffers = EGLBoolean (*)(EGLDisplay, EGLSurface);
@@ -52,40 +52,38 @@ using CreateWindowSurface = EGLSurface (*)(EGLDisplay,
                                            EGLNativeWindowType,
                                            const EGLint*);
 
-// Vrai quand tout ce qu'il faut est là : les deux protocoles et EGL.
+// True once everything required is there: both protocols and EGL.
 bool g_active = false;
 wp_viewporter* g_viewporter = nullptr;
 wp_fractional_scale_manager_v1* g_scale_manager = nullptr;
 SwapBuffers g_real_swap_buffers = nullptr;
 CreateWindowSurface g_real_create_window_surface = nullptr;
 
-// Fil principal seulement.
+// Main thread only, like the two scales below.
 FlMethodChannel* g_channel = nullptr;
-// Échelle voulue par le compositeur, en 120es ; 0 tant qu'il n'a rien dit.
+// Scale wanted by the compositor, in 120ths; 0 until it has said anything.
 uint32_t g_preferred_scale = 0;
-// Dernière échelle transmise à l'application.
 double g_announced_scale = 0;
 
-// La surface dans laquelle Flutter présente ses images.
 struct Surface {
   wl_egl_window* window = nullptr;
   wl_surface* surface = nullptr;
   EGLSurface egl_surface = EGL_NO_SURFACE;
   wp_viewport* viewport = nullptr;
   wp_fractional_scale_v1* fractional_scale = nullptr;
-  // Taille demandée pour le prochain tampon, et taille du tampon en cours :
-  // un redimensionnement ne vaut qu'à partir du tampon suivant.
+  // Size requested for the next buffer, and size of the current one: a resize
+  // only applies from the next buffer on.
   int window_width = 0;
   int window_height = 0;
   int buffer_width = 0;
   int buffer_height = 0;
-  // Vrai dès qu'une image est passée par ce module.
+  // True once an image has gone through this module.
   bool presented = false;
 };
 
-// Ce que l'application dit de ses images : leur taille en pixels, l'échelle
-// de GTK pour laquelle Flutter les a prévues, et l'échelle à laquelle elle
-// les dessine vraiment.
+// What the application says about its images: their size in pixels, the scale
+// of GTK for which Flutter planned them, and the scale at which the application
+// actually draws them.
 struct Frame {
   int width = 0;
   int height = 0;
@@ -93,13 +91,13 @@ struct Frame {
   double scale = 0;
 };
 
-// Flutter présente ses images depuis un autre fil.
+// Flutter presents its images from another thread.
 std::mutex g_mutex;
 Surface g_surface;
 Frame g_frame;
 
-// Échelle à transmettre à l'application : celle du compositeur, une fois sûr
-// que les images passent bien par ce module.
+// The scale of the compositor, once it is certain that the images go through
+// this module; 0 until then.
 double announceable_scale() {
   std::lock_guard<std::mutex> lock(g_mutex);
   return g_surface.presented ? g_preferred_scale / 120.0 : 0;
@@ -150,8 +148,8 @@ void on_global_remove(void*, wl_registry*, uint32_t) {}
 
 const wl_registry_listener kRegistryListener = {on_global, on_global_remove};
 
-// Cherche les deux protocoles auprès du compositeur. La réponse est attendue
-// sur une file d'événements à part, pour ne pas traiter ici ceux de GTK.
+// The answer of the compositor is awaited on a separate event queue, so as not
+// to process the events of GTK here.
 void bind_globals(wl_display* display) {
   wl_event_queue* queue = wl_display_create_queue(display);
   wl_display* wrapper =
@@ -163,7 +161,7 @@ void bind_globals(wl_display* display) {
   wl_registry_add_listener(registry, &kRegistryListener, nullptr);
   wl_display_roundtrip_queue(display, queue);
 
-  // Leurs événements, eux, sont à traiter avec ceux de GTK.
+  // The events of the protocols, however, must be processed with those of GTK.
   if (g_viewporter != nullptr) {
     wl_proxy_set_queue(reinterpret_cast<wl_proxy*>(g_viewporter), nullptr);
   }
@@ -180,28 +178,27 @@ bool called_by_flutter(void* return_address) {
          strstr(info.dli_fname, "libflutter_linux_gtk") != nullptr;
 }
 
-// Dit au compositeur quelle partie du tampon afficher, et dans quelle taille.
-// À appeler juste avant de présenter le tampon, [g_mutex] pris.
+// Must be called right before presenting the buffer, with [g_mutex] held.
 void apply_viewport_locked() {
   const Surface& s = g_surface;
   if (s.viewport == nullptr || g_frame.scale <= 0 || g_frame.window_scale < 1 ||
       s.buffer_width < 1 || s.buffer_height < 1) {
     return;
   }
-  // La taille de l'image dans le tampon : celle que l'application a donnée si
-  // c'est bien ce tampon-là, sinon tout le tampon (une image d'avant un
-  // redimensionnement).
+  // The size of the image in the buffer: the one given by the application if it
+  // is about this very buffer, otherwise the whole buffer (an image from before
+  // a resize).
   auto frame_side = [](int buffer, int frame) {
     return buffer >= frame && buffer - frame < kMaxBufferPadding ? frame
                                                                  : buffer;
   };
   const int frame_width = frame_side(s.buffer_width, g_frame.width);
   const int frame_height = frame_side(s.buffer_height, g_frame.height);
-  // La fenêtre, en points de GTK.
+  // The window, in GTK points.
   const int width = std::max(1, frame_width / g_frame.window_scale);
   const int height = std::max(1, frame_height / g_frame.window_scale);
-  // Ce que l'application y a dessiné, en pixels : la fenêtre à l'échelle
-  // réelle. Même arrondi que dans fractional_scale.dart.
+  // What the application drew there, in pixels: the window at the actual scale.
+  // Must round in the same way as fractional_scale.dart.
   auto visible_side = [](int points, int buffer) {
     const long pixels = lround(points * g_frame.scale);
     return static_cast<int>(std::min<long>(std::max<long>(pixels, 1), buffer));
@@ -209,10 +206,10 @@ void apply_viewport_locked() {
   const int visible_width = visible_side(width, s.buffer_width);
   const int visible_height = visible_side(height, s.buffer_height);
 
-  // Le tampon est décrit en pixels : son échelle est remise à 1, et c'est la
-  // taille d'affichage qui la remplace. Flutter, lui, ne règle l'échelle du
-  // tampon qu'à la création de la surface, et la laisse fausse quand la
-  // fenêtre change d'écran.
+  // The buffer is described in pixels: its scale is set back to 1, and the
+  // display size takes its place. Flutter only sets the scale of the buffer
+  // when the surface is created, and leaves it wrong when the window changes
+  // screen.
   wl_surface_set_buffer_scale(s.surface, 1);
   wp_viewport_set_source(s.viewport, 0, 0, wl_fixed_from_int(visible_width),
                          wl_fixed_from_int(visible_height));
@@ -242,7 +239,7 @@ EGLBoolean swap_buffers(EGLDisplay display, EGLSurface egl_surface) {
       g_surface.presented = true;
     }
     if (first) {
-      // Les images passent bien par ici : l'application peut être prévenue.
+      // Images do go through here: the application can be told.
       g_idle_add(announce_when_idle, nullptr);
     }
   }
@@ -301,9 +298,9 @@ void on_method_call(FlMethodChannel*, FlMethodCall* call, gpointer) {
 
 }  // namespace
 
-// Les trois fonctions de libwayland-egl remplacées. Définies ici, dans le
-// programme, elles passent avant celles de la bibliothèque pour tout le
-// processus ; seuls les appels de Flutter sont suivis.
+// The three replaced libwayland-egl functions. Being defined here, in the
+// program, they come before those of the library for the whole process; only
+// the calls from Flutter are tracked.
 extern "C" {
 
 __attribute__((visibility("default"))) wl_egl_window* wl_egl_window_create(
@@ -323,7 +320,7 @@ __attribute__((visibility("default"))) wl_egl_window* wl_egl_window_create(
   }
 
   std::lock_guard<std::mutex> lock(g_mutex);
-  // Une seule vue, donc une seule surface à la fois.
+  // A single view, hence a single surface at a time.
   if (g_surface.window == nullptr) {
     g_surface = Surface();
     g_surface.window = window;
@@ -388,7 +385,7 @@ void fractional_scale_init(GdkDisplay* display) {
     return;
   }
 
-  // Les vraies fonctions d'EGL, que Flutter appelle à travers libepoxy.
+  // The real EGL functions, which Flutter calls through libepoxy.
   void* egl = dlopen("libEGL.so.1", RTLD_LAZY);
   if (egl == nullptr) {
     return;

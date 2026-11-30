@@ -15,9 +15,9 @@ import '../../shared/providers.dart';
 import 'sheet_actions.dart';
 import 'workbook_providers.dart';
 
-/// Barre d'onglets des feuilles. Le bouton d'ajout est à droite des onglets,
-/// un onglet se déplace en le faisant glisser sur un autre, se renomme sur
-/// place par double-clic et se supprime depuis son menu.
+/// The add button is to the right of the tabs. A tab is moved by dragging it
+/// onto another, renamed in place with a double-click, and deleted from its
+/// menu.
 class SheetTabs extends ConsumerWidget {
   const SheetTabs({super.key});
 
@@ -31,15 +31,15 @@ class SheetTabs extends ConsumerWidget {
       final from = sheets.indexWhere((s) => s.id == movedId);
       final target = sheets.indexWhere((s) => s.id == targetId);
       if (from < 0 || target < 0 || from == target) return;
-      // L'onglet déposé prend la place de celui sur lequel il est déposé.
+      // The dropped tab takes the place of the one it is dropped on.
       service.moveSheet(from, target);
     }
 
     return LinedBox(
       height: AppSizes.tabsHeight,
       color: AppColors.header,
-      // Le trait du haut est dessiné par-dessus, comme l'ombre intérieure de
-      // la maquette : les onglets gardent toute la hauteur.
+      // The top line is drawn on top, like the inner shadow of the mockup: the
+      // tabs keep the whole height.
       edges: const [Edges(top: Line(AppColors.headerLine))],
       padding: const EdgeInsets.only(left: 6, right: 12),
       child: Row(
@@ -58,7 +58,7 @@ class SheetTabs extends ConsumerWidget {
                         sheet: sheet,
                         selected: sheet.id == active?.id,
                         dropping: candidates.isNotEmpty,
-                        // Il reste toujours au moins une feuille.
+                        // A workbook always has at least one sheet.
                         deletable: sheets.length > 1,
                       ),
                     ),
@@ -82,8 +82,8 @@ class SheetTabs extends ConsumerWidget {
   }
 }
 
-/// Un onglet : un clic affiche la feuille, un double-clic la renomme, et la
-/// flèche de l'onglet actif ouvre son menu (renommer, supprimer).
+/// A click displays the sheet, a double-click renames it, and the arrow of the
+/// active tab opens its menu (rename, delete).
 class _SheetTab extends ConsumerStatefulWidget {
   const _SheetTab({
     required this.sheet,
@@ -95,7 +95,7 @@ class _SheetTab extends ConsumerStatefulWidget {
   final Sheet sheet;
   final bool selected;
 
-  /// Vrai quand un autre onglet est en train d'être déposé sur celui-ci.
+  /// Whether another tab is being dropped onto this one.
   final bool dropping;
   final bool deletable;
 
@@ -112,8 +112,8 @@ class _SheetTabState extends ConsumerState<_SheetTab> {
     super.dispose();
   }
 
-  /// Le double-clic est détecté ici, comme pour les en-têtes de colonne, pour
-  /// ne pas retarder le clic simple.
+  /// The double-click is detected here, as for column headers, so as not to
+  /// delay the single click.
   void _onTap() {
     ref.read(chosenSheetIdProvider.notifier).choose(widget.sheet.id);
     if (_doubleTap.tap()) _rename();
@@ -143,8 +143,9 @@ class _SheetTabState extends ConsumerState<_SheetTab> {
       ),
     );
 
-    // L'onglet actif est blanc, souligné de 2 px et bordé à gauche et à
-    // droite ; ces traits sont dessinés par-dessus, sans décaler le texte.
+    // The active tab is white, with a 2 px underline and a border on the left
+    // and on the right; these lines are drawn on top, without shifting the
+    // text.
     return LinedBox(
       height: AppSizes.tabsHeight,
       color: selected ? AppColors.surface : null,
@@ -187,8 +188,8 @@ class _SheetTabState extends ConsumerState<_SheetTab> {
               above: true,
               anchorBuilder: (context, toggle, isOpen) => Tooltip(
                 message: 'Options de la feuille ${sheet.name}',
-                // Sans ce Material, le survol serait peint sous le fond de
-                // l'onglet.
+                // Without this Material, the hover would be painted under the
+                // background of the tab.
                 child: Material(
                   type: MaterialType.transparency,
                   child: _ArrowInkWell(
@@ -250,15 +251,14 @@ class _SheetTabState extends ConsumerState<_SheetTab> {
   }
 }
 
-/// Le champ qui prend la place du nom dans l'onglet. Il s'élargit avec le
-/// texte, qui ne bouge pas en passant en saisie.
+/// Takes the place of the name in the tab. It widens with the text, which does
+/// not move when it turns into an input field.
 class _NameEditor extends ConsumerWidget {
   const _NameEditor({required this.sheet});
 
   final Sheet sheet;
 
-  /// Marge à gauche du nom dans un onglet.
-  static const double _inset = 18;
+  static const double _nameLeftMargin = 18;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -269,12 +269,12 @@ class _NameEditor extends ConsumerWidget {
     );
     final renaming = ref.read(renamingSheetProvider.notifier);
     return Padding(
-      padding: const EdgeInsets.only(left: _inset - NameField.margin),
+      padding: const EdgeInsets.only(left: _nameLeftMargin - NameField.margin),
       child: NameBox(
         name: sheet.name,
         semanticLabel: 'Nom de la feuille',
         style: style,
-        // Un nom vide est refusé : la feuille garde le sien.
+        // An empty name is rejected: the sheet keeps its own.
         onSave: (name) =>
             ref.read(workbookServiceProvider).renameSheet(sheet, name),
         onDone: () => renaming.stop(sheet.id),
@@ -283,14 +283,14 @@ class _NameEditor extends ConsumerWidget {
   }
 }
 
-/// La flèche de l'onglet actif : toute la hauteur de l'onglet est cliquable,
-/// mais le fond du survol est un carré arrondi autour de la flèche, comme
-/// celui des boutons, qui laisse voir les traits de l'onglet.
+/// The whole height of the tab can be clicked, but the hover background is a
+/// rounded square around the arrow, like that of the buttons, which leaves the
+/// lines of the tab visible.
 class _ArrowInkWell extends AppInkWell {
   const _ArrowInkWell({super.onTap, super.child})
     : super(borderRadius: const BorderRadius.all(Radius.circular(6)));
 
-  /// Milieu de la flèche de 10 px, à 8 px du bord gauche.
+  /// Middle of the 10 px arrow, placed 8 px from the left edge.
   static const double _arrowCenter = 13;
 
   @override

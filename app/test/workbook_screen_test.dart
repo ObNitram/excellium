@@ -12,8 +12,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'support.dart' show barField, cellField, editReference;
 
-/// L'interface est testée sur le stockage en mémoire : aucun écran ne dépend
-/// de SQLite.
+/// The interface is tested on the in-memory store: no screen depends on SQLite.
 void main() {
   late InMemoryStore store;
   late Sheet sheet;
@@ -50,8 +49,8 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  /// Une cellule par sa référence. Son libellé d'accessibilité commence par
-  /// « Cellule B2 », suivi de son contenu quand elle n'est pas vide.
+  /// The accessibility label of a cell starts with "Cellule B2", followed by
+  /// its content when it is not empty.
   Finder cell(String reference) =>
       find.bySemanticsLabel(RegExp('^Cellule $reference(\\n|\$)'));
 
@@ -64,8 +63,8 @@ void main() {
     expect(find.text('A'), findsOneWidget);
     expect(find.text('B'), findsOneWidget);
     expect(find.text('C'), findsOneWidget);
-    // Le volet des cases de calcul numérote aussi ses lignes : on vise les
-    // numéros de la table.
+    // The calc pane also numbers its lines: the numbers of the table are
+    // targeted.
     expect(find.byTooltip('Options de la ligne 1'), findsOneWidget);
     expect(find.byTooltip('Options de la ligne 4'), findsOneWidget);
     expect(
@@ -103,7 +102,7 @@ void main() {
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await tester.pumpAndSettle();
 
-    // La sélection est descendue en A2, dont la case a pris la saisie.
+    // The selection moved down to A2, whose cell took the input.
     expect(editReference('A:2'), findsOneWidget);
     expect(cellField('A1'), findsNothing);
     final field = tester.widget<TextField>(cellField('A2'));
@@ -149,13 +148,13 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Saisissez un nombre, par exemple 12,5.'), findsOneWidget);
-    // La case à corriger est encadrée en rouge, et garde ce qui a été tapé.
+    // The cell to correct has a red frame, and keeps what was typed.
     final frame = tester.widget<Lined>(
       find.descendant(of: cell('A1'), matching: find.byType(Lined)).first,
     );
     expect(frame.edges, contains(refusedFrame));
     expect(tester.widget<TextField>(cellField('A1')).controller?.text, 'douze');
-    // La sélection reste sur la cellule à corriger.
+    // The selection stays on the cell to correct.
     expect(editReference('A:1'), findsOneWidget);
     await reload();
     expect(rows[0].isEmpty, isTrue);
@@ -180,11 +179,11 @@ void main() {
 
     await tester.tap(find.byTooltip('Options de la colonne A'));
     await tester.pumpAndSettle();
-    // Le choix du type est une section repliée du menu.
+    // The choice of the type is a folded section of the menu.
     expect(find.text('Booléen'), findsNothing);
     await tester.tap(find.text('Type : Texte'));
     await tester.pumpAndSettle();
-    // La liste des types est longue : on la fait défiler dans le panneau.
+    // The list of types is long: it is scrolled within the panel.
     await tester.ensureVisible(find.text('Booléen'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Booléen'));
@@ -216,7 +215,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 50));
     await tester.tap(find.text('B'));
     await tester.pumpAndSettle();
-    // Dans l'en-tête lui-même, sans boîte de dialogue.
+    // In the header itself, without a dialog.
     expect(find.byType(AlertDialog), findsNothing);
 
     await tester.enterText(find.byType(NameField), 'Budget');
@@ -225,8 +224,8 @@ void main() {
 
     await reload();
     expect(columns[1].name, 'Budget');
-    // Le nom apparaît dans l'en-tête, et dans les barres puisque le premier
-    // clic a sélectionné la colonne.
+    // The name appears in the header, and in the bars since the first click
+    // selected the column.
     expect(find.text('Budget'), findsWidgets);
   });
 
@@ -254,7 +253,7 @@ void main() {
     final sheets = await store.sheets.getSheets();
     expect(sheets.map((s) => s.name), ['Tâches', 'Feuille 2']);
     expect(find.text('Feuille 2'), findsOneWidget);
-    // La nouvelle feuille a ses colonnes par défaut, donc une colonne F.
+    // The new sheet has its default columns, hence a column F.
     expect(find.text('F'), findsOneWidget);
   });
 

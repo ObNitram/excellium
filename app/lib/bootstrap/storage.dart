@@ -4,24 +4,20 @@ import 'package:excellium_storage_drift/excellium_storage_drift.dart';
 import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 
-/// Ouvre le stockage de l'application.
+/// This is the only file of the application that knows Drift. To change the
+/// storage engine, replace this function with another one that returns an
+/// [ExcelliumStore]; nothing else has to change in the application. This rule
+/// is enforced by `architecture_test.dart`.
 ///
-/// C'est le seul fichier de l'application qui connaît Drift. Pour changer de
-/// moteur de stockage, on remplace cette fonction par une autre qui renvoie
-/// un [ExcelliumStore] ; rien d'autre n'est à modifier dans l'application.
-/// Le test `architecture_test.dart` vérifie cette règle.
+/// The database lives in the data folder of the application (not in
+/// "Documents"). In a browser, it lives in the storage that the browser
+/// reserves for the site: SQLite runs there in WebAssembly, from the two files
+/// of `web/` named below (see `tool/web_storage.dart`).
 ///
-/// La base est rangée dans le dossier de données de l'application (et non
-/// dans « Documents »). Dans un navigateur, elle est rangée dans le stockage
-/// que le navigateur réserve au site : SQLite y tourne en WebAssembly, à
-/// partir des deux fichiers de `web/` nommés ci-dessous (voir
-/// `tool/web_storage.dart`).
-///
-/// La fonction lit une première fois le classeur pour que toute erreur
-/// d'ouverture remonte ici, au démarrage, plutôt que de laisser l'écran
-/// attendre indéfiniment.
+/// The workbook is read once here, so that any opening error surfaces at
+/// startup rather than leaving the screen waiting forever.
 Future<ExcelliumStore> openStore() async {
-  // Rempli par Drift dans un navigateur, une fois la base ouverte.
+  // Filled in by Drift in a browser, once the database is open.
   WasmDatabaseResult? web;
   final store = DriftStore(
     driftDatabase(
@@ -51,13 +47,12 @@ Future<ExcelliumStore> openStore() async {
   return store;
 }
 
-/// Refuse une base que le navigateur ne garderait qu'en mémoire.
+/// Rejects a database that the browser would only keep in memory.
 ///
-/// C'est ce que Drift choisit quand aucun stockage durable n'est utilisable :
-/// navigateur qui les bloque, ou `drift_worker.js` qui ne s'est pas chargé.
-/// L'application s'ouvrirait alors sur un classeur vide et perdrait toute
-/// saisie à la fermeture de la page ; mieux vaut l'écran d'erreur de
-/// démarrage. [missing] dit ce qui a manqué.
+/// That is what Drift picks when no durable storage is usable: a browser that
+/// blocks it, or a `drift_worker.js` that did not load. The application would
+/// then open on an empty workbook and lose all input when the page closes; the
+/// startup error screen is preferable. [missing] tells what was lacking.
 @visibleForTesting
 void requirePersistentStorage(
   WasmStorageImplementation chosen,

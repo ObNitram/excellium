@@ -10,7 +10,7 @@ import '../model/style.dart';
 import '../model/view.dart';
 import '../model/workbook_content.dart';
 
-/// Le format de fichier d'Excellium : un classeur entier en JSON.
+/// The Excellium file format: a whole workbook as JSON.
 ///
 /// ```json
 /// {
@@ -20,40 +20,36 @@ import '../model/workbook_content.dart';
 ///     {
 ///       "id": "…", "name": "Tâches",
 ///       "columns": [{"id": "…", "name": "Budget", "type": "number", …}],
-///       "rows": [{"id": "…", "cells": {"<id de colonne>": {"type": "number", "value": 1200}}}],
+///       "rows": [{"id": "…", "cells": {"<column id>": {"type": "number", "value": 1200}}}],
 ///       "views": [{"id": "…", "name": "Vue 1", "spec": {…}}]
 ///     }
 ///   ]
 /// }
 /// ```
 ///
-/// L'ordre des listes est celui de l'affichage. Les identifiants ne servent
-/// qu'à l'intérieur du fichier, pour relier cellules, colonnes, vues et
-/// références : à l'ouverture, le classeur en reçoit de nouveaux.
+/// Lists are in display order. Identifiers are only meaningful inside the file,
+/// to link cells, columns, views and references: when the file is opened, the
+/// workbook gets new ones.
 ///
-/// Ce format est indépendant du moteur de stockage, qui a le sien.
+/// Independent of the storage engine, which has its own format.
 
-/// Extension des fichiers, sans le point.
+/// Without the leading dot.
 const workbookFileExtension = 'excellium';
 
-/// Version du format écrite par cette version du logiciel.
 const workbookFileVersion = 1;
 
 const _formatName = 'excellium';
 
-/// Pourquoi un fichier n'a pas pu être lu.
 enum WorkbookFileProblem {
-  /// Ce n'est pas un fichier Excellium.
   notAWorkbook,
 
-  /// Le fichier vient d'une version plus récente du logiciel.
+  /// The file comes from a newer version of the application.
   newerVersion,
 
-  /// C'est un fichier Excellium, mais son contenu est incomplet ou abîmé.
+  /// An Excellium file whose content is incomplete or corrupted.
   damaged,
 }
 
-/// Levée par [decodeWorkbookFile] quand le fichier n'est pas lisible.
 final class WorkbookFileException implements Exception {
   const WorkbookFileException(this.problem);
 
@@ -63,7 +59,6 @@ final class WorkbookFileException implements Exception {
   String toString() => 'WorkbookFileException(${problem.name})';
 }
 
-/// Écrit [content] au format de fichier d'Excellium.
 String encodeWorkbookFile(WorkbookContent content) =>
     const JsonEncoder.withIndent(' ').convert({
       'format': _formatName,
@@ -71,16 +66,14 @@ String encodeWorkbookFile(WorkbookContent content) =>
       'sheets': [for (final sheet in content.sheets) _encodeSheet(sheet)],
     });
 
-/// Relit un fichier écrit par [encodeWorkbookFile].
-///
-/// Le fichier est refusé ([WorkbookFileException]) s'il n'est pas un classeur
-/// Excellium, s'il vient d'une version plus récente, ou s'il n'a pas au moins
-/// une feuille avec une colonne. Un détail illisible (une valeur, un style,
-/// un filtre) est en revanche laissé de côté sans faire échouer la lecture.
+/// Throws a [WorkbookFileException] if the file is not an Excellium workbook,
+/// comes from a newer version, or does not have at least one sheet with one
+/// column. An unreadable detail (a value, a style, a filter) is left out
+/// without failing the whole reading.
 WorkbookContent decodeWorkbookFile(String source) {
   final Object? root;
   try {
-    // Certains éditeurs de texte ajoutent une marque en tête de fichier.
+    // Some text editors add a byte order mark at the start of the file.
     root = jsonDecode(
       source.startsWith('\uFEFF') ? source.substring(1) : source,
     );
@@ -107,12 +100,10 @@ WorkbookContent decodeWorkbookFile(String source) {
   return WorkbookContent(sheets);
 }
 
-// ---------------------------------------------------------------- Écriture
-
 Map<String, Object?> _encodeSheet(SheetContent content) {
-  // Ce qui est rangé par colonne (cellules, styles, filtres) est écrit dans
-  // l'ordre des colonnes : le fichier ne dépend pas de l'ordre dans lequel
-  // le stockage rend ces éléments.
+  // Whatever is stored by column (cells, styles, filters) is written in column
+  // order, so the file does not depend on the order in which the storage
+  // returns it.
   final rank = {
     for (final (index, column) in content.columns.indexed) column.id: index,
   };
@@ -149,7 +140,6 @@ Map<String, Object?> _encodeSheet(SheetContent content) {
   };
 }
 
-/// Les entrées d'une table rangée par colonne, dans l'ordre des colonnes.
 typedef _ByColumn = List<MapEntry<ColumnId, V>> Function<V>(
   Map<ColumnId, V> map,
 );
@@ -193,13 +183,12 @@ Map<String, Object?> _encodeRow(SheetRow row, _ByColumn byColumn) {
   };
 }
 
-/// `null` pour une valeur que JSON ne sait pas écrire (un nombre infini).
+/// `null` for a value that JSON cannot represent (an infinite number).
 Map<String, Object?>? _encodeValue(CellValue value) => switch (value) {
   TextValue(:final text) => {'type': 'text', 'value': text},
   NumberValue(:final number) =>
     number.isFinite ? {'type': 'number', 'value': number} : null,
   DateValue(:final iso) => {'type': 'date', 'value': iso},
-  // En microsecondes.
   DurationValue(:final duration) => {
     'type': 'duration',
     'value': duration.inMicroseconds,
@@ -277,9 +266,7 @@ Map<String, Object?> _encodeFilter(FilterSpec filter) => switch (filter) {
   },
 };
 
-// ----------------------------------------------------------------- Lecture
-
-/// `null` pour une feuille inutilisable : sans identifiant, ou sans colonne.
+/// `null` for an unusable sheet: without an identifier, or without a column.
 SheetContent? _decodeSheet(Map<String, Object?> map, int position) {
   final id = map['id'];
   if (id is! String) return null;
@@ -322,7 +309,7 @@ ColumnDef? _decodeColumn(
 ) {
   final id = map['id'];
   if (id is! String) return null;
-  // Type inconnu : on retombe sur Texte, pour que la feuille reste lisible.
+  // An unknown type falls back to Text, so that the sheet stays readable.
   final type = ColumnType.values.asNameMap()[map['type']] ?? ColumnType.text;
   final reference = map['reference'];
   final calcCells = map['calcCells'];
@@ -443,7 +430,7 @@ SavedView? _decodeView(Map<String, Object?> map, SheetId sheetId) {
   );
 }
 
-/// Une vue illisible redevient la vue complète.
+/// An unreadable view falls back to the full view.
 ViewSpec _decodeViewSpec(Object? source) {
   if (source is! Map<String, Object?>) return ViewSpec.full;
   final key = source['keyColumn'];
@@ -496,8 +483,6 @@ FilterSpec? _decodeFilter(Object? source) {
     _ => null,
   };
 }
-
-// ------------------------------------------------------------ Petits outils
 
 Iterable<Map<String, Object?>> _maps(Object? source) => source is List<Object?>
     ? source.whereType<Map<String, Object?>>()

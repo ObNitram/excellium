@@ -1,5 +1,4 @@
-/// Noms français des mois et des jours, pour l'affichage Calendrier et le
-/// calendrier déroulant.
+/// French names, for the Calendar layout and the dropdown calendar.
 library;
 
 const monthNames = [
@@ -17,7 +16,7 @@ const monthNames = [
   'Décembre',
 ];
 
-/// Noms abrégés des mois, en minuscules comme dans une phrase.
+/// In lowercase, as within a sentence.
 const shortMonthNames = [
   'janv.',
   'févr.',
@@ -33,7 +32,7 @@ const shortMonthNames = [
   'déc.',
 ];
 
-/// Les jours, la semaine commençant le lundi.
+/// The week starts on Monday.
 const weekdayNames = [
   'lundi',
   'mardi',
@@ -44,11 +43,11 @@ const weekdayNames = [
   'dimanche',
 ];
 
-/// « Décembre 2026 ».
+/// "Décembre 2026"
 String monthLabel(DateTime month) =>
     '${monthNames[month.month - 1]} ${month.year}';
 
-/// « vendredi 4 décembre 2026 ».
+/// "vendredi 4 décembre 2026"
 String longDate(DateTime day) =>
     '${weekdayNames[day.weekday - 1]} ${day.day} '
     '${monthNames[day.month - 1].toLowerCase()} ${day.year}';

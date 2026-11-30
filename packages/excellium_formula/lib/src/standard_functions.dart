@@ -4,7 +4,7 @@ import 'package:excellium_core/excellium_core.dart';
 
 import 'functions.dart';
 
-/// Les fonctions fournies d'origine, dans l'ordre où l'aide les propose.
+/// In the order in which the help suggests them.
 const List<FormulaFunction> standardFunctions = [
   SumFunction(),
   AverageFunction(),
@@ -80,7 +80,7 @@ final class MaxFunction extends ColumnFunction {
       input.numbers.isEmpty ? null : input.numbers.reduce(math.max);
 }
 
-/// Compte les cellules renseignées, quel que soit le type de la colonne.
+/// Counts the non-empty cells, whatever the column type.
 final class CountFunction extends ColumnFunction {
   const CountFunction();
 
@@ -100,7 +100,7 @@ final class CountFunction extends ColumnFunction {
   double? compute(ColumnInput input) => input.filledCount.toDouble();
 }
 
-/// `Arrondi(x)` à l'entier, `Arrondi(x; n)` à n décimales.
+/// `Arrondi(x)` rounds to the integer, `Arrondi(x; n)` to n decimals.
 final class RoundFunction extends RowFunction {
   const RoundFunction();
 

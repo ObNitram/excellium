@@ -4,9 +4,8 @@ import '../model/ids.dart';
 import '../model/row.dart';
 import '../ports/formula.dart';
 
-/// Nom de colonne ou de fonction sous sa forme comparable : sans accents,
-/// sans majuscules, sans espaces autour. `Échéance` et `echeance` désignent
-/// la même colonne.
+/// Ignores accents, case and surrounding spaces: `Échéance` and `echeance`
+/// refer to the same column.
 String normalizeFormulaName(String name) {
   final buffer = StringBuffer();
   for (final rune in name.trim().toLowerCase().runes) {
@@ -31,7 +30,6 @@ final Map<int, String> _plain = {
     for (final rune in entry.value.runes) rune: entry.key,
 };
 
-/// Valeurs d'une colonne Formule, ligne par ligne.
 final class FormulaColumnValues {
   const FormulaColumnValues({
     this.unit = FormulaUnit.number,
@@ -41,20 +39,18 @@ final class FormulaColumnValues {
 
   final FormulaUnit unit;
 
-  /// Résultat par ligne ; une ligne sans résultat est absente.
+  /// A row without a result is absent.
   final Map<RowId, double> values;
 
-  /// Renseigné quand la formule est refusée : aucune ligne n'a de valeur.
+  /// When set, the formula is rejected and no row has a value.
   final FormulaError? error;
 
   bool get hasError => error != null;
 }
 
-/// Une case de calcul contient un texte libre, ou un calcul qui commence par
-/// ce signe.
+/// A calc cell holds free text, or a calculation starting with this prefix.
 const String calcPrefix = '=';
 
-/// Contenu d'une case de calcul, une fois interprété.
 sealed class CalcCell {
   const CalcCell();
 }
@@ -63,49 +59,42 @@ final class CalcBlank extends CalcCell {
   const CalcBlank();
 }
 
-/// Un simple texte, par exemple le libellé « Total ».
+/// For example the label "Total".
 final class CalcText extends CalcCell {
   const CalcText(this.text);
 
   final String text;
 }
 
-/// Le résultat d'un calcul ; jamais un [FormulaEmpty].
+/// [outcome] is never a [FormulaEmpty].
 final class CalcResult extends CalcCell {
   const CalcResult(this.outcome);
 
   final FormulaOutcome outcome;
 }
 
-/// Calculs d'une feuille : les colonnes Formule et les cases de calcul.
-///
-/// Fait le lien entre le modèle (colonnes, lignes, cellules) et le moteur de
-/// formules, qui ne connaît que des séries de nombres. Les calculs portent
-/// sur les lignes renseignées de la feuille ; une ligne entièrement vide n'a
-/// pas de résultat.
+/// Bridges the model (columns, rows, cells) and the formula engine, which only
+/// knows series of numbers. Calculations only cover non-empty rows; an entirely
+/// empty row has no result.
 final class SheetFormulas {
   SheetFormulas({
     required this.engine,
     required this.columns,
     required List<SheetRow> rows,
-  }) : _rows = [
+  }) : _nonEmptyRows = [
          for (final row in rows)
            if (!row.isEmpty) row,
        ];
 
   final FormulaEngine engine;
   final List<ColumnDef> columns;
-
-  /// Les lignes renseignées, dans l'ordre de la feuille.
-  final List<SheetRow> _rows;
+  final List<SheetRow> _nonEmptyRows;
 
   final Map<ColumnId, FormulaColumnValues> _cache = {};
   final Set<ColumnId> _resolving = {};
 
-  /// Les fonctions du moteur, pour l'aide à la saisie.
   List<FormulaFunctionInfo> get functions => engine.functions;
 
-  /// Valeurs de la colonne Formule [columnId].
   FormulaColumnValues column(ColumnId columnId) {
     final cached = _cache[columnId];
     if (cached != null) return cached;
@@ -116,14 +105,17 @@ final class SheetFormulas {
     if (column == null || column.type != ColumnType.formula) {
       return const FormulaColumnValues();
     }
-    // Une formule peut citer une autre colonne Formule : elles se résolvent
-    // à la demande, et une boucle est une erreur.
+    // A formula may cite another Formula column: they are resolved on demand,
+    // and a loop is an error.
     if (!_resolving.add(columnId)) {
       return const FormulaColumnValues(
         error: FormulaError(FormulaErrorCode.cyclic),
       );
     }
-    final outcome = engine.evaluate(column.formula, _Scope(this, _rows));
+    final outcome = engine.evaluate(
+      column.formula,
+      _Scope(this, _nonEmptyRows),
+    );
     _resolving.remove(columnId);
 
     final result = switch (outcome) {
@@ -132,15 +124,16 @@ final class SheetFormulas {
       FormulaColumn(:final values, :final unit) => FormulaColumnValues(
         unit: unit,
         values: {
-          for (final (index, row) in _rows.indexed) row.id: ?values[index],
+          for (final (index, row) in _nonEmptyRows.indexed)
+            row.id: ?values[index],
         },
       ),
-      // Une valeur unique vaut pour chaque ligne : `Somme(Budget)`.
+      // A single value applies to every row: `Somme(Budget)`.
       FormulaScalar(:final value, :final unit) => FormulaColumnValues(
         unit: unit,
         values: value == null
             ? const {}
-            : {for (final row in _rows) row.id: value},
+            : {for (final row in _nonEmptyRows) row.id: value},
       ),
       FormulaMultiple() => const FormulaColumnValues(
         error: FormulaError(FormulaErrorCode.multipleNotCombinable),
@@ -150,17 +143,17 @@ final class SheetFormulas {
     return result;
   }
 
-  /// Valeur de [column] sur [row] si c'est une colonne Formule calculable.
+  /// `null` unless [column] is a Formula column that can be computed.
   double? valueAt(ColumnDef column, SheetRow row) =>
       column.type == ColumnType.formula
       ? this.column(column.id).values[row.id]
       : null;
 
-  /// Évalue une formule sur [rows] (par défaut, toute la feuille). Les
-  /// fonctions de colonne (`Somme`…) ne voient que ces lignes.
+  /// Column functions (`Somme`…) only see [rows], which default to the whole
+  /// sheet.
   FormulaOutcome evaluate(String source, {Iterable<SheetRow>? rows}) {
     final scoped = rows == null
-        ? _rows
+        ? _nonEmptyRows
         : [
             for (final row in rows)
               if (!row.isEmpty) row,
@@ -168,8 +161,6 @@ final class SheetFormulas {
     return engine.evaluate(source, _Scope(this, scoped));
   }
 
-  /// Interprète le contenu d'une case de calcul : vide, texte, ou calcul
-  /// commençant par `=` évalué sur [rows].
   CalcCell calcCell(String content, {Iterable<SheetRow>? rows}) {
     final text = content.trim();
     if (text.isEmpty) return const CalcBlank();
@@ -288,18 +279,17 @@ final class SheetFormulas {
 }
 
 final class _Scope implements FormulaScope {
-  const _Scope(this._owner, this._rows);
+  const _Scope(this._owner, this._nonEmptyRows);
 
   final SheetFormulas _owner;
-  final List<SheetRow> _rows;
+  final List<SheetRow> _nonEmptyRows;
 
   @override
-  FormulaOperand? column(String name) => _owner._operand(name, _rows);
+  FormulaOperand? column(String name) => _owner._operand(name, _nonEmptyRows);
 }
 
-/// Valeur de cellule équivalente à un résultat de formule, pour l'afficher
-/// avec les mêmes règles que les cellules saisies. Le nombre est arrondi à
-/// deux décimales, la durée à la minute.
+/// Lets a formula result be displayed with the same rules as entered cells.
+/// Numbers are rounded to two decimals, durations to the minute.
 ({CellValue value, ColumnType type})? formulaAsCell(
   double? value,
   FormulaUnit unit,

@@ -4,15 +4,14 @@ import '../model/ids.dart';
 import '../model/row.dart';
 import 'cell_input.dart';
 
-/// Libellé d'une ligne quand elle est référencée depuis une autre feuille :
-/// le contenu de sa première colonne, ou « Ligne N » si elle est vide.
+/// The content of the first column, or "Ligne N" when it is empty.
 String rowLabel(SheetRow row, List<ColumnDef> columns) {
   final first = columns.isEmpty ? null : columns.first;
   final text = first == null ? '' : plainText(row[first.id]);
   return text.isEmpty ? 'Ligne ${row.position + 1}' : text;
 }
 
-/// Texte simple d'une valeur, pour la recherche et les libellés.
+/// A reference has no text of its own: its label lives in the linked sheet.
 String plainText(CellValue? value) => switch (value) {
   null => '',
   ReferenceValue() => '',
@@ -20,11 +19,9 @@ String plainText(CellValue? value) => switch (value) {
   _ => cellInputText(value),
 };
 
-/// Lignes de la feuille visée qui correspondent à [query].
-///
-/// La recherche porte sur [searchColumnIds] ; si la liste est vide ou ne
-/// désigne aucune colonne existante, elle porte sur la première colonne. Une
-/// ligne sans contenu dans ces colonnes n'est jamais proposée.
+/// When [searchColumnIds] is empty or names no existing column, the search uses
+/// the first column. A row with no content in the searched columns is never
+/// offered.
 List<SheetRow> searchRows(
   List<SheetRow> rows,
   List<ColumnDef> columns, {
@@ -54,7 +51,6 @@ List<SheetRow> searchRows(
   return result;
 }
 
-/// Ajoute ou retire [rowId] d'une cellule de référence, selon la cardinalité.
 CellValue? toggleReference(
   CellValue? current,
   RowId rowId, {

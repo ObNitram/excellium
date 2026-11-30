@@ -128,8 +128,8 @@ void main() {
       },
     );
 
-    // L'écran agit sur la copie de la colonne qu'il a sous la main : elle
-    // peut dater d'avant une modification encore en cours d'enregistrement.
+    // The screen acts on the copy of the column it has at hand, which may
+    // predate a change that is still being saved.
     final changes = <String, Future<void> Function(ColumnDef stale)>{
       'style': (c) => service.styleColumn(c, const CellStyle(bold: true)),
       'type': (c) => service.changeColumnType(c, ColumnType.multiCategory),
@@ -152,7 +152,6 @@ void main() {
 
         final after = await reloadColumn();
         expect(after.name, 'Prix');
-        // La modification elle-même est bien faite.
         expect(after.copyWith(name: stale.name), isNot(stale));
       });
 
@@ -187,7 +186,7 @@ void main() {
     });
 
     test('renommer sans rien changer ne touche pas à l\'historique', () async {
-      // Une modification annulée, qu'on doit toujours pouvoir rétablir.
+      // An undone change, which must still be redoable.
       await service.renameColumn(column, 'Budget');
       service.history.clear();
       await service.renameColumn(await reloadColumn(), 'Coût');

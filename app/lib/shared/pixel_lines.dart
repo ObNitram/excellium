@@ -4,37 +4,36 @@ import 'package:material_ui/material_ui.dart';
 
 import '../app/theme.dart';
 
-/// Traits nets, calés sur les pixels de l'écran.
+/// Sharp lines, aligned on the pixels of the screen.
 ///
-/// Sur un écran réglé à 125 % ou 150 %, un trait de 1 point fait 1,25 ou
-/// 1,5 pixel : Flutter l'étale alors sur deux pixels, dont l'un plus pâle.
-/// Un navigateur, lui, arrondit l'épaisseur d'une bordure à un nombre entier
-/// de pixels. Ces traits font de même : 1 point donne 1 pixel, d'une seule
-/// couleur, quelle que soit l'échelle de l'écran ou le zoom.
+/// On a screen set to 125 % or 150 %, a 1-point line is 1.25 or 1.5 pixels
+/// wide: Flutter then spreads it over two pixels, one of them paler. A browser
+/// rounds the thickness of a border to a whole number of pixels. These lines do
+/// the same: 1 point gives 1 pixel, of a single color, whatever the screen
+/// scale or the zoom.
 ///
-/// L'épaisseur ne suffit pas : un trait d'un pixel posé entre deux pixels est
-/// étalé sur les deux. Impeller, le moteur de rendu de Flutter, lisse toujours
-/// les bords, même avec `isAntiAlias = false`. La position est donc calée
-/// aussi, à deux moments :
+/// Thickness is not enough: a one-pixel line laid between two pixels is spread
+/// over both. Impeller, the rendering engine of Flutter, always smooths edges,
+/// even with `isAntiAlias = false`. The position is therefore aligned too, at
+/// two moments:
 ///
-/// - au dessin ([Lined]) : chaque bord est ramené au pixel le plus proche ;
-/// - à la mise en page ([PixelScale.snap], [PixelHeight],
-///   [PixelScrollController]) : ce qui est dans une liste garde son image
-///   quand il se déplace, sans être redessiné. Les tailles et le défilement
-///   doivent donc faire un nombre entier de pixels, sinon l'image calée au
-///   dessin se retrouverait entre deux pixels.
+/// - when painting ([Lined]): each edge is moved to the nearest pixel;
+/// - during layout ([PixelScale.snap], [PixelHeight], [PixelScrollController]):
+///   what is in a list keeps its image when it moves, without being repainted.
+///   Sizes and scrolling must therefore be a whole number of pixels, otherwise
+///   the image aligned when painting would end up between two pixels.
 
-/// Lisse les traits et les fonds même sous Skia, pour que les tests voient un
-/// bord mal calé : sans lissage, Skia le dessinerait net quand même, alors
-/// qu'Impeller l'étale.
+/// Smooths lines and backgrounds even under Skia, so that tests can see a
+/// misaligned edge: without smoothing, Skia would draw it sharp anyway, whereas
+/// Impeller spreads it.
 @visibleForTesting
 bool debugSmoothLines = false;
 
-/// Arrondi au pixel. À mi-chemin, une poussière de calcul ne doit pas donner
-/// un pixel de différence entre un en-tête et sa colonne.
+/// Halfway between two pixels, a floating-point residue must not make a
+/// one-pixel difference between a header and its column.
 double _roundPixels(double pixels) => (pixels + 0.5 + 1e-4).floorToDouble();
 
-/// Nombre de pixels de l'écran par point, zoom de la feuille compris.
+/// In screen pixels per point, including the zoom of the sheet.
 class PixelScale extends InheritedWidget {
   const PixelScale({super.key, required this.scale, required super.child});
 
@@ -44,11 +43,11 @@ class PixelScale extends InheritedWidget {
       context.dependOnInheritedWidgetOfExactType<PixelScale>()?.scale ??
       MediaQuery.devicePixelRatioOf(context);
 
-  /// [points] arrondi à un nombre entier de pixels de l'écran.
+  /// Rounds to a whole number of screen pixels.
   static double snap(BuildContext context, double points) =>
       snapTo(of(context), points);
 
-  /// Comme [snap], pour une échelle déjà connue.
+  /// Like [snap], for an already known scale.
   static double snapTo(double scale, double points) =>
       _roundPixels(points * scale) / scale;
 
@@ -56,7 +55,7 @@ class PixelScale extends InheritedWidget {
   bool updateShouldNotify(PixelScale old) => old.scale != scale;
 }
 
-/// Un trait : sa couleur et son épaisseur en points.
+/// [width] is in points.
 @immutable
 final class Line {
   const Line(this.color, [this.width = 1]);
@@ -64,8 +63,8 @@ final class Line {
   final Color color;
   final double width;
 
-  /// Épaisseur en points, arrondie à un nombre entier de pixels (au moins
-  /// un), comme une bordure de navigateur.
+  /// In points, rounded to a whole number of pixels (at least one), like a
+  /// browser border.
   double snapped(double scale) {
     final pixels = (width * scale + 0.001).floor();
     return (pixels < 1 ? 1 : pixels) / scale;
@@ -79,7 +78,7 @@ final class Line {
   int get hashCode => Object.hash(color, width);
 }
 
-/// Les traits des quatre côtés d'un rectangle, tracés à l'intérieur.
+/// Drawn inside the rectangle.
 @immutable
 final class Edges {
   const Edges({this.top, this.right, this.bottom, this.left});
@@ -107,32 +106,28 @@ final class Edges {
   int get hashCode => Object.hash(top, right, bottom, left);
 }
 
-/// Traits d'une cellule de la grille : à droite et en bas.
 const gridCellEdges = Edges(
   right: Line(AppColors.gridLine),
   bottom: Line(AppColors.gridLine),
 );
 
-/// Traits d'un en-tête de ligne ou de colonne : à droite et en bas, plus
-/// foncés.
 const headerEdges = Edges(
   right: Line(AppColors.headerLine),
   bottom: Line(AppColors.headerLine),
 );
 
-/// Cadre de 2 points de la cellule ou de la case sélectionnée.
 const selectionFrame = Edges.all(Line(AppColors.accent, 2));
 
-/// Cadre de la cellule dont la saisie vient d'être refusée.
+/// Frame of the cell whose input has just been rejected.
 const refusedFrame = Edges.all(Line(AppColors.danger, 2));
 
-/// Dessine des traits nets par-dessus [child], sans prendre de place, et
-/// éventuellement un fond [color] dessous.
+/// Draws sharp lines on top of [child], without taking any room, and optionally
+/// a [color] background underneath.
 ///
-/// Les couches de [edges] sont tracées dans l'ordre : la dernière (le cadre
-/// de sélection, par exemple) recouvre les précédentes. Le fond est calé
-/// comme les traits : sinon, celui d'une cellule déborderait à moitié sur le
-/// trait de sa voisine et le pâlirait.
+/// The layers of [edges] are drawn in order: the last one (the selection frame,
+/// for example) covers the previous ones. The background is aligned like the
+/// lines: otherwise, that of a cell would overflow halfway onto the line of its
+/// neighbor and make it paler.
 class Lined extends SingleChildRenderObjectWidget {
   const Lined({super.key, required this.edges, super.child, this.color});
 
@@ -151,7 +146,6 @@ class Lined extends SingleChildRenderObjectWidget {
         ..scale = PixelScale.of(context);
 }
 
-/// Dessine le fond et les traits d'un [Lined], calés sur les pixels.
 class RenderLined extends RenderProxyBox {
   RenderLined({
     required this._edges,
@@ -173,8 +167,8 @@ class RenderLined extends RenderProxyBox {
     markNeedsPaint();
   }
 
-  // Le dessin dépend de l'échelle : quand elle change, il est à refaire,
-  // même si rien d'autre n'a bougé.
+  // The painting depends on the scale: when it changes, it has to be redone
+  // even if nothing else has moved.
   double _scale;
   set scale(double value) {
     if (value == _scale) return;
@@ -182,7 +176,7 @@ class RenderLined extends RenderProxyBox {
     markNeedsPaint();
   }
 
-  // Un fond reçoit les clics, comme celui d'un Container.
+  // A background receives clicks, like that of a Container.
   @override
   bool hitTestSelf(Offset position) => _color != null;
 
@@ -220,15 +214,14 @@ class RenderLined extends RenderProxyBox {
     }
   }
 
-  /// Le rectangle à dessiner en [offset], dont chaque bord est ramené au
-  /// pixel de l'écran le plus proche, et le nombre de pixels par point en
-  /// largeur et en hauteur. Deux boîtes voisines partagent un bord : il est
-  /// arrondi pareil des deux côtés, sans trou ni recouvrement.
+  /// The rectangle to paint at [offset], with each edge moved to the nearest
+  /// screen pixel, and the number of pixels per point horizontally and
+  /// vertically. Two neighboring boxes share an edge: it is rounded the same
+  /// way on both sides, without gap or overlap.
   (Rect, double, double) _onPixels(Offset offset) {
     final rect = offset & size;
-    // De cette boîte aux pixels de l'écran : tout ce qui la déplace ou
-    // l'agrandit (défilement, zoom, animation), puis l'échelle de l'écran,
-    // que porte la racine.
+    // From this box to the screen pixels: everything that moves or enlarges it
+    // (scrolling, zoom, animation), then the screen scale, held by the root.
     final root = owner!.rootNode;
     final toRoot = getTransformTo(null);
     final toScreen =
@@ -238,7 +231,7 @@ class RenderLined extends RenderProxyBox {
             .storage;
     final scaleX = toScreen[0];
     final scaleY = toScreen[5];
-    // Boîte tournée ou aplatie : rien à caler.
+    // Rotated or flattened box: nothing to align.
     if (toScreen[1] != 0 || toScreen[4] != 0 || scaleX <= 0 || scaleY <= 0) {
       return (rect, _scale, _scale);
     }
@@ -264,7 +257,6 @@ class RenderLined extends RenderProxyBox {
   );
 }
 
-/// Trait vertical de [height] points, net.
 class VLine extends StatelessWidget {
   const VLine({super.key, required this.color, required this.height});
 
@@ -281,8 +273,8 @@ class VLine extends StatelessWidget {
   );
 }
 
-/// Arrondit la hauteur de [child] au nombre de pixels supérieur : ce qui est
-/// dessous commence alors sur un pixel entier.
+/// Rounds the height of [child] up to a whole number of pixels, so that what is
+/// below starts on a whole pixel.
 class PixelHeight extends SingleChildRenderObjectWidget {
   const PixelHeight({super.key, required Widget super.child});
 
@@ -297,7 +289,6 @@ class PixelHeight extends SingleChildRenderObjectWidget {
   ) => renderObject.scale = PixelScale.of(context);
 }
 
-/// Met en page un [PixelHeight].
 class RenderPixelHeight extends RenderProxyBox {
   RenderPixelHeight(this._scale);
 
@@ -331,9 +322,9 @@ class RenderPixelHeight extends RenderProxyBox {
     child.layout(constraints, parentUsesSize: true);
     final height = _ceil(child.size.height);
     if (height != child.size.height && height <= constraints.maxHeight) {
-      // La hauteur arrondie est donnée comme un minimum, pas comme une taille
-      // imposée : avec une taille imposée, l'enfant ne préviendrait plus
-      // quand son contenu change de hauteur, et la barre ne grandirait plus.
+      // The rounded height is given as a minimum, not as a tight size: with a
+      // tight size, the child would no longer notify when its content changes
+      // height, and the bar would no longer grow.
       child.layout(
         constraints.copyWith(minHeight: height),
         parentUsesSize: true,
@@ -345,11 +336,12 @@ class RenderPixelHeight extends RenderProxyBox {
   }
 }
 
-/// Défilement qui s'arrête toujours sur un nombre entier de pixels.
+/// Scrolling always stops on a whole number of pixels.
 class PixelScrollController extends ScrollController {
   PixelScrollController({super.initialScrollOffset, super.onAttach});
 
-  /// Pixels de l'écran par point, à tenir à jour : `PixelScale.of(context)`.
+  /// In screen pixels per point. Must be kept up to date with
+  /// `PixelScale.of(context)`.
   double scale = 1;
 
   @override
@@ -379,14 +371,14 @@ class _PixelScrollPosition extends ScrollPositionWithSingleContext {
 
   final PixelScrollController controller;
 
-  /// Ce que l'arrondi a retiré au dernier déplacement. Un pavé tactile envoie
-  /// des déplacements de moins d'un demi-pixel : sans report, ils seraient
-  /// tous arrondis à zéro et rien ne défilerait.
-  double _rest = 0;
+  /// What rounding took off the last move. A trackpad sends moves of less than
+  /// half a pixel: without carrying them over, they would all be rounded to
+  /// zero and nothing would scroll.
+  double _roundingRemainder = 0;
 
   double _snap(double value) {
     final snapped = PixelScale.snapTo(controller.scale, value);
-    // L'arrondi ne doit pas, à lui seul, sortir des limites.
+    // Rounding alone must not go out of bounds.
     if (value >= minScrollExtent && value <= maxScrollExtent) {
       return snapped.clamp(minScrollExtent, maxScrollExtent);
     }
@@ -397,7 +389,7 @@ class _PixelScrollPosition extends ScrollPositionWithSingleContext {
   double setPixels(double newPixels) {
     if (!hasContentDimensions) return super.setPixels(newPixels);
     final snapped = _snap(newPixels);
-    _rest = newPixels - snapped;
+    _roundingRemainder = newPixels - snapped;
     return super.setPixels(snapped);
   }
 
@@ -405,27 +397,28 @@ class _PixelScrollPosition extends ScrollPositionWithSingleContext {
   void forcePixels(double value) {
     if (!hasContentDimensions) return super.forcePixels(value);
     final snapped = _snap(value);
-    _rest = value - snapped;
+    _roundingRemainder = value - snapped;
     super.forcePixels(snapped);
   }
 
   @override
-  void applyUserOffset(double delta) => super.applyUserOffset(delta - _rest);
+  void applyUserOffset(double delta) =>
+      super.applyUserOffset(delta - _roundingRemainder);
 
   @override
   void pointerScroll(double delta) {
-    final total = delta + _rest;
+    final total = delta + _roundingRemainder;
     if (delta != 0 && total.abs() < precisionErrorTolerance) {
-      // Le déplacement compense tout juste l'arrondi précédent : on est déjà
-      // à la bonne place. Zéro, lui, demanderait d'arrêter le défilement.
-      _rest = 0;
+      // The move just compensates for the previous rounding: the position is
+      // already right. Passing zero on would request the scrolling to stop.
+      _roundingRemainder = 0;
       return;
     }
     super.pointerScroll(delta == 0 ? 0 : total);
   }
 
-  // L'échelle ou le contenu a changé : la position d'avant n'est plus
-  // forcément sur un pixel entier.
+  // The scale or the content has changed: the previous position may no longer
+  // be on a whole pixel.
   @override
   bool applyContentDimensions(double minScrollExtent, double maxScrollExtent) {
     final accepted = super.applyContentDimensions(
@@ -439,8 +432,8 @@ class _PixelScrollPosition extends ScrollPositionWithSingleContext {
   }
 }
 
-/// Comme un [Container] avec fond et bordures, mais avec des traits nets
-/// (voir [Lined]). [width] et [height] sont arrondies au pixel.
+/// Like a [Container] with a background and borders, but with sharp lines (see
+/// [Lined]). [width] and [height] are rounded to the pixel.
 class LinedBox extends StatelessWidget {
   const LinedBox({
     super.key,

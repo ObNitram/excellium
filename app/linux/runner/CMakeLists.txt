@@ -26,10 +26,10 @@ target_link_libraries(${BINARY_NAME} PRIVATE PkgConfig::GTK)
 
 target_include_directories(${BINARY_NAME} PRIVATE "${CMAKE_SOURCE_DIR}")
 
-# Échelle fractionnaire de l'écran sous Wayland (voir fractional_scale.h).
+# Fractional scale of the screen on Wayland (see fractional_scale.h).
 #
-# Les deux protocoles Wayland utilisés sont décrits dans protocols/ ; leur
-# code est produit ici par wayland-scanner.
+# The code of the two Wayland protocols described in protocols/ is generated
+# here by wayland-scanner.
 enable_language(C)
 find_program(WAYLAND_SCANNER wayland-scanner)
 if(NOT WAYLAND_SCANNER)
@@ -62,13 +62,13 @@ foreach(protocol viewporter fractional-scale-v1)
     "${PROTOCOLS_OUT}/${protocol}-protocol.c")
 endforeach()
 
-# Bibliothèque à part : ce code produit n'a pas à respecter les réglages
-# stricts de l'application.
+# A separate library: this generated code does not have to comply with the
+# strict settings of the application.
 add_library(wayland_scale_protocols STATIC ${PROTOCOL_SOURCES})
 target_include_directories(wayland_scale_protocols PUBLIC "${PROTOCOLS_OUT}")
 target_link_libraries(wayland_scale_protocols PUBLIC PkgConfig::WAYLAND_SCALE)
 
 target_link_libraries(${BINARY_NAME} PRIVATE wayland_scale_protocols dl)
-# Le programme remplace des fonctions de libwayland-egl : elles doivent être
-# visibles des bibliothèques qu'il charge.
+# The program replaces functions of libwayland-egl: they must be visible to the
+# libraries it loads.
 set_target_properties(${BINARY_NAME} PROPERTIES ENABLE_EXPORTS ON)

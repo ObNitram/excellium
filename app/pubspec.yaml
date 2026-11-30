@@ -30,8 +30,8 @@ dev_dependencies:
 flutter:
   uses-material-design: true
 
-  # Polices embarquées : l'application ne dépend pas des polices installées.
-  # Licences à côté des fichiers, dans assets/fonts/.
+  # Bundled fonts, so as not to depend on the installed ones. Their licenses
+  # are next to the files, in assets/fonts/.
   fonts:
     - family: Inter
       fonts:
@@ -53,7 +53,7 @@ flutter:
         - asset: assets/fonts/inter/Inter-BoldItalic.otf
           weight: 700
           style: italic
-    # Polices proposées pour le texte des cellules, avec Inter.
+    # Offered for the text of the cells, along with Inter.
     - family: Liberation Serif
       fonts:
         - asset: assets/fonts/liberation-serif/LiberationSerif-Regular.ttf

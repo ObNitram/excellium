@@ -1,7 +1,5 @@
-/// Moteur de formules d'Excellium.
-///
-/// Implémente l'interface `FormulaEngine` d'`excellium_core`. Pour ajouter une
-/// fonction au langage, voir [FormulaFunction].
+/// Implements the `FormulaEngine` port of `excellium_core`. To add a function
+/// to the language, see [FormulaFunction].
 library;
 
 export 'src/engine.dart';

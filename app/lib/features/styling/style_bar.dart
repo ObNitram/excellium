@@ -16,14 +16,13 @@ import '../grid/column_type_ui.dart';
 import '../grid/grid_providers.dart';
 import 'colors.dart';
 
-/// Barre de style, dans l'ordre de la maquette : annuler et rétablir, zoom,
-/// affichage du type, format des nombres, police et taille, gras, italique,
-/// souligné et couleur du texte, remplissage et bordures, alignement et
-/// retour à la ligne, fonctions.
+/// In the order of the mockup: undo and redo, zoom, display of the type, number
+/// format, font and size, bold, italic, underline and text color, fill and
+/// borders, alignment and wrapping, functions.
 ///
-/// Les réglages portent sur la sélection : toute la colonne si elle est
-/// sélectionnée, sinon la cellule. Seuls ceux qui ont un sens pour le type de
-/// la colonne sont affichés.
+/// The settings apply to the selection: the whole column if it is selected,
+/// otherwise the cell. Only those that make sense for the type of the column
+/// are displayed.
 class StyleBar extends ConsumerWidget {
   const StyleBar({super.key});
 
@@ -36,15 +35,15 @@ class StyleBar extends ConsumerWidget {
         column != null && !(selection is CellSelected && cell == null);
 
     return LinedBox(
-      // 32 px de boutons, 6 px de marge en haut et en bas, 1 px de bordure :
-      // la barre a la même hauteur vide ou remplie.
+      // 32 px of buttons, 6 px of padding above and below, 1 px of border: the
+      // bar has the same height empty or filled.
       constraints: const BoxConstraints(minHeight: AppSizes.control + 13),
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
       color: AppColors.surface,
       edges: const [Edges(bottom: Line(AppColors.headerLine))],
       alignment: Alignment.centerLeft,
-      // Régler le style n'interrompt pas la saisie : pour un champ du
-      // classeur, un clic dans la barre n'est pas un clic ailleurs.
+      // Setting the style does not interrupt the input: for a field of the
+      // workbook, a click in the bar is not a click elsewhere.
       child: TextFieldTapRegion(
         child: Listener(
           onPointerDown: (_) => WorkbookFields.releaseOthers(),
@@ -68,7 +67,7 @@ class StyleBar extends ConsumerWidget {
   }
 }
 
-/// Groupes de boutons séparés par un trait vertical, comme dans la maquette.
+/// Groups of buttons separated by a vertical line, as in the mockup.
 class _Groups extends StatelessWidget {
   const _Groups(this.groups);
 
@@ -88,7 +87,6 @@ class _Groups extends StatelessWidget {
   );
 }
 
-/// Annuler et rétablir.
 class _History extends ConsumerWidget {
   const _History();
 
@@ -112,7 +110,6 @@ class _History extends ConsumerWidget {
   }
 }
 
-/// Zoom de la feuille.
 class _ZoomButton extends ConsumerWidget {
   const _ZoomButton();
 
@@ -145,30 +142,27 @@ class _ZoomButton extends ConsumerWidget {
   }
 }
 
-/// « 125 % ».
+/// "125 %"
 String zoomLabel(double zoom) => '${(zoom * 100).round()} %';
 
-/// Nom affiché d'une police.
 String fontLabel(CellFont font) => switch (font) {
   CellFont.sans => 'Inter',
   CellFont.serif => 'Liberation Serif',
   CellFont.mono => 'JetBrains Mono',
 };
 
-/// Famille de caractères d'une police.
 String fontFamily(CellFont font) => switch (font) {
   CellFont.sans => AppFonts.sans,
   CellFont.serif => AppFonts.serif,
   CellFont.mono => AppFonts.mono,
 };
 
-/// Les réglages de la sélection.
 class _Controls {
   _Controls({required this.column, required this.row});
 
   final ColumnDef column;
 
-  /// La ligne de la cellule sélectionnée ; `null` si c'est toute la colonne.
+  /// `null` when the whole column is selected.
   final SheetRow? row;
 
   List<Widget> groups(BuildContext context, WidgetRef ref) {
@@ -266,7 +260,7 @@ class _Controls {
             tooltip: 'Réduire les décimales',
             onPressed: () => apply(
               CellStyle(
-                decimals: (_decimals(ref, style) - 1).clamp(
+                decimals: (_displayedDecimals(ref, style) - 1).clamp(
                   0,
                   CellStyle.maxDecimals,
                 ),
@@ -281,7 +275,7 @@ class _Controls {
             tooltip: 'Ajouter des décimales',
             onPressed: () => apply(
               CellStyle(
-                decimals: (_decimals(ref, style) + 1).clamp(
+                decimals: (_displayedDecimals(ref, style) + 1).clamp(
                   0,
                   CellStyle.maxDecimals,
                 ),
@@ -379,9 +373,9 @@ class _Controls {
     ];
   }
 
-  /// Décimales affichées aujourd'hui : celles choisies, sinon celles de la
-  /// valeur la plus précise (de la cellule, ou de toute la colonne).
-  int _decimals(WidgetRef ref, ResolvedStyle style) {
+  /// The chosen decimals, or else those of the most precise value (of the cell,
+  /// or of the whole column).
+  int _displayedDecimals(WidgetRef ref, ResolvedStyle style) {
     if (style.decimals case final fixed?) return fixed;
     final rows = row == null
         ? ref.read(rowsProvider(column.sheetId)).value ?? const <SheetRow>[]
@@ -400,7 +394,7 @@ class _Controls {
   }
 }
 
-/// Boutons d'un même groupe, espacés de 2 px.
+/// Buttons of the same group.
 class _Buttons extends StatelessWidget {
   const _Buttons(this.buttons);
 
@@ -440,7 +434,7 @@ class _Labelled extends StatelessWidget {
   }
 }
 
-/// Choix de la police, chacune écrite dans sa propre police.
+/// Each font is written in its own font.
 class _FontButton extends StatelessWidget {
   const _FontButton({required this.style, required this.apply});
 
@@ -526,7 +520,7 @@ class _FontItem extends StatelessWidget {
   }
 }
 
-/// Taille de police, en points.
+/// In points.
 class _SizeButton extends StatelessWidget {
   const _SizeButton({required this.style, required this.apply});
 
@@ -562,7 +556,6 @@ class _SizeButton extends StatelessWidget {
   }
 }
 
-/// Autres formats d'un nombre (« 123 »).
 class _NumberFormats extends StatelessWidget {
   const _NumberFormats({required this.style, required this.apply});
 
@@ -641,7 +634,6 @@ class _NumberFormats extends StatelessWidget {
   }
 }
 
-/// Bordure de la cellule.
 class _BorderButton extends StatelessWidget {
   const _BorderButton({required this.style, required this.apply});
 
@@ -683,7 +675,7 @@ class _BorderButton extends StatelessWidget {
   }
 }
 
-/// Σ : ajoute sous la colonne une case de calcul avec la fonction choisie.
+/// Σ: adds below the column a calc cell with the chosen function.
 class _FunctionsButton extends ConsumerWidget {
   const _FunctionsButton({required this.column});
 
@@ -719,7 +711,7 @@ class _FunctionsButton extends ConsumerWidget {
               ),
               onTap: () async {
                 close();
-                await _insert(ref, function.name);
+                await _insertInFirstFreeCalcCell(ref, function.name);
               },
             ),
         ],
@@ -727,9 +719,11 @@ class _FunctionsButton extends ConsumerWidget {
     );
   }
 
-  /// Écrit le calcul dans la première case libre sous la colonne et la
-  /// sélectionne, en dépliant le volet des cases de calcul.
-  Future<void> _insert(WidgetRef ref, String function) async {
+  /// Also selects the calc cell, unfolding the calc pane.
+  Future<void> _insertInFirstFreeCalcCell(
+    WidgetRef ref,
+    String function,
+  ) async {
     var index = 0;
     while (index < calcRowCount - 1 &&
         (column.calcCells[index] ?? '').trim().isNotEmpty) {
@@ -743,9 +737,8 @@ class _FunctionsButton extends ConsumerWidget {
   }
 }
 
-/// La colonne telle qu'on l'écrit dans une formule : son nom, entre
-/// crochets s'il contient autre chose que des lettres et des chiffres, ou
-/// sa lettre si elle n'a pas de nom.
+/// The column as written in a formula: its name, in brackets if it contains
+/// anything else than letters and digits, or its letter if it has no name.
 String formulaReference(ColumnDef column) {
   final name = column.name.trim();
   if (name.isEmpty) return column.letter;

@@ -81,8 +81,8 @@ void main() {
       expect(titles(groups[0]), ['Import']);
       expect(titles(groups[1]), ['Maquette', 'Atelier']);
       expect(groups[2].rows, isEmpty);
-      expect(groups[3].isNone, isTrue);
-      // La ligne entièrement vide n'entre dans aucun groupe.
+      expect(groups[3].hasNoValue, isTrue);
+      // The entirely empty row belongs to no group.
       expect(titles(groups[3]), ['Sans statut']);
     },
   );

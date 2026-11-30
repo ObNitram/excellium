@@ -2,7 +2,7 @@ import 'package:excellium_core/excellium_core.dart';
 import 'package:excellium_formula/excellium_formula.dart';
 import 'package:test/test.dart';
 
-/// Colonnes de test, indépendantes du modèle de feuille.
+/// Independent of the sheet model.
 final class _Scope implements FormulaScope {
   static double _day(int y, int m, int d) =>
       DateTime.utc(y, m, d).millisecondsSinceEpoch /
@@ -168,7 +168,7 @@ void main() {
       expect(scalar('Nombre(Statut)'), 5);
       expect(scalar('Nombre(Budget)'), 6);
       expect(scalar('Nombre([Prix unitaire])'), 3);
-      // Une colonne Booléen compte ses cases cochées.
+      // A Boolean column counts its checked boxes.
       expect(scalar('Nombre(Validé)'), 3);
       expect((run('Nombre(Durée)') as FormulaScalar).unit, FormulaUnit.number);
     });
@@ -342,7 +342,7 @@ void main() {
         extended.functions.map((f) => f.name),
         containsAll(['Médiane', 'Double']),
       );
-      // Le moteur d'origine ne la connaît pas.
+      // The stock engine does not know this function.
       expect(error('Médiane(Budget)').code, FormulaErrorCode.unknownFunction);
     });
 

@@ -10,8 +10,8 @@ import 'dates.dart';
 import 'pixel_lines.dart';
 import 'popover.dart';
 
-/// Un bouton qui déroule un calendrier sous lui, comme le champ date d'un
-/// navigateur (celui de la maquette). Choisir un jour le ferme.
+/// Drops down a calendar below its button, like the date field of a browser
+/// (that of the mockup). Picking a day closes it.
 class DateDropdown extends StatelessWidget {
   const DateDropdown({
     super.key,
@@ -24,18 +24,18 @@ class DateDropdown extends StatelessWidget {
 
   final DateValue? value;
 
-  /// Reçoit le jour choisi, ou `null` pour « Effacer ».
+  /// Receives `null` for "Effacer".
   final ValueChanged<DateValue?> onChanged;
 
-  /// Construit le bouton ; `toggle` déroule ou referme le calendrier.
+  /// `toggle` opens or closes the calendar.
   final Widget Function(BuildContext context, VoidCallback toggle, bool isOpen)
   anchorBuilder;
 
-  /// Le jour sur lequel s'ouvrir ; sans lui, [value] puis aujourd'hui. Il est
-  /// demandé à l'ouverture : une date en train d'être tapée, par exemple.
+  /// Defaults to [value], then today. Requested on opening: a date being typed,
+  /// for example.
   final DateValue? Function()? initial;
 
-  /// Décalage du calendrier par rapport au bouton (voir [Popover.dx]).
+  /// See [Popover.dx].
   final double dx;
 
   @override
@@ -55,16 +55,13 @@ class DateDropdown extends StatelessWidget {
   );
 }
 
-/// Le calendrier d'un mois.
+/// Follows the layout of Chrome's date field: the month at the top, which opens
+/// the list of years and their months, arrows to the previous and next month,
+/// six weeks starting on Monday, "Effacer" and "Aujourd'hui".
 ///
-/// Il reprend la disposition du champ date de Chrome : le mois en haut, qui
-/// ouvre la liste des années et de leurs mois, des flèches vers le mois
-/// précédent et le suivant, six semaines à partir du lundi, « Effacer » et
-/// « Aujourd'hui ».
-///
-/// Au clavier : flèches d'un jour ou d'une semaine, Page préc. et Page suiv.
-/// d'un mois (d'une année avec Maj), Début et Fin dans le mois, Entrée ou
-/// Espace pour choisir.
+/// Keyboard: arrows move by a day or a week, Page Up and Page Down by a month
+/// (by a year with Shift), Home and End within the month, Enter or Space picks
+/// the day.
 class DateCalendar extends StatefulWidget {
   const DateCalendar({
     super.key,
@@ -75,7 +72,7 @@ class DateCalendar extends StatefulWidget {
 
   final DateValue? value;
 
-  /// Le jour sur lequel s'ouvrir ; sans lui, [value] puis aujourd'hui.
+  /// Defaults to [value], then today.
   final DateValue? initial;
   final ValueChanged<DateValue?> onChanged;
 
@@ -83,8 +80,8 @@ class DateCalendar extends StatefulWidget {
   static const double _dayHeight = 28;
   static const double _headerHeight = 32;
 
-  /// Avec les six semaines, la hauteur exacte de quatre années et des mois de
-  /// l'une d'elles : la dernière n'est pas coupée.
+  /// With the six weeks, the exact height of four years and the months of one
+  /// of them: the last year is not cut off.
   static const double _weekdaysHeight = 28;
   static const double _bodyHeight = _weekdaysHeight + 6 * _dayHeight;
   static const double _footerHeight = 28;
@@ -93,8 +90,8 @@ class DateCalendar extends StatefulWidget {
 
   static const double width = 7 * _dayWidth + 2 * _margin;
 
-  /// Toujours la même, quel que soit le mois : le calendrier ne bouge pas
-  /// quand on en change.
+  /// The same whatever the month, so that the calendar does not move when the
+  /// month changes.
   static const double height =
       _headerHeight + _bodyHeight + _footerHeight + 2 * _gap;
 
@@ -103,25 +100,29 @@ class DateCalendar extends StatefulWidget {
 }
 
 class _DateCalendarState extends State<DateCalendar> {
-  // Les jours sont à minuit UTC, comme ceux de DateValue : ajouter un jour
-  // ne dépend pas des changements d'heure.
+  // Days are at midnight UTC, like those of DateValue, so that adding a day
+  // does not depend on daylight saving time changes.
   late final DateTime _today = DateValue.fromDateTime(DateTime.now()).date;
 
-  /// Le jour d'où partent les flèches du clavier.
-  late DateTime _cursor = (widget.initial ?? widget.value)?.date ?? _today;
+  late DateTime _keyboardDay = (widget.initial ?? widget.value)?.date ?? _today;
 
-  /// Le premier jour du mois affiché.
-  late DateTime _month = DateTime.utc(_cursor.year, _cursor.month);
+  late DateTime _firstDayOfDisplayedMonth = DateTime.utc(
+    _keyboardDay.year,
+    _keyboardDay.month,
+  );
 
-  /// Vrai dès qu'on s'est déplacé au clavier : le jour visé est encadré.
-  bool _keyboard = false;
+  /// Once true, the targeted day is framed.
+  bool _movedWithKeyboard = false;
 
-  /// L'année dépliée dans la liste des années ; `null` quand c'est le mois
-  /// qui est affiché.
-  int? _openYear;
+  /// `null` while the month is displayed instead of the list of years.
+  int? _unfoldedYear;
 
-  late final int _firstYear = _cursor.year < 1900 ? _cursor.year : 1900;
-  late final int _lastYear = _cursor.year > 2200 ? _cursor.year : 2200;
+  late final int _firstYear = _keyboardDay.year < 1900
+      ? _keyboardDay.year
+      : 1900;
+  late final int _lastYear = _keyboardDay.year > 2200
+      ? _keyboardDay.year
+      : 2200;
 
   ScrollController? _years;
 
@@ -134,8 +135,8 @@ class _DateCalendarState extends State<DateCalendar> {
     super.dispose();
   }
 
-  /// Le même jour [months] mois plus loin, ou le dernier du mois s'il est
-  /// trop court : un mois après le 31 janvier, le 28 février.
+  /// Falls back to the last day of a month that is too short: one month after
+  /// January 31 is February 28.
   DateTime _shifted(DateTime day, int months) {
     final last = DateTime.utc(day.year, day.month + months + 1, 0);
     return DateTime.utc(
@@ -149,21 +150,24 @@ class _DateCalendarState extends State<DateCalendar> {
       day.year >= _firstYear && day.year <= _lastYear;
 
   void _showMonth(int offset) {
-    final month = DateTime.utc(_month.year, _month.month + offset);
+    final month = DateTime.utc(
+      _firstDayOfDisplayedMonth.year,
+      _firstDayOfDisplayedMonth.month + offset,
+    );
     if (!_inRange(month)) return;
     setState(() {
-      _month = month;
-      _cursor = _shifted(_cursor, offset);
-      _keyboard = false;
+      _firstDayOfDisplayedMonth = month;
+      _keyboardDay = _shifted(_keyboardDay, offset);
+      _movedWithKeyboard = false;
     });
   }
 
   void _moveTo(DateTime day) {
     if (!_inRange(day)) return;
     setState(() {
-      _cursor = day;
-      _month = DateTime.utc(day.year, day.month);
-      _keyboard = true;
+      _keyboardDay = day;
+      _firstDayOfDisplayedMonth = DateTime.utc(day.year, day.month);
+      _movedWithKeyboard = true;
     });
   }
 
@@ -171,51 +175,56 @@ class _DateCalendarState extends State<DateCalendar> {
 
   void _openYears() {
     _years?.dispose();
-    // L'année affichée est en haut de la liste.
+    // The displayed year is at the top of the list.
     _years = ScrollController(
-      initialScrollOffset: (_month.year - _firstYear) * _yearHeight,
+      initialScrollOffset:
+          (_firstDayOfDisplayedMonth.year - _firstYear) * _yearHeight,
     );
-    setState(() => _openYear = _month.year);
+    setState(() => _unfoldedYear = _firstDayOfDisplayedMonth.year);
   }
 
   void _pickMonth(int year, int month) => setState(() {
-    _cursor = _shifted(
-      _cursor,
-      (year - _cursor.year) * 12 + month - _cursor.month,
+    _keyboardDay = _shifted(
+      _keyboardDay,
+      (year - _keyboardDay.year) * 12 + month - _keyboardDay.month,
     );
-    _month = DateTime.utc(year, month);
-    _keyboard = false;
-    _openYear = null;
+    _firstDayOfDisplayedMonth = DateTime.utc(year, month);
+    _movedWithKeyboard = false;
+    _unfoldedYear = null;
   });
 
   KeyEventResult _onKey(FocusNode node, KeyEvent event) {
     if (event is KeyUpEvent) return KeyEventResult.ignored;
     final key = event.logicalKey;
-    if (_openYear != null) {
-      // Échap revient d'abord au mois.
+    if (_unfoldedYear != null) {
+      // Escape first goes back to the month.
       if (key != LogicalKeyboardKey.escape) return KeyEventResult.ignored;
-      setState(() => _openYear = null);
+      setState(() => _unfoldedYear = null);
       return KeyEventResult.handled;
     }
     if (key == LogicalKeyboardKey.enter ||
         key == LogicalKeyboardKey.numpadEnter ||
         key == LogicalKeyboardKey.space) {
-      _pick(_cursor);
+      _pick(_keyboardDay);
       return KeyEventResult.handled;
     }
     final page = HardwareKeyboard.instance.isShiftPressed ? 12 : 1;
-    final day = _cursor.day;
+    final day = _keyboardDay.day;
     final next = switch (key) {
-      LogicalKeyboardKey.arrowLeft => _cursor.add(const Duration(days: -1)),
-      LogicalKeyboardKey.arrowRight => _cursor.add(const Duration(days: 1)),
-      LogicalKeyboardKey.arrowUp => _cursor.add(const Duration(days: -7)),
-      LogicalKeyboardKey.arrowDown => _cursor.add(const Duration(days: 7)),
-      LogicalKeyboardKey.pageUp => _shifted(_cursor, -page),
-      LogicalKeyboardKey.pageDown => _shifted(_cursor, page),
-      LogicalKeyboardKey.home => _cursor.add(Duration(days: 1 - day)),
+      LogicalKeyboardKey.arrowLeft => _keyboardDay.add(
+        const Duration(days: -1),
+      ),
+      LogicalKeyboardKey.arrowRight => _keyboardDay.add(
+        const Duration(days: 1),
+      ),
+      LogicalKeyboardKey.arrowUp => _keyboardDay.add(const Duration(days: -7)),
+      LogicalKeyboardKey.arrowDown => _keyboardDay.add(const Duration(days: 7)),
+      LogicalKeyboardKey.pageUp => _shifted(_keyboardDay, -page),
+      LogicalKeyboardKey.pageDown => _shifted(_keyboardDay, page),
+      LogicalKeyboardKey.home => _keyboardDay.add(Duration(days: 1 - day)),
       LogicalKeyboardKey.end => DateTime.utc(
-        _cursor.year,
-        _cursor.month + 1,
+        _keyboardDay.year,
+        _keyboardDay.month + 1,
         0,
       ),
       _ => null,
@@ -227,12 +236,12 @@ class _DateCalendarState extends State<DateCalendar> {
 
   @override
   Widget build(BuildContext context) {
-    final choosing = _openYear != null;
+    final choosing = _unfoldedYear != null;
     return Focus(
       autofocus: true,
       onKeyEvent: _onKey,
-      // Le clavier passe par le calendrier entier : Tab n'a pas à parcourir
-      // les jours un à un.
+      // The keyboard goes through the calendar as a whole: Tab must not step
+      // through the days one by one.
       descendantsAreFocusable: false,
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: DateCalendar._margin),
@@ -245,10 +254,10 @@ class _DateCalendarState extends State<DateCalendar> {
               child: Row(
                 children: [
                   _MonthButton(
-                    label: monthLabel(_month),
+                    label: monthLabel(_firstDayOfDisplayedMonth),
                     open: choosing,
                     onTap: choosing
-                        ? () => setState(() => _openYear = null)
+                        ? () => setState(() => _unfoldedYear = null)
                         : _openYears,
                   ),
                   const Spacer(),
@@ -293,14 +302,22 @@ class _DateCalendarState extends State<DateCalendar> {
     icon: icon,
     iconSize: 14,
     size: 28,
-    onPressed: _inRange(DateTime.utc(_month.year, _month.month + offset))
+    onPressed:
+        _inRange(
+          DateTime.utc(
+            _firstDayOfDisplayedMonth.year,
+            _firstDayOfDisplayedMonth.month + offset,
+          ),
+        )
         ? () => _showMonth(offset)
         : null,
   );
 
   Widget _days() {
-    // Du lundi qui précède le premier du mois, ou de ce jour-là.
-    final first = _month.add(Duration(days: 1 - _month.weekday));
+    // Starts on the Monday on or before the first day of the month.
+    final first = _firstDayOfDisplayedMonth.add(
+      Duration(days: 1 - _firstDayOfDisplayedMonth.weekday),
+    );
     return Column(
       children: [
         ExcludeSemantics(
@@ -338,7 +355,7 @@ class _DateCalendarState extends State<DateCalendar> {
 
   Widget _day(DateTime day) {
     final selected = day == widget.value?.date;
-    final aimed = _keyboard && day == _cursor;
+    final aimed = _movedWithKeyboard && day == _keyboardDay;
     final today = day == _today;
     return _Choice(
       key: ValueKey(day),
@@ -347,8 +364,10 @@ class _DateCalendarState extends State<DateCalendar> {
       label: '${day.day}',
       semanticLabel: longDate(day),
       selected: selected,
-      color: day.month == _month.month ? AppColors.text : AppColors.fieldBorder,
-      // Le jour visé au clavier, sinon aujourd'hui, est encadré.
+      color: day.month == _firstDayOfDisplayedMonth.month
+          ? AppColors.text
+          : AppColors.fieldBorder,
+      // The day targeted with the keyboard, or else today, is framed.
       border: aimed
           ? const BorderSide(color: AppColors.accent, width: 2)
           : (today
@@ -359,7 +378,7 @@ class _DateCalendarState extends State<DateCalendar> {
   }
 
   Widget _yearList() {
-    final open = _openYear!;
+    final open = _unfoldedYear!;
     return ListView.builder(
       controller: _years,
       itemCount: _lastYear - _firstYear + 1,
@@ -374,8 +393,9 @@ class _DateCalendarState extends State<DateCalendar> {
               year: year,
               open: year == open,
               onTap: () {
-                setState(() => _openYear = year);
-                // L'année dépliée vient en haut : ses mois sont visibles.
+                setState(() => _unfoldedYear = year);
+                // The unfolded year goes to the top, so that its months are
+                // visible.
                 _years!.jumpTo(index * _yearHeight);
               },
             ),
@@ -390,7 +410,8 @@ class _DateCalendarState extends State<DateCalendar> {
                           label: shortMonthNames[month - 1],
                           semanticLabel: '${monthNames[month - 1]} $year',
                           selected:
-                              year == _month.year && month == _month.month,
+                              year == _firstDayOfDisplayedMonth.year &&
+                              month == _firstDayOfDisplayedMonth.month,
                           onTap: () => _pickMonth(year, month),
                         ),
                       ),
@@ -403,7 +424,7 @@ class _DateCalendarState extends State<DateCalendar> {
   }
 }
 
-/// « Décembre 2026 ▾ », qui ouvre la liste des années.
+/// "Décembre 2026 ▾", which opens the list of years.
 class _MonthButton extends StatelessWidget {
   const _MonthButton({
     required this.label,
@@ -446,8 +467,8 @@ class _MonthButton extends StatelessWidget {
   );
 }
 
-/// Une année de la liste, sur fond gris pour se détacher de ses mois, avec une
-/// flèche qui pointe vers le bas s'ils sont dépliés.
+/// The gray background sets it apart from its months; the arrow points down
+/// when they are unfolded.
 class _YearRow extends StatelessWidget {
   const _YearRow({required this.year, required this.open, required this.onTap});
 
@@ -462,7 +483,8 @@ class _YearRow extends StatelessWidget {
     child: Lined(
       color: AppColors.track,
       edges: const [Edges(bottom: Line(AppColors.headerLine))],
-      // Sans ce Material, le survol serait peint sous le fond gris.
+      // Without this Material, the hover would be painted under the gray
+      // background.
       child: Material(
         type: MaterialType.transparency,
         child: AppInkWell(
@@ -496,7 +518,7 @@ class _YearRow extends StatelessWidget {
   );
 }
 
-/// Un jour ou un mois à choisir : sur fond d'accent s'il est celui en cours.
+/// A day or a month to pick.
 class _Choice extends StatelessWidget {
   const _Choice({
     super.key,

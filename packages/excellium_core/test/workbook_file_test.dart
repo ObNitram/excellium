@@ -4,8 +4,6 @@ import 'package:excellium_core/excellium_core.dart';
 import 'package:excellium_core/memory.dart';
 import 'package:test/test.dart';
 
-/// Le fichier d'un classeur : l'écrire, le relire, et remplacer le classeur
-/// par son contenu.
 void main() {
   late InMemoryStore store;
   late WorkbookService service;
@@ -17,9 +15,9 @@ void main() {
 
   tearDown(() => store.close());
 
-  /// Un classeur qui utilise tout ce que le format sait écrire : chaque type
-  /// de valeur, styles, catégories, formule, cases de calcul, référence
-  /// entre feuilles, hauteur de ligne et vue enregistrée.
+  /// Uses everything the format can write: each type of value, styles,
+  /// categories, formula, calc cells, reference between sheets, row height and
+  /// saved view.
   Future<void> seed() async {
     final team = await service.createSheet(
       name: 'Équipe',
@@ -158,9 +156,8 @@ void main() {
     );
   }
 
-  /// Le fichier, où chaque identifiant est remplacé par son rang
-  /// d'apparition : deux classeurs de même contenu donnent le même texte,
-  /// même si leurs identifiants diffèrent.
+  /// Replaces each identifier with its rank of appearance: two workbooks with
+  /// the same content give the same text, even if their identifiers differ.
   String shape(String file) {
     final seen = <String, String>{};
     return file.replaceAllMapped(
@@ -182,7 +179,7 @@ void main() {
     });
 
     test('le fichier d\'un petit classeur', () async {
-      // Fixe le format : un fichier écrit aujourd'hui devra rester lisible.
+      // Pins the format: a file written today must remain readable.
       const sheetId = SheetId('s1');
       final content = WorkbookContent([
         SheetContent(
@@ -251,8 +248,8 @@ void main() {
 
     test('cellules, styles et filtres sont écrits dans l\'ordre des '
         'colonnes', () {
-      // Quel que soit l'ordre dans lequel le stockage les rend : le même
-      // classeur donne toujours le même fichier.
+      // Whatever the order in which the storage returns them, the same workbook
+      // must always give the same file.
       const sheetId = SheetId('s1');
       const a = ColumnId('zz-première');
       const b = ColumnId('aa-seconde');
@@ -404,7 +401,7 @@ void main() {
         () => decodeWorkbookFile(file(book(<Object?>[]))),
         refused(problem),
       );
-      // Une feuille sans colonne ne peut pas être affichée.
+      // A sheet without columns cannot be displayed.
       expect(
         () => decodeWorkbookFile(
           file(
@@ -468,7 +465,6 @@ void main() {
 
       final sheet = content.sheets.single;
       expect(sheet.columns, hasLength(2));
-      // Type inconnu : Texte, largeur par défaut.
       expect(sheet.columns[0].type, ColumnType.text);
       expect(sheet.columns[0].width, ColumnDef.defaultWidth);
       expect(sheet.columns[1].style, const CellStyle(fontSize: 12));
@@ -502,7 +498,6 @@ void main() {
   });
 
   group('remplacer le classeur', () {
-    /// Écrit le classeur dans un fichier et l'ouvre dans un autre classeur.
     Future<(InMemoryStore, WorkbookService)> reopen() async {
       final file = encodeWorkbookFile(await service.exportWorkbook());
       final other = InMemoryStore();
@@ -521,7 +516,6 @@ void main() {
       final reopened = encodeWorkbookFile(await otherService.exportWorkbook());
 
       expect(shape(reopened), shape(original));
-      // Avec de nouveaux identifiants.
       expect(reopened, isNot(original));
     });
 
@@ -550,7 +544,7 @@ void main() {
       expect(reference.targetSheetId, sheets[0].id);
       expect(reference.cardinality, Cardinality.many);
       expect(reference.searchColumnIds, [teamColumns[0].id]);
-      // Hugo puis Camille, comme dans le classeur d'origine.
+      // Hugo then Camille, as in the original workbook.
       expect(
         rows[0][columns[8].id],
         ReferenceValue([people[1].id, people[0].id]),
@@ -645,13 +639,13 @@ void main() {
                 position: 0,
                 height: 2,
                 cells: {
-                  // Un texte dans une colonne Nombre.
+                  // A text in a Number column.
                   const ColumnId('nombre'): const TextValue('douze'),
-                  // Une ligne qui n'existe pas.
+                  // A row that does not exist.
                   const ColumnId('lien'): ReferenceValue([const RowId('x')]),
-                  // Deux catégories dans une colonne à choix unique.
+                  // Two categories in a single-category column.
                   const ColumnId('unique'): CategoryValue(['A', 'B']),
-                  // Une colonne qui n'existe pas.
+                  // A column that does not exist.
                   const ColumnId('absente'): const TextValue('perdu'),
                 },
               ),

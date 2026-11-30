@@ -401,7 +401,7 @@ void main() {
       final after = await rows();
       expect(resolveStyle(styled, after[0]).bold, isTrue);
       expect(resolveStyle(styled, after[1]).bold, isTrue);
-      // L'italique individuel, non concerné, est conservé.
+      // The individual italic is not part of the patch, so it is kept.
       expect(after[0].styles[c.id], const CellStyle(italic: true));
     });
 

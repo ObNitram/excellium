@@ -2,7 +2,7 @@ import 'package:excellium_core/excellium_core.dart';
 import 'package:excellium_core/memory.dart';
 import 'package:test/test.dart';
 
-/// Suppressions, renommage de feuille et créations depuis un affichage.
+/// Also covers renaming a sheet and creating rows from a layout.
 void main() {
   late InMemoryStore store;
   late WorkbookService service;
@@ -13,8 +13,8 @@ void main() {
       store.columns.getColumns(sheet.id);
   Future<List<SheetRow>> rows(Sheet sheet) => store.rows.getRows(sheet.id);
 
-  /// « Équipe » (Nom, Pôle ; 2 personnes) et « Tâches » (Titre, Statut,
-  /// Responsable → Équipe ; 2 tâches, 1 ligne vide).
+  /// "Équipe" (Nom, Pôle; 2 people) and "Tâches" (Titre, Statut, Responsable →
+  /// Équipe; 2 tasks, 1 empty row).
   setUp(() async {
     store = InMemoryStore();
     service = WorkbookService(store);
@@ -99,7 +99,7 @@ void main() {
     });
 
     test('un nom vide ou identique ne touche pas à l\'historique', () async {
-      // Une modification annulée, qu'on doit toujours pouvoir rétablir.
+      // An undone change, which must still be redoable.
       service.history.clear();
       await service.renameSheet(tasks, 'Projets');
       await service.history.undo();
@@ -133,12 +133,10 @@ void main() {
       expect(reference.type, ColumnType.reference);
       expect(reference.reference?.targetSheetId, isNull);
       expect(reference.reference?.searchColumnIds, isEmpty);
-      // La relation n – n choisie est conservée.
       expect(reference.reference?.cardinality, Cardinality.many);
       for (final row in await rows(tasks)) {
         expect(row[reference.id], isNull);
       }
-      // Le reste de la feuille est intact.
       expect(
         (await rows(tasks))[0][(await columns(tasks))[0].id],
         const TextValue('Maquette'),
@@ -227,9 +225,9 @@ void main() {
       await service.deleteRow(people[1]);
 
       final after = await rows(tasks);
-      // Il restait une autre référence : elle est gardée.
+      // Another reference remained, so it is kept.
       expect(after[0][reference.id], ReferenceValue([people[0].id]));
-      // C'était la seule : la cellule est vidée.
+      // It was the only reference, so the cell is emptied.
       expect(after[1][reference.id], isNull);
     });
   });

@@ -16,7 +16,7 @@ import '../grid/grid_providers.dart';
 import '../kanban/kanban_board.dart' show LayoutNotice;
 import '../views/view_providers.dart';
 
-/// Le mois affiché par le calendrier d'une feuille (son premier jour).
+/// Holds the first day of the displayed month.
 final calendarMonthProvider =
     NotifierProvider.family<CalendarMonth, DateTime, SheetId>(
       CalendarMonth.new,
@@ -38,18 +38,20 @@ class CalendarMonth extends Notifier<DateTime> {
   void show(DateTime date) => state = DateTime(date.year, date.month);
 }
 
-/// « lun. », « mar. »…
-final _weekdays = [for (final name in weekdayNames) '${name.substring(0, 3)}.'];
+/// "lun.", "mar."…
+final _abbreviatedWeekdays = [
+  for (final name in weekdayNames) '${name.substring(0, 3)}.',
+];
 
-/// Affichage calendrier : chaque ligne est placée sur le jour de sa colonne
-/// Date. Glisser une ligne vers un autre jour change sa date.
+/// Each row is placed on the day of its Date column. Dragging a row to another
+/// day changes its date.
 class CalendarView extends ConsumerWidget {
   const CalendarView({super.key, required this.sheet});
 
   final Sheet sheet;
 
-  /// Nombre maximal de lignes montrées par jour avant « + N autres » ; moins
-  /// si la case est trop basse.
+  /// Beyond this, "+ N autres" is shown; fewer rows are shown if the cell is
+  /// too low.
   static const int maxPerDay = 4;
 
   @override
@@ -96,7 +98,7 @@ class CalendarView extends ConsumerWidget {
       }
     }
 
-    // La grille commence un lundi et couvre des semaines entières.
+    // The grid starts on a Monday and covers whole weeks.
     final lead = (DateTime(month.year, month.month).weekday + 6) % 7;
     final daysInMonth = DateTime(month.year, month.month + 1, 0).day;
     final weeks = ((lead + daysInMonth) / 7).ceil();
@@ -176,16 +178,16 @@ class CalendarView extends ConsumerWidget {
             ],
             child: Row(
               children: [
-                for (final (index, day) in _weekdays.indexed)
+                for (final (index, day) in _abbreviatedWeekdays.indexed)
                   Expanded(
                     child: LinedBox(
-                      // 1 point de plus en haut et en bas, pour les traits.
+                      // 1 more point above and below, for the lines.
                       padding: const EdgeInsets.fromLTRB(8, 7, 8, 7),
                       edges: [
                         Edges(
-                          // Traits clairs entre les jours, foncé au bord.
+                          // Light lines between the days, dark at the edge.
                           right: Line(
-                            index == _weekdays.length - 1
+                            index == _abbreviatedWeekdays.length - 1
                                 ? AppColors.headerLine
                                 : AppColors.gridLine,
                           ),
@@ -267,17 +269,17 @@ class CalendarView extends ConsumerWidget {
         color: candidates.isNotEmpty
             ? AppColors.accentTint12
             : (inMonth ? AppColors.surface : AppColors.header),
-        // Cadre de dépôt par-dessus, sans décaler le contenu.
+        // The drop frame is drawn on top, without shifting the content.
         edges: [headerEdges, if (candidates.isNotEmpty) selectionFrame],
         child: LayoutBuilder(
           builder: (context, box) {
-            // Nombre de lignes qui tiennent sous le numéro du jour : il dépend
-            // de la hauteur de la fenêtre et du nombre de semaines du mois.
+            // The number of rows that fit below the day number depends on the
+            // height of the window and on the number of weeks in the month.
             final slots = ((box.maxHeight - _dayNumberHeight) / _slotHeight)
                 .floor()
                 .clamp(0, maxPerDay);
-            // S'il n'y a pas la place pour tout, le dernier emplacement sert
-            // à annoncer le reste.
+            // If not everything fits, the last slot is used to announce the
+            // rest.
             final shown = rows.length <= slots
                 ? rows.length
                 : (slots - 1).clamp(0, rows.length);
@@ -321,8 +323,8 @@ class CalendarView extends ConsumerWidget {
                             ),
                           ),
                         ),
-                        // Case trop basse pour la moindre ligne : le compte
-                        // se met à côté du numéro.
+                        // Cell too low for even one row: the count goes next to
+                        // the day number.
                         if (extra > 0 && slots == 0) ...[
                           const SizedBox(width: 6),
                           Flexible(
@@ -395,8 +397,8 @@ class _Event extends StatelessWidget {
   final bool selected;
   final VoidCallback? onTap;
 
-  /// Hauteur fixe : le calendrier calcule combien de lignes tiennent par jour.
-  /// 4 px de marge en haut et en bas, une ligne de 12 px × 1,3.
+  /// Fixed height: the calendar computes how many rows fit per day. 4 px of
+  /// padding above and below, one line of 12 px × 1.3.
   static const double height = 24;
 
   @override

@@ -6,37 +6,33 @@ import '../model/ids.dart';
 import '../model/row.dart';
 import 'categories.dart';
 
-/// Vrai si on peut regrouper les lignes selon une colonne de ce type.
 bool canGroupBy(ColumnType type) =>
     type == ColumnType.singleCategory ||
     type == ColumnType.multiCategory ||
     type == ColumnType.reference;
 
-/// Un groupe de lignes qui partagent une valeur de la colonne de regroupement.
 @immutable
 final class RowGroup {
   const RowGroup({this.category, this.reference, required this.rows});
 
-  /// La catégorie commune, pour une colonne Catégorie.
+  /// Only set for a Category column.
   final String? category;
 
-  /// La ligne référencée commune, pour une colonne Référence.
+  /// Only set for a Reference column.
   final RowId? reference;
 
-  /// Les lignes du groupe, dans l'ordre de la vue.
+  /// In view order.
   final List<SheetRow> rows;
 
-  /// Le groupe des lignes sans valeur dans la colonne.
-  bool get isNone => category == null && reference == null;
+  bool get hasNoValue => category == null && reference == null;
 
-  /// Identifiant stable du groupe dans sa colonne.
+  /// Unique only within the grouping column.
   String get key => category != null
       ? 'c:$category'
       : reference != null
       ? 'r:${reference!.value}'
       : '';
 
-  /// La valeur à donner à une ligne pour qu'elle entre dans ce groupe.
   CellValue? valueFor(ColumnDef column) {
     if (category case final name?) {
       return column.type == ColumnType.multiCategory
@@ -48,20 +44,16 @@ final class RowGroup {
   }
 }
 
-/// Répartit [shown] en groupes selon les valeurs de [column].
+/// - [shown]: the rows of the view, already filtered and sorted; entirely empty
+///   rows are ignored.
+/// - [all]: every row of the sheet, used to find the existing values.
+/// - [referenceOrder]: the row order of the linked sheet, which sets the group
+///   order of a Reference column.
+/// - [hideEmpty]: meant for when a filter is active.
 ///
-/// - [shown] : les lignes de la vue, déjà filtrées et triées ; les lignes
-///   entièrement vides sont ignorées.
-/// - [all] : toutes les lignes de la feuille, pour connaître les valeurs
-///   existantes.
-/// - [referenceOrder] : l'ordre des lignes de la feuille liée, qui fixe
-///   l'ordre des groupes d'une colonne Référence.
-/// - [hideEmpty] : masque les groupes sans ligne (quand un filtre est actif).
-///
-/// Une ligne qui a plusieurs valeurs (catégories multiples, relation n – n)
-/// apparaît dans chacun de ses groupes. Les lignes sans valeur forment un
-/// dernier groupe. L'ordre des groupes est celui des catégories de la
-/// colonne, ou celui de la feuille liée.
+/// A row with several values (multiple categories, n–n relation) appears in
+/// each of its groups. Rows without a value form a last group. Groups follow
+/// the category order of the column, or the row order of the linked sheet.
 List<RowGroup> groupRows({
   required ColumnDef column,
   required List<SheetRow> shown,
@@ -86,8 +78,8 @@ List<RowGroup> groupRows({
       }
     }
     final rank = {for (final (index, id) in referenceOrder.indexed) id: index};
-    // Les références vers des lignes disparues restent à la fin, dans leur
-    // ordre d'apparition.
+    // References to rows that no longer exist stay at the end, in their order
+    // of appearance.
     final ordered = [
       ...found.where(rank.containsKey).toList()
         ..sort((a, b) => rank[a]!.compareTo(rank[b]!)),

@@ -9,13 +9,13 @@ import 'package:material_ui/material_ui.dart';
 
 import 'support.dart';
 
-/// Ouvrir puis fermer un menu rend le curseur au champ qui l'avait, là où il
-/// était, et les boutons de la barre de style le lui laissent : on peut
-/// continuer à taper sans recliquer.
+/// Opening then closing a menu gives the cursor back to the field that had it,
+/// where it was, and the buttons of the style bar leave it there: the user can
+/// keep typing without clicking again.
 ///
-/// Les tests tournent en mode Linux, à la souris : sur ordinateur, un champ
-/// rend le focus dès qu'on clique ailleurs, et sélectionne tout son texte
-/// quand il le reprend. Ce n'est pas le cas sur Android, le mode par défaut.
+/// The tests run in Linux mode, with the mouse: on desktop, a field gives up
+/// focus as soon as there is a click elsewhere, and selects all its text when
+/// it takes focus back. That is not the case on Android, the default mode.
 void main() {
   late Workbook book;
 
@@ -45,7 +45,6 @@ void main() {
         find.descendant(of: field, matching: find.byType(EditableText)),
       );
 
-  /// Vérifie que [field] a le focus, avec ce texte et le curseur à [offset].
   void expectCaret(WidgetTester tester, Finder field, String text, int offset) {
     final found = editable(tester, field);
     expect(found.focusNode.hasFocus, isTrue, reason: 'le champ a le focus');
@@ -53,7 +52,6 @@ void main() {
     expect(found.controller.selection, TextSelection.collapsed(offset: offset));
   }
 
-  /// Tape [text] dans le champ qui a le focus, le curseur à [offset].
   Future<void> typeAt(WidgetTester tester, String text, int offset) async {
     tester.testTextInput.updateEditingValue(
       TextEditingValue(
@@ -138,14 +136,14 @@ void main() {
       await open(tester, select: 'A1');
       await typeAt(tester, 'Maquettes', 4);
       await click(tester, find.byTooltip('Zoom'));
-      // Une cellule que le panneau ne recouvre pas.
+      // A cell that the panel does not cover.
       await click(tester, cell('F3'));
 
-      // La saisie en cours est validée, comme sans menu.
+      // The current input is confirmed, as without a menu.
       expect(await book.cell(0, 'Tâche'), const TextValue('Maquettes'));
       final found = editable(tester, cellField('F3'));
       expect(found.focusNode.hasFocus, isTrue);
-      // Le texte de la nouvelle cellule est sélectionné : taper le remplace.
+      // The text of the new cell is selected: typing replaces it.
       expect(found.controller.selection.start, 0);
       expect(found.controller.selection.end, found.controller.text.length);
     }, variant: linux);
@@ -226,7 +224,7 @@ void main() {
 
       expect(find.byType(NameField), findsNothing);
       expect((await book.column('Coût')).name, 'Coût');
-      // Le style va à la cellule sélectionnée, qui reprend la saisie.
+      // The style goes to the selected cell, which takes the input back.
       expect((await book.rows()).first.styles, isNotEmpty);
       expect(editable(tester, cellField('A1')).focusNode.hasFocus, isTrue);
     }, variant: linux);
@@ -347,8 +345,8 @@ void main() {
       await tester.pump(const Duration(milliseconds: 50));
       await click(tester, name);
       await tester.enterText(find.byType(NameField), 'Coût');
-      // Appui et relâchement sans laisser l'écran se reconstruire entre les
-      // deux : le bouton agit sur la colonne d'avant le renommage.
+      // Press and release without letting the screen rebuild in between: the
+      // button acts on the column as it was before the renaming.
       await click(tester, find.byTooltip('Gras'));
 
       final column = await book.column('Coût');

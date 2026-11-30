@@ -21,7 +21,7 @@ void main() {
       store,
       history: UndoHistory(store, clock: () => now),
     );
-    // Le classeur de départ n'entre pas dans l'historique.
+    // The initial workbook is not part of the history.
     await service.ensureDefaultSheet();
     sheet = (await store.sheets.getSheets()).single;
     column = (await store.columns.getColumns(sheet.id)).first;
@@ -93,7 +93,6 @@ void main() {
     await service.enterText(await firstRow(), column, '');
     await service.setValue(await firstRow(), column, null);
     expect(service.history.canUndo, isFalse);
-    // Ce qu'on pouvait rétablir l'est toujours.
     expect(service.history.canRedo, isTrue);
   });
 

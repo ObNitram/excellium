@@ -12,7 +12,6 @@ import '../grid/cell_format.dart';
 import '../grid/grid_providers.dart';
 import '../views/view_providers.dart';
 
-/// Critère de filtre d'une colonne, adapté à son type.
 class ColumnFilterEditor extends ConsumerWidget {
   const ColumnFilterEditor({super.key, required this.column});
 
@@ -218,7 +217,7 @@ class _Empty extends StatelessWidget {
   );
 }
 
-/// Liste des valeurs à cocher, qui défile au-delà de 156 px.
+/// Scrolls beyond 156 px.
 class _List extends StatelessWidget {
   const _List({required this.children});
 
@@ -240,8 +239,7 @@ class _List extends StatelessWidget {
   );
 }
 
-/// Champ de filtre. Un champ de plage a son libellé au-dessus ; le champ
-/// texte a un simple texte indicatif.
+/// A range field has its label above it; the text field only has a hint.
 class _Field extends StatelessWidget {
   const _Field({
     super.key,
@@ -255,7 +253,7 @@ class _Field extends StatelessWidget {
   final String initial;
   final ValueChanged<String> onChanged;
 
-  /// Texte indicatif ; sans lui, [label] est écrit au-dessus du champ.
+  /// Without it, [label] is written above the field.
   final String? hint;
 
   @override
@@ -338,8 +336,8 @@ class _DateButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // Même allure qu'un champ date : un cadre de 32 px avec la date, et une
-    // croix pour la retirer. Le cliquer déroule le calendrier.
+    // Looks like a date field: a 32 px frame with the date, and a cross to
+    // remove it. Clicking it drops down the calendar.
     return _Labelled(
       label: label,
       child: DateDropdown(
