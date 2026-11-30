@@ -1,7 +1,10 @@
 import 'package:excellium_app/features/editing/edit_bar.dart';
 import 'package:excellium_app/features/styling/style_bar.dart';
+import 'package:excellium_app/shared/providers.dart';
 import 'package:excellium_core/excellium_core.dart';
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
+import 'package:flutter/rendering.dart' show RenderParagraph;
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -58,6 +61,11 @@ void main() {
 
       final field = focusedField(tester)!;
       expect(field.controller.text, 'Import CSV');
+      // Le champ qui a pris la saisie est dans la case, pas dans la barre.
+      expect(
+        tester.widget<TextField>(cellField('A2')).focusNode?.hasFocus,
+        isTrue,
+      );
       // Tout est sélectionné : taper remplace la valeur.
       expect(
         field.controller.selection,
@@ -89,6 +97,177 @@ void main() {
         field.controller.selection,
         const TextSelection(baseOffset: 0, extentOffset: 3),
       );
+    }, variant: desktop);
+
+    testWidgets('le texte ne bouge pas quand la case passe en saisie', (
+      tester,
+    ) async {
+      await open(tester);
+
+      /// Bords gauche et droit des caractères et ligne de base, à l'écran.
+      ({double left, double right, double baseline}) shown(String reference) {
+        final text = tester.renderObject<RenderParagraph>(
+          find.descendant(of: cell(reference), matching: find.byType(RichText)),
+        );
+        final boxes = text.getBoxesForSelection(
+          TextSelection(
+            baseOffset: 0,
+            extentOffset: text.text.toPlainText().length,
+          ),
+        );
+        final origin = text.localToGlobal(Offset.zero);
+        return (
+          left: origin.dx + boxes.first.left,
+          right: origin.dx + boxes.last.right,
+          baseline:
+              origin.dy +
+              text.computeDistanceToActualBaseline(TextBaseline.alphabetic),
+        );
+      }
+
+      ({double left, double right, double baseline}) typed(String reference) {
+        final field = tester.state<EditableTextState>(
+          find.descendant(
+            of: cell(reference),
+            matching: find.byType(EditableText),
+          ),
+        );
+        final text = field.renderEditable;
+        final ends = text.getEndpointsForSelection(
+          TextSelection(
+            baseOffset: 0,
+            extentOffset: field.textEditingValue.text.length,
+          ),
+        );
+        final origin = text.localToGlobal(Offset.zero);
+        return (
+          left: origin.dx + ends.first.point.dx,
+          right: origin.dx + ends.last.point.dx,
+          baseline:
+              origin.dy +
+              text.computeDistanceToActualBaseline(TextBaseline.alphabetic),
+        );
+      }
+
+      // Un texte aligné à gauche, puis un nombre aligné à droite.
+      for (final reference in ['A2', 'B2']) {
+        final before = shown(reference);
+        await click(tester, cell(reference));
+        final after = typed(reference);
+
+        expect(after.left, closeTo(before.left, 0.2), reason: reference);
+        expect(after.right, closeTo(before.right, 0.2), reason: reference);
+        expect(
+          after.baseline,
+          closeTo(before.baseline, 0.2),
+          reason: reference,
+        );
+      }
+    }, variant: desktop);
+
+    testWidgets('ce qu\'on tape dans la case se voit dans la barre', (
+      tester,
+    ) async {
+      await open(tester);
+      await click(tester, cell('A2'));
+
+      tester.testTextInput.enterText('Export');
+      await tester.pump();
+
+      expect(tester.widget<TextField>(barField()).controller?.text, 'Export');
+      // Rien n'est enregistré avant la validation.
+      expect(await book.cell(1, 'Tâche'), const TextValue('Import CSV'));
+    }, variant: desktop);
+
+    testWidgets('cliquer une autre cellule valide ce qui vient d\'être tapé', (
+      tester,
+    ) async {
+      await open(tester);
+      await click(tester, cell('A2'));
+      tester.testTextInput.enterText('Export');
+      await tester.pump();
+
+      await click(tester, cell('B1'));
+
+      expect(await book.cell(1, 'Tâche'), const TextValue('Export'));
+      // La nouvelle case a pris la saisie, avec sa propre valeur.
+      expect(focusedField(tester)?.controller.text, '1200');
+      expect(
+        tester.widget<TextField>(cellField('B1')).focusNode?.hasFocus,
+        isTrue,
+      );
+    }, variant: desktop);
+
+    testWidgets('Entrée n\'enregistre la saisie qu\'une seule fois', (
+      tester,
+    ) async {
+      final container = await pumpApp(tester, book.store);
+      await tester.tap(find.text('Tâches'));
+      await tester.pumpAndSettle();
+      await click(tester, cell('A2'));
+      tester.testTextInput.enterText('Export');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+
+      // La sélection est passée en A3 : quitter A2 n'a rien réécrit, une
+      // seule annulation suffit à tout défaire.
+      final service = container.read(workbookServiceProvider);
+      await service.undo();
+      await tester.pumpAndSettle();
+      expect(await book.cell(1, 'Tâche'), const TextValue('Import CSV'));
+      expect(service.history.canUndo, isFalse);
+    }, variant: desktop);
+
+    testWidgets('quitter la case sur une saisie refusée la laisse intacte', (
+      tester,
+    ) async {
+      await open(tester);
+      await click(tester, cell('B1'));
+      tester.testTextInput.enterText('beaucoup');
+      await tester.pump();
+
+      await click(tester, cell('A1'));
+
+      expect(await book.cell(0, 'Budget'), const NumberValue(1200));
+      expect(focusedField(tester)?.controller.text, 'Maquette');
+      expect(find.textContaining('Saisissez un nombre'), findsNothing);
+    }, variant: desktop);
+
+    testWidgets('Échap abandonne ce qui vient d\'être tapé', (tester) async {
+      await open(tester);
+      await click(tester, cell('A2'));
+      tester.testTextInput.enterText('Export');
+      await tester.pump();
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pump();
+
+      final field = focusedField(tester)!;
+      expect(field.controller.text, 'Import CSV');
+      expect(
+        field.controller.selection,
+        const TextSelection(baseOffset: 0, extentOffset: 10),
+      );
+      // Quitter la case n'enregistre plus rien.
+      await click(tester, cell('B1'));
+      expect(await book.cell(1, 'Tâche'), const TextValue('Import CSV'));
+    }, variant: desktop);
+
+    testWidgets('changer le style pendant la saisie garde ce qui est tapé', (
+      tester,
+    ) async {
+      await open(tester);
+      await click(tester, cell('A2'));
+      tester.testTextInput.enterText('Export');
+      await tester.pump();
+
+      await click(tester, find.byTooltip('Gras'));
+
+      expect(
+        tester.widget<TextField>(cellField('A2')).controller?.text,
+        'Export',
+      );
+      expect(await book.cell(1, 'Tâche'), const TextValue('Import CSV'));
     }, variant: desktop);
 
     testWidgets('recliquer sur la cellule sélectionnée rend la saisie', (

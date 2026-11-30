@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:excellium_app/app/excellium_app.dart';
+import 'package:excellium_app/features/editing/edit_bar.dart';
 import 'package:excellium_app/features/files/file_dialogs.dart';
 import 'package:excellium_app/shared/providers.dart';
 import 'package:excellium_core/excellium_core.dart';
@@ -218,6 +219,15 @@ Future<ProviderContainer> pumpApp(
 /// « Cellule B2 », suivi de son contenu quand elle n'est pas vide.
 Finder cell(String reference) =>
     find.bySemanticsLabel(RegExp('^Cellule $reference(\\n|\$)'));
+
+/// Le champ de saisie affiché dans la case [reference] quand elle est
+/// sélectionnée.
+Finder cellField(String reference) =>
+    find.descendant(of: cell(reference), matching: find.byType(TextField));
+
+/// Le champ de texte de la barre d'édition, qui montre la même saisie.
+Finder barField() =>
+    find.descendant(of: find.byType(EditBar), matching: find.byType(TextField));
 
 /// La référence affichée dans la barre d'édition (« B2 », « Budget »…).
 Finder editReference(String text) => find.descendant(

@@ -7,7 +7,9 @@ import '../../shared/app_icons.dart';
 import '../../shared/controls.dart';
 import '../../shared/pixel_lines.dart';
 import '../../shared/providers.dart';
+import '../editing/cell_entry.dart';
 import '../formulas/formula_text.dart';
+import 'cell_field.dart';
 import 'cell_format.dart';
 import 'column_type_ui.dart';
 import 'grid_providers.dart';
@@ -38,12 +40,15 @@ class CellView extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final style = resolveStyle(column, row);
+    // La case sélectionnée d'un type qui se tape devient un champ de saisie.
+    final editing = selected && typedInCell(column.type);
+    final refused = editing && ref.watch(cellEntryProvider) != null;
     return Semantics(
       label: 'Cellule ${column.letter}${row.position + 1}',
       selected: selected,
       child: InkWell(
         // Un clic sélectionne la cellule et ouvre la saisie : on tape tout
-        // de suite, sans passer par la barre d'édition.
+        // de suite, dans la case.
         onTap: () => ref
             .read(selectionProvider.notifier)
             .select(row.id, column.id, edit: true),
@@ -63,12 +68,16 @@ class CellView extends ConsumerWidget {
               CellBorder.bottom => const Edges(bottom: Line(AppColors.text)),
               CellBorder.box => const Edges.all(Line(AppColors.text)),
             },
-            if (selected) selectionFrame,
+            if (selected) refused ? refusedFrame : selectionFrame,
           ],
           child: Container(
             width: width,
             height: height,
-            padding: _padding,
+            padding: editing
+                ? _padding.copyWith(
+                    right: _padding.right - CellField.caretMargin,
+                  )
+                : _padding,
             clipBehavior: Clip.hardEdge,
             decoration: const BoxDecoration(),
             alignment: switch (style.align) {
@@ -76,12 +85,25 @@ class CellView extends ConsumerWidget {
               TextAlignment.center => Alignment.center,
               TextAlignment.right => Alignment.centerRight,
             },
-            child: _content(ref, style),
+            child: editing
+                ? CellField(
+                    cell: (row: row, column: column),
+                    style: _textStyle(style),
+                    textAlign: _textAlign(style),
+                    wrap: style.wrap,
+                  )
+                : _content(ref, style),
           ),
         ),
       ),
     );
   }
+
+  static TextAlign _textAlign(ResolvedStyle style) => switch (style.align) {
+    TextAlignment.left => TextAlign.left,
+    TextAlignment.center => TextAlign.center,
+    TextAlignment.right => TextAlign.right,
+  };
 
   /// 7 px de marge, 4 et 5 px pour les pastilles des catégories.
   EdgeInsets get _padding =>
@@ -119,11 +141,7 @@ class CellView extends ConsumerWidget {
     maxLines: style.wrap ? null : 1,
     softWrap: style.wrap,
     overflow: style.wrap ? TextOverflow.clip : TextOverflow.ellipsis,
-    textAlign: switch (style.align) {
-      TextAlignment.left => TextAlign.left,
-      TextAlignment.center => TextAlign.center,
-      TextAlignment.right => TextAlign.right,
-    },
+    textAlign: _textAlign(style),
     style: _textStyle(style, color: color),
   );
 

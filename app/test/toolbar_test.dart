@@ -184,6 +184,13 @@ void main() {
       final rows = await book.rows();
       final tache = await book.column('Tâche');
       expect(rows[1].styles[tache.id]?.fontSize, 14);
+      // La case sélectionnée est en saisie : son champ suit le style.
+      final field = tester.widget<EditableText>(
+        find.descendant(of: cell('A2'), matching: find.byType(EditableText)),
+      );
+      expect(field.style.fontSize, closeTo(18.2, 0.01));
+      // Une fois quittée, le texte affiché aussi.
+      await selectCell(tester, 'A1');
       final text = tester.widget<Text>(textIn('A2', 'Import CSV'));
       expect(text.style?.fontSize, closeTo(18.2, 0.01));
     });

@@ -1,5 +1,6 @@
 import 'package:excellium_app/app/excellium_app.dart';
 import 'package:excellium_app/shared/controls.dart';
+import 'package:excellium_app/shared/pixel_lines.dart';
 import 'package:excellium_app/shared/providers.dart';
 import 'package:excellium_core/excellium_core.dart';
 import 'package:excellium_core/memory.dart';
@@ -8,7 +9,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
-import 'support.dart' show editReference;
+import 'support.dart' show barField, cellField, editReference;
 
 /// L'interface est testée sur le stockage en mémoire : aucun écran ne dépend
 /// de SQLite.
@@ -81,7 +82,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(editReference('B2'), findsOneWidget);
 
-    await tester.enterText(find.byType(TextField), 'Import CSV');
+    await tester.enterText(barField(), 'Import CSV');
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await tester.pumpAndSettle();
 
@@ -97,17 +98,18 @@ void main() {
 
     await tester.tap(cell('A1'));
     await tester.pumpAndSettle();
-    await tester.enterText(find.byType(TextField), 'un');
+    await tester.enterText(cellField('A1'), 'un');
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await tester.pumpAndSettle();
 
-    // La sélection est descendue en A2 et le champ a gardé le focus.
+    // La sélection est descendue en A2, dont la case a pris la saisie.
     expect(editReference('A2'), findsOneWidget);
-    final field = tester.widget<TextField>(find.byType(TextField));
+    expect(cellField('A1'), findsNothing);
+    final field = tester.widget<TextField>(cellField('A2'));
     expect(field.focusNode?.hasFocus, isTrue);
     expect(field.controller?.text, '');
 
-    await tester.enterText(find.byType(TextField), 'deux');
+    await tester.enterText(cellField('A2'), 'deux');
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await tester.pumpAndSettle();
 
@@ -123,7 +125,7 @@ void main() {
 
     await tester.tap(cell('A4'));
     await tester.pumpAndSettle();
-    await tester.enterText(find.byType(TextField), 'fin');
+    await tester.enterText(cellField('A4'), 'fin');
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await tester.pumpAndSettle();
 
@@ -141,11 +143,17 @@ void main() {
 
     await tester.tap(cell('A1'));
     await tester.pumpAndSettle();
-    await tester.enterText(find.byType(TextField), 'douze');
+    await tester.enterText(cellField('A1'), 'douze');
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await tester.pumpAndSettle();
 
     expect(find.text('Saisissez un nombre, par exemple 12,5.'), findsOneWidget);
+    // La case à corriger est encadrée en rouge, et garde ce qui a été tapé.
+    final frame = tester.widget<Lined>(
+      find.descendant(of: cell('A1'), matching: find.byType(Lined)).first,
+    );
+    expect(frame.edges, contains(refusedFrame));
+    expect(tester.widget<TextField>(cellField('A1')).controller?.text, 'douze');
     // La sélection reste sur la cellule à corriger.
     expect(editReference('A1'), findsOneWidget);
     await reload();
