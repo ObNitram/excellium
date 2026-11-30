@@ -123,6 +123,9 @@ const headerEdges = Edges(
 /// Cadre de 2 points de la cellule ou de la case sélectionnée.
 const selectionFrame = Edges.all(Line(AppColors.accent, 2));
 
+/// Cadre de la cellule dont la saisie vient d'être refusée.
+const refusedFrame = Edges.all(Line(AppColors.danger, 2));
+
 /// Dessine des traits nets par-dessus [child], sans prendre de place, et
 /// éventuellement un fond [color] dessous.
 ///

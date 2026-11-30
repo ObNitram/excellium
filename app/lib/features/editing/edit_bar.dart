@@ -1,4 +1,5 @@
 import 'package:excellium_core/excellium_core.dart';
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -11,12 +12,15 @@ import '../../shared/workbook_fields.dart';
 import '../../shared/segmented.dart';
 import '../grid/column_type_ui.dart';
 import '../grid/grid_providers.dart';
-import '../views/view_providers.dart';
 import 'calc_editor.dart';
+import 'cell_entry.dart';
 import 'reference_picker.dart';
 
 /// Barre d'édition : remplit la cellule sélectionnée avec l'éditeur adapté au
 /// type de sa colonne.
+///
+/// Pour un type qui se tape au clavier, son champ montre la même saisie que
+/// celui de la case (voir [CellEntry]) : on tape dans l'un ou dans l'autre.
 class EditBar extends ConsumerStatefulWidget {
   const EditBar({super.key});
 
@@ -25,23 +29,16 @@ class EditBar extends ConsumerStatefulWidget {
 }
 
 class _EditBarState extends ConsumerState<EditBar> {
-  final _controller = TextEditingController();
   final _categoryController = TextEditingController();
   final _focusNode = FocusNode();
   final _categoryFocus = FocusNode();
-  CellInputError? _error;
-
-  /// Le texte de la cellule tel qu'il a été chargé dans le champ : s'il n'a
-  /// pas changé, aucune saisie n'est en cours.
-  String _loaded = '';
+  late final CellEntry _entry;
 
   @override
   void initState() {
     super.initState();
-    WorkbookFields.register(
-      _focusNode,
-      pending: () => _controller.text != _loaded,
-    );
+    _entry = ref.read(cellEntryProvider.notifier);
+    WorkbookFields.register(_focusNode, pending: () => _entry.pending);
     WorkbookFields.register(
       _categoryFocus,
       pending: () => _categoryController.text.isNotEmpty,
@@ -52,52 +49,16 @@ class _EditBarState extends ConsumerState<EditBar> {
   void dispose() {
     WorkbookFields.unregister(_focusNode);
     WorkbookFields.unregister(_categoryFocus);
-    _controller.dispose();
     _categoryController.dispose();
     _focusNode.dispose();
     _categoryFocus.dispose();
     super.dispose();
   }
 
-  /// Aligne le champ sur la cellule quand la sélection ou sa valeur change.
-  void _sync(SelectedCell? cell) {
-    final text = cell == null ? '' : cellInputText(cell.row[cell.column.id]);
-    _loaded = text;
-    if (_controller.text != text) _controller.text = text;
-    if (_error != null) setState(() => _error = null);
-  }
-
-  /// Valide la saisie. Si elle est acceptée, la sélection passe à la ligne
-  /// affichée suivante et le champ garde le focus, pour enchaîner les saisies
-  /// comme dans un tableur. Si elle est refusée, le texte reste à corriger.
-  Future<void> _submit(SelectedCell cell) async {
-    final error = await ref
-        .read(workbookServiceProvider)
-        .enterText(cell.row, cell.column, _controller.text);
-    if (!mounted) return;
-    if (error != null) {
-      setState(() => _error = error);
-      _controller.selection = TextSelection(
-        baseOffset: 0,
-        extentOffset: _controller.text.length,
-      );
-    } else {
-      final rows = ref.read(visibleRowsProvider(cell.row.sheetId));
-      final index = rows.indexWhere((row) => row.id == cell.row.id);
-      if (index >= 0 && index + 1 < rows.length) {
-        ref
-            .read(selectionProvider.notifier)
-            .select(rows[index + 1].id, cell.column.id);
-        _startEditing();
-        return;
-      }
-    }
-    _focusNode.requestFocus();
-  }
-
-  /// Donne la saisie à l'éditeur de la cellule sélectionnée, une fois la
-  /// barre reconstruite pour elle. Le texte est sélectionné en entier :
-  /// taper remplace la valeur, comme dans un tableur.
+  /// Donne la saisie à l'éditeur de la cellule sélectionnée, une fois
+  /// l'écran reconstruit pour elle : le champ de la case, ou celui de la
+  /// barre si la case n'est pas à l'écran. Le texte est sélectionné en
+  /// entier : taper remplace la valeur, comme dans un tableur.
   ///
   /// Un booléen ou une référence n'ont pas de champ de saisie : rien ne se
   /// passe. Les formules et les cases de calcul ont leur propre champ, qui
@@ -113,11 +74,8 @@ class _EditBarState extends ConsumerState<EditBar> {
         case ColumnType.percent:
         case ColumnType.date:
         case ColumnType.duration:
-          _focusNode.requestFocus();
-          _controller.selection = TextSelection(
-            baseOffset: 0,
-            extentOffset: _controller.text.length,
-          );
+          (_entry.cellField ?? _focusNode).requestFocus();
+          _entry.selectAll();
         case ColumnType.singleCategory:
         case ColumnType.multiCategory:
           _categoryFocus.requestFocus();
@@ -133,8 +91,8 @@ class _EditBarState extends ConsumerState<EditBar> {
 
   @override
   Widget build(BuildContext context) {
-    ref.listen(selectedCellProvider, (_, next) => _sync(next));
     ref.listen(editRequestProvider, (_, _) => _startEditing());
+    final error = ref.watch(cellEntryProvider);
     final cell = ref.watch(selectedCellProvider);
     final selection = ref.watch(selectionProvider);
     final column = ref.watch(selectedColumnProvider);
@@ -209,10 +167,10 @@ class _EditBarState extends ConsumerState<EditBar> {
                           .read(workbookServiceProvider)
                           .setValue(cell.row, cell.column, null),
                     ),
-              child: _editor(cell),
+              child: _editor(cell, error),
             ),
           ),
-          if (_error case final error?)
+          if (error != null)
             Padding(
               padding: const EdgeInsets.only(top: 6),
               child: Semantics(
@@ -254,7 +212,7 @@ class _EditBarState extends ConsumerState<EditBar> {
 
   static const double _editorHeight = 32;
 
-  Widget _editor(SelectedCell cell) {
+  Widget _editor(SelectedCell cell, CellInputError? error) {
     final service = ref.read(workbookServiceProvider);
     final value = cell.row[cell.column.id];
     switch (cell.column.type) {
@@ -301,7 +259,7 @@ class _EditBarState extends ConsumerState<EditBar> {
               ),
             ),
             const SizedBox(width: 4),
-            SizedBox(width: 180, child: _textField(cell)),
+            SizedBox(width: 180, child: _textField(cell, error)),
             if (cell.column.type == ColumnType.percent) ...[
               const SizedBox(width: 4),
               const Padding(
@@ -338,6 +296,7 @@ class _EditBarState extends ConsumerState<EditBar> {
               width: 180,
               child: _textField(
                 cell,
+                error,
                 // Le bouton du calendrier est dans le champ, comme celui
                 // d'un champ date de navigateur.
                 suffix: IconBtn(
@@ -367,11 +326,11 @@ class _EditBarState extends ConsumerState<EditBar> {
       case ColumnType.duration:
         return Align(
           alignment: Alignment.centerLeft,
-          child: SizedBox(width: 180, child: _textField(cell)),
+          child: SizedBox(width: 180, child: _textField(cell, error)),
         );
 
       case ColumnType.text:
-        return _textField(cell);
+        return _textField(cell, error);
     }
   }
 
@@ -389,39 +348,48 @@ class _EditBarState extends ConsumerState<EditBar> {
     }
   }
 
-  Widget _textField(SelectedCell cell, {Widget? suffix}) {
+  Widget _textField(
+    SelectedCell cell,
+    CellInputError? error, {
+    Widget? suffix,
+  }) {
     final type = cell.column.type;
     final alignRight = defaultAlignment(type) == TextAlignment.right;
     return SizedBox(
       height: _editorHeight,
-      child: TextField(
-        controller: _controller,
-        focusNode: _focusNode,
-        style: const TextStyle(fontSize: 13),
-        textAlignVertical: TextAlignVertical.center,
-        textAlign: alignRight ? TextAlign.right : TextAlign.left,
-        decoration: InputDecoration(
-          hintText: _hint(type),
-          contentPadding: const EdgeInsets.symmetric(
-            horizontal: 10,
-            vertical: 6,
-          ),
-          enabledBorder: _error == null
-              ? null
-              : fieldBorder(color: AppColors.danger),
-          focusedBorder: _error == null
-              ? null
-              : OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(6),
-                  borderSide: const BorderSide(
-                    color: AppColors.danger,
-                    width: 2,
+      child: CallbackShortcuts(
+        bindings: {
+          const SingleActivator(LogicalKeyboardKey.escape): _entry.cancel,
+        },
+        child: TextField(
+          controller: _entry.controller,
+          focusNode: _focusNode,
+          style: const TextStyle(fontSize: 13),
+          textAlignVertical: TextAlignVertical.center,
+          textAlign: alignRight ? TextAlign.right : TextAlign.left,
+          decoration: InputDecoration(
+            hintText: _hint(type),
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: 10,
+              vertical: 6,
+            ),
+            enabledBorder: error == null
+                ? null
+                : fieldBorder(color: AppColors.danger),
+            focusedBorder: error == null
+                ? null
+                : OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(6),
+                    borderSide: const BorderSide(
+                      color: AppColors.danger,
+                      width: 2,
+                    ),
                   ),
-                ),
-          suffixIcon: suffix,
-          suffixIconConstraints: const BoxConstraints(minWidth: 32),
+            suffixIcon: suffix,
+            suffixIconConstraints: const BoxConstraints(minWidth: 32),
+          ),
+          onSubmitted: (_) => _entry.submit(cell, _focusNode),
         ),
-        onSubmitted: (_) => _submit(cell),
       ),
     );
   }

@@ -56,12 +56,14 @@ lib/
   features/
     workbook/          écran principal, onglets, feuille active
     files/             ouvrir un fichier de classeur, en enregistrer une copie
-    grid/              grille, rendu des cellules, sélection, lignes de
-                       groupe, volet des cases de calcul
+    grid/              grille, rendu des cellules, champ de saisie dans
+                       la case, sélection, lignes de groupe, volet des cases
+                       de calcul
     columns/           en-tête de colonne, menu, filtre, renommage
     styling/           barre de style
-    editing/           barre d'édition, choix d'une ligne référencée,
-                       éditeurs de formule et de case de calcul
+    editing/           saisie de la cellule sélectionnée, barre d'édition,
+                       choix d'une ligne référencée, éditeurs de formule et
+                       de case de calcul
     formulas/          textes des résultats et des erreurs de formule
     views/             vue en cours, vues enregistrées, barre de vue
     kanban/            affichage Kanban
@@ -451,10 +453,15 @@ Fait :
 - barre d'édition adaptée au type : texte, nombre, pourcentage, date, durée,
   catégories en pastilles, Vrai / Faux, recherche d'une ligne dans la feuille
   liée (avec choix des colonnes de recherche et relation 1 – n ou n – n) ;
-- saisie immédiate : un clic sur une cellule ou une case de calcul donne la
-  saisie à la barre d'édition, on tape tout de suite. Le texte d'une cellule
-  est sélectionné (taper le remplace, Entrée passe à la ligne suivante) ;
-  dans une formule ou un calcul, le curseur se place à la fin ;
+- saisie dans la case : un clic sur une cellule de texte, de nombre, de
+  pourcentage, de date ou de durée y fait apparaître son texte et le curseur,
+  comme dans la maquette. Le texte est sélectionné (taper le remplace) et la
+  barre d'édition montre la même saisie. Entrée valide et passe à la ligne
+  suivante ; sélectionner autre chose valide aussi ; Échap abandonne. Une
+  saisie refusée encadre la case en rouge ;
+- pour les autres cases, le clic donne la saisie à la barre d'édition : champ
+  « Nouvelle catégorie », formule (le curseur se place à la fin), case de
+  calcul ;
 - tri et filtres depuis le menu de la colonne, critères rappelés dans la barre
   de vue ;
 - colonnes masquées, vues enregistrées (affichage, tri, filtres, colonnes) ;
