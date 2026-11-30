@@ -6,6 +6,7 @@ import '../../app/theme.dart';
 import '../../shared/app_icons.dart';
 import '../../shared/app_ink_well.dart';
 import '../../shared/controls.dart';
+import '../../shared/date_dropdown.dart';
 import '../../shared/segmented.dart';
 import '../grid/cell_format.dart';
 import '../grid/grid_providers.dart';
@@ -338,62 +339,60 @@ class _DateButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     // Même allure qu'un champ date : un cadre de 32 px avec la date, et une
-    // croix pour la retirer.
+    // croix pour la retirer. Le cliquer déroule le calendrier.
     return _Labelled(
       label: label,
-      child: Material(
-        color: AppColors.surface,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(6),
-          side: const BorderSide(color: AppColors.fieldBorder),
-        ),
-        child: AppInkWell(
-          borderRadius: BorderRadius.circular(6),
-          onTap: () async {
-            final picked = await showDatePicker(
-              context: context,
-              initialDate: value?.date ?? DateTime.now(),
-              firstDate: DateTime(1900),
-              lastDate: DateTime(2200),
-            );
-            if (picked != null) onChanged(DateValue.fromDateTime(picked));
-          },
-          child: Container(
-            height: 30,
-            padding: const EdgeInsets.only(left: 8),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    value == null
-                        ? 'jj/mm/aaaa'
-                        : formatCell(value, ColumnType.date),
-                    style: TextStyle(
-                      fontSize: 13,
-                      color: value == null
-                          ? AppColors.textMuted
-                          : AppColors.text,
+      child: DateDropdown(
+        value: value,
+        onChanged: onChanged,
+        anchorBuilder: (context, toggle, isOpen) => Material(
+          color: AppColors.surface,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(6),
+            side: isOpen
+                ? const BorderSide(color: AppColors.accent, width: 2)
+                : const BorderSide(color: AppColors.fieldBorder),
+          ),
+          child: AppInkWell(
+            borderRadius: BorderRadius.circular(6),
+            onTap: toggle,
+            child: Container(
+              height: 30,
+              padding: const EdgeInsets.only(left: 8),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      value == null
+                          ? 'jj/mm/aaaa'
+                          : formatCell(value, ColumnType.date),
+                      style: TextStyle(
+                        fontSize: 13,
+                        color: value == null
+                            ? AppColors.textMuted
+                            : AppColors.text,
+                      ),
                     ),
                   ),
-                ),
-                if (value != null)
-                  IconBtn(
-                    tooltip: 'Retirer la date',
-                    icon: AppIcons.close,
-                    iconSize: 12,
-                    size: 28,
-                    onPressed: () => onChanged(null),
-                  )
-                else
-                  const Padding(
-                    padding: EdgeInsets.only(right: 8),
-                    child: AppIcon(
-                      AppIcons.calendar,
-                      size: 14,
-                      color: AppColors.textSubtle,
+                  if (value != null)
+                    IconBtn(
+                      tooltip: 'Retirer la date',
+                      icon: AppIcons.close,
+                      iconSize: 12,
+                      size: 28,
+                      onPressed: () => onChanged(null),
+                    )
+                  else
+                    const Padding(
+                      padding: EdgeInsets.only(right: 8),
+                      child: AppIcon(
+                        AppIcons.calendar,
+                        size: 14,
+                        color: AppColors.textSubtle,
+                      ),
                     ),
-                  ),
-              ],
+                ],
+              ),
             ),
           ),
         ),

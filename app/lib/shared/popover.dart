@@ -21,6 +21,7 @@ class Popover extends StatefulWidget {
     required this.anchorBuilder,
     required this.panelBuilder,
     this.width = 280,
+    this.height,
     this.above = false,
     this.dx = 0,
   });
@@ -33,6 +34,13 @@ class Popover extends StatefulWidget {
   final Widget Function(BuildContext context, VoidCallback close) panelBuilder;
 
   final double width;
+
+  /// Hauteur du panneau, si elle est connue d'avance : il s'ouvre alors
+  /// au-dessus du bouton quand la place manque dessous.
+  final double? height;
+
+  /// Marge entre le bord du panneau et son contenu.
+  static const double padding = 6;
 
   /// Ouvre le panneau au-dessus du bouton plutôt qu'en dessous : pour un
   /// bouton placé en bas de la fenêtre.
@@ -55,6 +63,16 @@ class _PopoverState extends State<Popover> {
   /// Ce qui avait le focus avant l'ouverture (le champ de la barre
   /// d'édition, par exemple) : il le retrouve à la fermeture.
   FocusNode? _previous;
+
+  /// Le panneau dans lequel se trouve ce bouton, s'il y en a un (le calendrier
+  /// d'un filtre de date, dans le menu d'une colonne).
+  _PopoverState? _parent;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _parent = _PopoverScope.of(context);
+  }
 
   void _toggle() => _controller.isShowing ? _close() : _open();
 
@@ -84,6 +102,29 @@ class _PopoverState extends State<Popover> {
     super.dispose();
   }
 
+  /// Un clic dans ce panneau est aussi un clic dans ceux qui le contiennent :
+  /// il ne les ferme pas.
+  Widget _inParents(Widget panel) {
+    var child = panel;
+    for (var parent = _parent; parent != null; parent = parent._parent) {
+      child = TapRegion(groupId: parent, child: child);
+    }
+    return child;
+  }
+
+  /// Vrai si le panneau déborderait en bas de la fenêtre, et pas en haut.
+  bool _lacksRoomBelow(BuildContext context, RenderObject? box) {
+    final height = widget.height;
+    if (height == null || box is! RenderBox || !box.hasSize) return false;
+    final top = box.localToGlobal(Offset.zero).dy;
+    final bottom = box.localToGlobal(Offset(0, box.size.height)).dy;
+    // 4 px d'écart avec le bouton, 8 px avec le bord de la fenêtre, et les
+    // 2 px du cadre.
+    final needed = height + 14;
+    return bottom + needed > MediaQuery.sizeOf(context).height &&
+        top - needed >= 0;
+  }
+
   @override
   Widget build(BuildContext context) {
     return CompositedTransformTarget(
@@ -101,7 +142,8 @@ class _PopoverState extends State<Popover> {
               widget.dx;
           final toLeft =
               left + widget.width > MediaQuery.sizeOf(overlayContext).width - 8;
-          final vertical = widget.above ? 1.0 : -1.0;
+          final above = widget.above || _lacksRoomBelow(overlayContext, box);
+          final vertical = above ? 1.0 : -1.0;
           final horizontal = toLeft ? 1.0 : -1.0;
           return Stack(
             children: [
@@ -113,47 +155,54 @@ class _PopoverState extends State<Popover> {
                 followerAnchor: Alignment(horizontal, vertical),
                 // La maquette ouvre ses panneaux 4 px sous le bouton (34 px
                 // sous le haut d'un bouton de 28 px).
-                offset: Offset(toLeft ? 0 : widget.dx, widget.above ? -4 : 4),
+                offset: Offset(toLeft ? 0 : widget.dx, above ? -4 : 4),
                 child: Align(
                   alignment: Alignment(horizontal, vertical),
                   // Rien ne recouvre le reste de l'écran : un clic hors du
                   // panneau et de son bouton le ferme, et arrive quand même
                   // à ce qu'il vise.
-                  child: TapRegion(
-                    groupId: this,
-                    onTapOutside: (_) => _close(),
-                    child: CallbackShortcuts(
-                      bindings: {
-                        const SingleActivator(LogicalKeyboardKey.escape):
-                            _close,
-                      },
-                      // Le panneau prend le focus à l'ouverture : Échap le
-                      // ferme même s'il ne contient aucun champ de saisie.
-                      child: FocusScope(
-                        node: _scope,
-                        autofocus: true,
-                        child: Container(
-                          key: const Key('popover-panel'),
-                          decoration: BoxDecoration(
-                            color: AppColors.surface,
-                            borderRadius: BorderRadius.circular(8),
-                            border: Border.all(color: AppColors.headerLine),
-                            boxShadow: AppShadows.panel,
-                          ),
-                          clipBehavior: Clip.antiAlias,
-                          child: Material(
-                            type: MaterialType.transparency,
-                            child: ConstrainedBox(
-                              constraints: BoxConstraints(
-                                minWidth: widget.width,
-                                maxWidth: widget.width,
-                                maxHeight: 520,
-                              ),
-                              child: SingleChildScrollView(
-                                padding: const EdgeInsets.all(6),
-                                child: widget.panelBuilder(
-                                  overlayContext,
-                                  _close,
+                  child: _inParents(
+                    TapRegion(
+                      groupId: this,
+                      onTapOutside: (_) => _close(),
+                      child: CallbackShortcuts(
+                        bindings: {
+                          const SingleActivator(LogicalKeyboardKey.escape):
+                              _close,
+                        },
+                        // Le panneau prend le focus à l'ouverture : Échap le
+                        // ferme même s'il ne contient aucun champ de saisie.
+                        child: FocusScope(
+                          node: _scope,
+                          autofocus: true,
+                          child: Container(
+                            key: const Key('popover-panel'),
+                            decoration: BoxDecoration(
+                              color: AppColors.surface,
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(color: AppColors.headerLine),
+                              boxShadow: AppShadows.panel,
+                            ),
+                            clipBehavior: Clip.antiAlias,
+                            child: Material(
+                              type: MaterialType.transparency,
+                              child: ConstrainedBox(
+                                constraints: BoxConstraints(
+                                  minWidth: widget.width,
+                                  maxWidth: widget.width,
+                                  maxHeight: 520,
+                                ),
+                                child: SingleChildScrollView(
+                                  padding: const EdgeInsets.all(
+                                    Popover.padding,
+                                  ),
+                                  child: _PopoverScope(
+                                    state: this,
+                                    child: Builder(
+                                      builder: (context) =>
+                                          widget.panelBuilder(context, _close),
+                                    ),
+                                  ),
                                 ),
                               ),
                             ),
@@ -185,6 +234,19 @@ class _PopoverState extends State<Popover> {
       ),
     );
   }
+}
+
+/// Dit à un bouton dans quel panneau il se trouve.
+class _PopoverScope extends InheritedWidget {
+  const _PopoverScope({required this.state, required super.child});
+
+  final _PopoverState state;
+
+  static _PopoverState? of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<_PopoverScope>()?.state;
+
+  @override
+  bool updateShouldNotify(_PopoverScope old) => state != old.state;
 }
 
 /// Petite action texte, à droite d'un titre de panneau (« Tout afficher »,
