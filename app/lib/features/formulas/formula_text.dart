@@ -2,10 +2,9 @@ import 'package:excellium_core/excellium_core.dart';
 
 import '../grid/cell_format.dart';
 
-/// Texte affiché dans une cellule quand sa formule est refusée.
+/// Shown in a cell whose formula is rejected.
 const String formulaErrorMark = '#ERREUR';
 
-/// Message en clair pour une formule refusée.
 String formulaErrorMessage(FormulaError error) {
   final detail = error.detail;
   return switch (error.code) {
@@ -38,23 +37,22 @@ String formulaErrorMessage(FormulaError error) {
   };
 }
 
-/// Texte d'un résultat de formule ; « – » quand il n'y a rien à calculer.
+/// "–" when there is nothing to compute.
 String formulaValueText(double? value, FormulaUnit unit) {
   final cell = formulaAsCell(value, unit);
   return cell == null ? '–' : formatCell(cell.value, cell.type);
 }
 
-/// Ce qu'une case de calcul affiche.
 typedef CalcDisplay = ({
   String text,
 
-  /// Vrai pour le résultat d'un calcul (affiché en gras).
+  /// A calculation result is shown in bold.
   bool isValue,
 
-  /// Vrai pour un seul nombre, aligné à droite comme dans la table.
+  /// A single number is right-aligned, as in the table.
   bool isNumber,
 
-  /// Renseigné quand le calcul est refusé.
+  /// Only set when the calculation is rejected.
   FormulaError? error,
 });
 

@@ -4,8 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../shared/providers.dart';
 import '../grid/grid_providers.dart';
 
-/// La vue en cours sur une feuille : affichage, tri, filtres et colonnes
-/// masquées. Elle vit en mémoire ; l'utilisateur peut l'enregistrer.
+/// The current view of a sheet. It lives in memory; the user can save it.
 final viewSpecProvider =
     NotifierProvider.family<ViewSpecNotifier, ViewSpec, SheetId>(
       ViewSpecNotifier.new,
@@ -23,13 +22,12 @@ class ViewSpecNotifier extends Notifier<ViewSpec> {
 
   void reset() => state = ViewSpec.full;
 
-  /// Retire le tri, les filtres et réaffiche les colonnes, sans changer
-  /// d'affichage.
+  /// Also shows the hidden columns again, but keeps the layout.
   void clearCriteria() => state = ViewSpec(layout: state.layout);
 
   void setLayout(ViewLayout layout) => state = state.copyWith(layout: layout);
 
-  /// Trie sur [columnId] ; redemander le même tri le retire.
+  /// Requesting the same sort again removes it.
   void toggleSort(ColumnId columnId, {required bool ascending}) {
     final same = state.query.sort == SortSpec(columnId, ascending: ascending);
     state = state.copyWith(
@@ -43,7 +41,7 @@ class ViewSpecNotifier extends Notifier<ViewSpec> {
   void clearSort() =>
       state = state.copyWith(query: RowQuery(filters: state.query.filters));
 
-  /// Pose un filtre sur une colonne ; `null` le retire.
+  /// `null` removes the filter.
   void setFilter(ColumnId columnId, FilterSpec? filter) {
     final filters = Map<ColumnId, FilterSpec>.of(state.query.filters);
     if (filter == null) {
@@ -68,22 +66,20 @@ class ViewSpecNotifier extends Notifier<ViewSpec> {
 
   void showAllColumns() => state = state.copyWith(hiddenColumnIds: const []);
 
-  /// Regroupe les lignes selon une colonne ; `null` retire le regroupement.
+  /// `null` removes the grouping.
   void setGroupBy(ColumnId? columnId) => state = columnId == null
       ? state.copyWith(clearGroupBy: true)
       : state.copyWith(groupBy: columnId);
 
-  /// Retire toute mention d'une colonne supprimée : tri, filtre, masquage,
-  /// clé d'affichage.
+  /// Meant for a deleted column.
   void forgetColumn(ColumnId columnId) => state = state.withoutColumn(columnId);
 }
 
-/// Les vues enregistrées d'une feuille.
 final savedViewsProvider = StreamProvider.family<List<SavedView>, SheetId>(
   (ref, sheetId) => ref.watch(storeProvider).views.watchViews(sheetId),
 );
 
-/// La vue enregistrée qui correspond à la vue en cours, s'il y en a une.
+/// The saved view that matches the current view, if any.
 final matchedViewProvider = Provider.family<SavedView?, SheetId>((
   ref,
   sheetId,
@@ -96,8 +92,7 @@ final matchedViewProvider = Provider.family<SavedView?, SheetId>((
   return null;
 });
 
-/// Les colonnes affichées : toutes sauf celles masquées par la vue. Il reste
-/// toujours au moins une colonne.
+/// There is always at least one visible column.
 final visibleColumnsProvider = Provider.family<List<ColumnDef>, SheetId>((
   ref,
   sheetId,
@@ -113,7 +108,7 @@ final visibleColumnsProvider = Provider.family<List<ColumnDef>, SheetId>((
   return visible.isEmpty && columns.isNotEmpty ? [columns.first] : visible;
 });
 
-/// Les lignes affichées, filtrées et triées par la vue.
+/// Filtered and sorted by the view.
 final visibleRowsProvider = Provider.family<List<SheetRow>, SheetId>((
   ref,
   sheetId,
@@ -125,7 +120,7 @@ final visibleRowsProvider = Provider.family<List<SheetRow>, SheetId>((
   );
   if (query.isEmpty) return rows;
 
-  // Un tri sur une colonne Référence se fait sur les libellés affichés.
+  // A sort on a Reference column uses the displayed labels.
   ReferenceLabel? label;
   final sortId = query.sort?.columnId;
   for (final column in columns) {
@@ -135,7 +130,7 @@ final visibleRowsProvider = Provider.family<List<SheetRow>, SheetId>((
       label = (id) => labels[id] ?? '';
     }
   }
-  // Une colonne Formule se trie et se filtre sur ses valeurs calculées.
+  // A Formula column is sorted and filtered on its computed values.
   final formulas = ref.watch(sheetFormulasProvider(sheetId));
   return applyRowQuery(
     rows,
@@ -146,8 +141,8 @@ final visibleRowsProvider = Provider.family<List<SheetRow>, SheetId>((
   );
 });
 
-/// La colonne selon laquelle la grille est regroupée, si la vue en demande
-/// une et qu'elle s'y prête (Catégorie ou Référence, affichage Grille).
+/// `null` unless the view groups by a suitable column (Category or Reference,
+/// Grid layout).
 final groupColumnProvider = Provider.family<ColumnDef?, SheetId>((
   ref,
   sheetId,
@@ -161,7 +156,7 @@ final groupColumnProvider = Provider.family<ColumnDef?, SheetId>((
   return null;
 });
 
-/// Les groupes de la grille, ou `null` sans regroupement.
+/// `null` without grouping.
 final rowGroupsProvider = Provider.family<List<RowGroup>?, SheetId>((
   ref,
   sheetId,
@@ -173,7 +168,7 @@ final rowGroupsProvider = Provider.family<List<RowGroup>?, SheetId>((
     column: column,
     shown: ref.watch(visibleRowsProvider(sheetId)),
     all: ref.watch(rowsProvider(sheetId)).value ?? const [],
-    // Les groupes d'une référence suivent l'ordre de la feuille liée.
+    // The groups of a reference follow the order of the linked sheet.
     referenceOrder: target == null
         ? const []
         : [
@@ -188,8 +183,8 @@ final rowGroupsProvider = Provider.family<List<RowGroup>?, SheetId>((
   );
 });
 
-/// Les groupes repliés, par colonne et clé de groupe. État d'affichage, gardé
-/// le temps de la session.
+/// Identified by column and group key. Display state, only kept for the
+/// session.
 final collapsedGroupsProvider = NotifierProvider<CollapsedGroups, Set<String>>(
   CollapsedGroups.new,
 );
@@ -207,9 +202,8 @@ class CollapsedGroups extends Notifier<Set<String>> {
   }
 }
 
-/// La colonne qui sert de clé à l'affichage en cours : étapes d'un kanban ou
-/// date d'un calendrier. À défaut de choix valide, la première colonne du bon
-/// type.
+/// Steps of a kanban or date of a calendar. Without a valid choice, the first
+/// column of the right type.
 final layoutKeyColumnProvider = Provider.family<ColumnDef?, SheetId>((
   ref,
   sheetId,

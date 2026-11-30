@@ -1,9 +1,7 @@
 import 'package:excellium_core/excellium_core.dart';
 
-/// Texte affiché dans la grille pour une valeur de cellule.
-///
-/// C'est de la présentation : la valeur stockée ne change pas. Un nombre
-/// peut avoir un nombre fixe de [decimals] et le symbole € ([currency]).
+/// Presentation only: the stored value does not change. [currency] adds the €
+/// symbol.
 String formatCell(
   CellValue? value,
   ColumnType type, {
@@ -33,8 +31,7 @@ String _formatDuration(Duration duration) {
   return '$hours h ${minutes.toString().padLeft(2, '0')}';
 }
 
-/// Un nombre tel qu'affiché : milliers séparés, [decimals] décimales
-/// (sinon sans zéros inutiles), suivi de « % » ou de « € ».
+/// Thousands are separated; without [decimals], there are no trailing zeros.
 String formatAmount(
   double number, {
   bool percent = false,
@@ -47,7 +44,7 @@ String formatAmount(
   return text;
 }
 
-/// « 1234567,5 » devient « 1 234 567,5 ».
+/// "1234567,5" becomes "1 234 567,5".
 String _groupThousands(double number, [int? places]) {
   final plain = places == null
       ? formatNumber(number.abs())

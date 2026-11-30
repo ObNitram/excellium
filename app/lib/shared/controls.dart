@@ -5,8 +5,8 @@ import 'app_icons.dart';
 import 'app_ink_well.dart';
 import 'pixel_lines.dart';
 
-/// Bouton carré de 32 px des barres (gras, alignement, effacer…). Allumé, il
-/// prend la teinte d'accent.
+/// Square 32 px button of the bars (bold, alignment, clear…). When on, it takes
+/// the accent tint.
 class IconBtn extends StatelessWidget {
   const IconBtn({
     super.key,
@@ -26,16 +26,16 @@ class IconBtn extends StatelessWidget {
   final VoidCallback? onPressed;
   final AppIconData? icon;
 
-  /// Contenu à la place d'une icône, par exemple la lettre « G » du gras.
+  /// Replaces the icon, for example with the letter "G" of the bold button.
   final Widget? child;
 
-  /// `null` pour un simple bouton, vrai ou faux pour un interrupteur.
+  /// `null` for a plain button, `true` or `false` for a toggle.
   final bool? on;
   final double size;
   final double iconSize;
   final Color color;
 
-  /// Bouton à bordure, sur fond blanc (− et + de la barre d'édition).
+  /// With a border on a white background (− and + of the edit bar).
   final bool bordered;
   final Color hoverColor;
 
@@ -86,8 +86,8 @@ class IconBtn extends StatelessWidget {
   }
 }
 
-/// Bouton de 32 px de haut avec libellé et flèche, qui ouvre un panneau (zoom,
-/// police, taille, type d'une colonne).
+/// 32 px high button with a label and an arrow, which opens a panel (zoom,
+/// font, size, column type).
 class DropButton extends StatelessWidget {
   const DropButton({
     super.key,
@@ -103,7 +103,7 @@ class DropButton extends StatelessWidget {
   final String label;
   final VoidCallback onPressed;
 
-  /// Largeur fixe (la police) ; sinon celle du libellé.
+  /// Defaults to the width of the label.
   final double? width;
   final AppIconData? icon;
   final Color color;
@@ -115,7 +115,8 @@ class DropButton extends StatelessWidget {
       child: Semantics(
         button: true,
         label: tooltip,
-        // Sans ce Material, le survol serait peint sous le fond de la barre.
+        // Without this Material, the hover would be painted under the
+        // background of the bar.
         child: Material(
           type: MaterialType.transparency,
           child: AppInkWell(
@@ -153,7 +154,6 @@ class DropButton extends StatelessWidget {
   }
 }
 
-/// Trait vertical de 20 px qui sépare deux groupes de boutons.
 class VSeparator extends StatelessWidget {
   const VSeparator({super.key});
 
@@ -162,7 +162,7 @@ class VSeparator extends StatelessWidget {
       const VLine(color: AppColors.headerLine, height: 20);
 }
 
-/// Case à cocher de 15 px, comme celles de la maquette.
+/// Looks like those of the mockup.
 class AppCheckbox extends StatelessWidget {
   const AppCheckbox({super.key, required this.value, this.onChanged});
 
@@ -203,7 +203,7 @@ class AppCheckbox extends StatelessWidget {
   }
 }
 
-/// Interrupteur de 30 × 18 px des cellules Booléen.
+/// Used by the Boolean cells.
 class AppSwitch extends StatelessWidget {
   const AppSwitch({super.key, required this.value, this.onChanged});
 
@@ -246,7 +246,6 @@ class AppSwitch extends StatelessWidget {
   }
 }
 
-/// Pastille de catégorie : 20 px de haut, fond teinté.
 class CategoryPill extends StatelessWidget {
   const CategoryPill(this.label, {super.key, this.height = 20});
 
@@ -276,9 +275,7 @@ class CategoryPill extends StatelessWidget {
   }
 }
 
-/// Ligne d'un panneau avec case à cocher : icône de type, libellé et
-/// précision à droite (colonnes affichées, colonnes de recherche, valeurs
-/// d'un filtre).
+/// Panel row (displayed columns, search columns, filter values).
 class CheckRow extends StatelessWidget {
   const CheckRow({
     super.key,
@@ -344,13 +341,13 @@ class CheckRow extends StatelessWidget {
   }
 }
 
-/// Poignée de redimensionnement : au survol, un trait d'accent de 3 px
-/// signale qu'on peut tirer, comme dans la maquette.
+/// On hover, a 3 px accent line signals that it can be dragged, as in the
+/// mockup.
 class ResizeGrip extends StatefulWidget {
   const ResizeGrip({super.key, required this.vertical, required this.child});
 
-  /// Vrai pour régler une largeur (trait vertical à droite), faux pour une
-  /// hauteur (trait horizontal en bas).
+  /// `true` resizes a width (vertical line on the right), `false` a height
+  /// (horizontal line at the bottom).
   final bool vertical;
   final Widget child;
 
@@ -389,8 +386,8 @@ class _ResizeGripState extends State<ResizeGrip> {
   }
 }
 
-/// Encadré en pointillés des messages d'affichage (« Aucune colonne de type
-/// Date… ») : 20 px de marge, bord de 1 px, coins de 8 px.
+/// Frame of the messages that replace a layout ("Aucune colonne de type
+/// Date…").
 class DashedBox extends StatelessWidget {
   const DashedBox({super.key, required this.child, this.maxWidth = 440});
 
@@ -430,7 +427,7 @@ class _DashedBorder extends CustomPainter {
       ..color = AppColors.fieldBorder
       ..style = PaintingStyle.stroke
       ..strokeWidth = 1;
-    // Tirets de 3 px séparés de 3 px, comme le pointillé d'un navigateur.
+    // 3 px dashes separated by 3 px, like the dashed border of a browser.
     for (final metric in outline.computeMetrics()) {
       for (double d = 0; d < metric.length; d += 6) {
         canvas.drawPath(metric.extractPath(d, d + 3), paint);

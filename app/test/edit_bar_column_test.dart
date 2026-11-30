@@ -15,9 +15,9 @@ import 'package:material_ui/material_ui.dart';
 
 import 'support.dart';
 
-/// Dans la barre d'édition, appuyer sur le nom ou le type de la colonne les
-/// modifie. En mode Linux et à la souris, où un champ rend le focus dès qu'on
-/// clique ailleurs.
+/// In the edit bar, pressing the name or the type of the column changes them.
+/// In Linux mode and with the mouse, where a field gives up focus as soon as
+/// there is a click elsewhere.
 void main() {
   late Workbook book;
   late ProviderContainer container;
@@ -96,7 +96,7 @@ void main() {
     await click(tester, cell(await at('Échéance', 3)));
     expect(editReference('Échéance:3'), findsOne);
     expect(inBar('Date'), findsOne);
-    // Le nom n'est écrit qu'une fois dans la barre.
+    // The name is written only once in the bar.
     expect(inBar('Échéance'), findsOne);
   }, variant: linux);
 
@@ -216,7 +216,7 @@ void main() {
       await rename('Quatre');
       await click(tester, typeButton);
       await expectName('Quatre', 'type');
-      // Le même clic a déroulé la liste.
+      // The same click dropped down the list.
       expect(panel, findsOne);
       await click(tester, typeButton);
 
@@ -367,7 +367,7 @@ void main() {
 
       expect(panel, findsNothing);
       expect(canUndo(tester), isFalse);
-      // La saisie en cours n'est ni validée ni perdue.
+      // The current input is neither confirmed nor lost.
       expect(await book.cell(0, 'Budget'), const NumberValue(1200));
       expect(editable(tester, barField()).controller.text, '13');
     }, variant: linux);
@@ -408,7 +408,7 @@ void main() {
       );
       expect(editable(tester, formula).focusNode.hasFocus, isTrue);
 
-      // De là, on peut aussi en changer.
+      // From there, it can also be changed.
       await click(tester, typeButton);
       await click(tester, inPanel('Texte'));
       expect((await book.column('Tâche')).type, ColumnType.text);
@@ -449,8 +449,8 @@ void main() {
   }, variant: linux);
 
   testWidgets('le nom et le type réagissent au survol', (tester) async {
-    /// La couleur réellement affichée en [at] : un survol peint sous un fond
-    /// opaque existe, mais ne se voit pas.
+    /// The color actually displayed, read from the image: a hover painted under
+    /// an opaque background exists, but cannot be seen.
     Future<Color> pixel(Offset at) async {
       final layer = tester.binding.renderViews.first.debugLayer! as OffsetLayer;
       final color = await tester.runAsync(() async {

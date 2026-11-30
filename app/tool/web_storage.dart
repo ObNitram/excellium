@@ -2,15 +2,15 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-/// Télécharge dans `web/` les deux fichiers dont Drift a besoin dans un
-/// navigateur, aux versions inscrites dans `pubspec.lock` :
+/// Downloads into `web/` the two files Drift needs in a browser, in the
+/// versions written in `pubspec.lock`:
 ///
-/// - `sqlite3.wasm` : SQLite compilé en WebAssembly ;
-/// - `drift_worker.js` : le script qui tient la base ouverte pour tous les
-///   onglets de l'application.
+/// - `sqlite3.wasm`: SQLite compiled to WebAssembly;
+/// - `drift_worker.js`: the script that keeps the database open for all the
+///   tabs of the application.
 ///
-/// À relancer après un changement de version de `drift` ou de `sqlite3` ;
-/// `test/web_storage_test.dart` échoue tant que ce n'est pas fait.
+/// Must be run again after changing the version of `drift` or `sqlite3`;
+/// `test/web_storage_test.dart` fails until then.
 ///
 /// ```bash
 /// cd app && dart run tool/web_storage.dart
@@ -36,7 +36,7 @@ Future<void> main() async {
   );
 }
 
-/// Un fichier publié avec chaque version d'un paquet, à copier dans `web/`.
+/// A file published with each version of a package, to be copied into `web/`.
 final class WebStorageFile {
   const WebStorageFile(
     this.name, {
@@ -45,16 +45,17 @@ final class WebStorageFile {
     this.header = const [],
   });
 
-  /// Nom du fichier dans `web/`, celui que donne `lib/bootstrap/storage.dart`.
+  /// File name inside `web/`, the one given by `lib/bootstrap/storage.dart`.
   final String name;
 
-  /// Paquet dont la version décide du fichier à prendre.
+  /// The package whose version decides which file to take.
   final String package;
 
-  /// Dépôt GitHub qui publie le fichier, sous l'étiquette `paquet-version`.
+  /// The GitHub repository that publishes the file, under the `package-version`
+  /// tag.
   final String repository;
 
-  /// Premiers octets attendus, quand le format en impose.
+  /// First expected bytes, when the format requires some.
   final List<int> header;
 
   Uri url(String version) => Uri.https(
@@ -62,7 +63,7 @@ final class WebStorageFile {
     '/$repository/releases/download/$package-$version/$name',
   );
 
-  /// Écarte une page d'erreur enregistrée à la place du fichier.
+  /// Rules out an error page saved in place of the file.
   bool looksValid(List<int> bytes) {
     if (bytes.length < 1024) return false;
     for (var i = 0; i < header.length; i++) {
@@ -77,7 +78,7 @@ const webStorageFiles = [
     'sqlite3.wasm',
     package: 'sqlite3',
     repository: 'simolus3/sqlite3.dart',
-    // « \0asm » : début de tout module WebAssembly.
+    // "\0asm": the start of every WebAssembly module.
     header: [0x00, 0x61, 0x73, 0x6d],
   ),
   WebStorageFile(
@@ -87,13 +88,12 @@ const webStorageFiles = [
   ),
 ];
 
-/// Versions pour lesquelles les fichiers de `web/` ont été téléchargés.
+/// Versions for which the files of `web/` were downloaded.
 const versionsPath = 'tool/web_storage.json';
 
-/// Versions de `drift` et de `sqlite3` retenues par `pubspec.lock`.
+/// Versions of `drift` and `sqlite3` kept by `pubspec.lock`.
 ///
-/// Le fichier est celui de l'espace de travail, un dossier au-dessus de
-/// l'application.
+/// It is that of the workspace, one folder above the application.
 Map<String, String> lockedVersions() {
   final lock = File('../pubspec.lock').readAsStringSync();
   return {

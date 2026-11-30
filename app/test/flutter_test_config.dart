@@ -4,13 +4,10 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-/// Charge les vraies polices avant les tests d'interface.
-///
-/// Par défaut, les tests de widgets utilisent une police factice dont chaque
-/// caractère est un carré : les largeurs de texte n'ont alors rien à voir
-/// avec l'application réelle, et les débordements signalés sont faux. Les
-/// polices viennent du SDK Flutter ; si elles sont introuvables, les tests
-/// tournent avec la police factice.
+/// By default, widget tests use a dummy font whose characters are all squares:
+/// text widths then have nothing to do with the actual application, and the
+/// reported overflows are wrong. The fonts come from the Flutter SDK; if they
+/// cannot be found, the tests run with the dummy font.
 Future<void> testExecutable(FutureOr<void> Function() testMain) async {
   TestWidgetsFlutterBinding.ensureInitialized();
   final root = Platform.environment['FLUTTER_ROOT'];

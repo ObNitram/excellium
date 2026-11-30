@@ -6,108 +6,103 @@ import '../model/sheet.dart';
 import '../model/style.dart';
 import '../model/view.dart';
 
-/// Interfaces de stockage (« ports »).
+/// Storage ports.
 ///
-/// Le cœur métier et l'application ne connaissent que ces interfaces. Chaque
-/// moteur de stockage (SQLite via Drift aujourd'hui, un serveur demain) en
-/// fournit une implémentation, vérifiée par la suite de tests de contrat du
-/// paquet `excellium_store_contract`.
+/// The core and the application only know these interfaces. Each storage engine
+/// (SQLite through Drift today, a server tomorrow) provides an implementation,
+/// checked by the contract test suite of the `excellium_store_contract`
+/// package.
 ///
-/// Les flux `watch…` émettent l'état courant dès l'abonnement, puis à chaque
-/// modification.
+/// The `watch…` streams emit the current state on subscription, then on every
+/// change.
 
-/// Les feuilles du classeur, triées par rang.
+/// Sheets are sorted by position.
 abstract interface class SheetRepository {
   Stream<List<Sheet>> watchSheets();
 
   Future<List<Sheet>> getSheets();
 
-  /// Crée une feuille en dernière position.
+  /// The sheet is placed last.
   Future<Sheet> createSheet({required String name});
 
   Future<void> renameSheet(SheetId id, String name);
 
-  /// Réordonne les feuilles ; [orderedIds] doit contenir tous les identifiants.
+  /// [orderedIds] must contain every identifier.
   Future<void> reorderSheets(List<SheetId> orderedIds);
 
-  /// Supprime la feuille avec ses colonnes, ses lignes et ses cellules.
+  /// Also deletes its columns, rows and cells.
   Future<void> deleteSheet(SheetId id);
 }
 
-/// Les colonnes d'une feuille, triées par rang.
+/// Columns are sorted by position.
 abstract interface class ColumnRepository {
   Stream<List<ColumnDef>> watchColumns(SheetId sheetId);
 
   Future<List<ColumnDef>> getColumns(SheetId sheetId);
 
-  /// Ajoute une colonne en dernière position.
+  /// The column is placed last.
   Future<ColumnDef> addColumn(
     SheetId sheetId, {
     String name = '',
     ColumnType type = ColumnType.text,
   });
 
-  /// Enregistre le nom, le type, la largeur, le style, les catégories et les
-  /// paramètres de [column]. Le rang se change avec [reorderColumns].
+  /// Saves everything except the position, which is changed with
+  /// [reorderColumns].
   Future<void> updateColumn(ColumnDef column);
 
-  /// Réordonne les colonnes ; [orderedIds] doit contenir tous les identifiants
-  /// de la feuille.
+  /// [orderedIds] must contain every identifier of the sheet.
   Future<void> reorderColumns(SheetId sheetId, List<ColumnId> orderedIds);
 
-  /// Supprime la colonne et les cellules qu'elle contient.
+  /// Also deletes the cells it contains.
   Future<void> deleteColumn(ColumnId id);
 }
 
-/// Les lignes d'une feuille et leurs cellules, triées par rang.
+/// Rows are sorted by position.
 abstract interface class RowRepository {
   Stream<List<SheetRow>> watchRows(SheetId sheetId);
 
   Future<List<SheetRow>> getRows(SheetId sheetId);
 
-  /// Ajoute une ligne vide en dernière position.
+  /// The row is placed last.
   Future<SheetRow> addRow(SheetId sheetId);
 
-  /// Écrit une cellule ; `null` la vide.
+  /// `null` empties the cell.
   Future<void> setCell(RowId rowId, ColumnId columnId, CellValue? value);
 
-  /// Écrit le style propre à une cellule ; `null` ou un style vide le retire.
+  /// `null` or an empty style removes the style of the cell.
   Future<void> setCellStyle(RowId rowId, ColumnId columnId, CellStyle? style);
 
-  /// Règle la hauteur d'une ligne ; `null` rétablit la hauteur par défaut.
+  /// `null` restores the default height.
   Future<void> setRowHeight(RowId rowId, double? height);
 
-  /// Supprime la ligne et ses cellules.
+  /// Also deletes its cells.
   Future<void> deleteRow(RowId id);
 }
 
-/// Les vues enregistrées d'une feuille, triées par rang.
+/// Views are sorted by position.
 abstract interface class ViewRepository {
   Stream<List<SavedView>> watchViews(SheetId sheetId);
 
   Future<List<SavedView>> getViews(SheetId sheetId);
 
-  /// Enregistre une nouvelle vue en dernière position.
+  /// The view is placed last.
   Future<SavedView> createView(
     SheetId sheetId, {
     required String name,
     required ViewSpec spec,
   });
 
-  /// Enregistre le nom et le contenu de [view]. Le rang ne change pas.
+  /// Saves the name and the content of [view], but not its position.
   Future<void> updateView(SavedView view);
 
   Future<void> deleteView(ViewId id);
 }
 
-/// Copie de tout le contenu d'un classeur, prise par [ExcelliumStore.snapshot]
-/// pour pouvoir annuler une modification.
-///
-/// Son contenu est propre à chaque moteur de stockage : seul celui qui l'a
-/// prise sait la restaurer.
+/// Its content is specific to each storage engine: only the store that took it,
+/// with [ExcelliumStore.snapshot], can restore it.
 abstract interface class WorkbookSnapshot {}
 
-/// Point d'entrée d'un moteur de stockage.
 abstract interface class ExcelliumStore {
   SheetRepository get sheets;
 
@@ -117,20 +112,19 @@ abstract interface class ExcelliumStore {
 
   ViewRepository get views;
 
-  /// Exécute [action] de façon atomique : tout est enregistré, ou rien.
+  /// Runs [action] atomically: either everything is saved, or nothing.
   ///
-  /// Deux transactions ne se mélangent pas : la seconde attend la fin de la
-  /// première, et lit ce qu'elle a écrit. Une transaction ouverte dans une
-  /// autre en fait partie.
+  /// Two transactions never interleave: the second one waits for the end of the
+  /// first, and reads what it wrote. A transaction opened within another one is
+  /// part of it.
   Future<T> transaction<T>(Future<T> Function() action);
 
-  /// Copie tout le classeur : feuilles, colonnes, lignes, cellules, styles
-  /// et vues enregistrées.
+  /// Covers the whole workbook, including the styles and the saved views.
   Future<WorkbookSnapshot> snapshot();
 
-  /// Remet le classeur exactement dans l'état de [snapshot], identifiants
-  /// compris, et prévient les flux ouverts. [snapshot] doit venir de ce même
-  /// stockage.
+  /// Puts the workbook back exactly in the state of [snapshot], identifiers
+  /// included, and notifies the open streams. [snapshot] must come from this
+  /// same store.
   Future<void> restore(WorkbookSnapshot snapshot);
 
   Future<void> close();

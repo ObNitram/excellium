@@ -6,10 +6,10 @@ import '../../shared/app_ink_well.dart';
 import '../../shared/controls.dart';
 import '../../shared/popover.dart';
 
-/// Couleur proposée, avec son nom pour l'infobulle et l'accessibilité.
+/// [name] is meant for the tooltip and for accessibility.
 typedef NamedColor = ({int value, String name});
 
-/// Couleurs du texte, foncées pour rester lisibles sur fond blanc.
+/// Dark, to stay readable on a white background.
 const List<NamedColor> textColors = [
   (value: 0xFF1C2026, name: 'Noir'),
   (value: 0xFF5A6270, name: 'Gris'),
@@ -21,7 +21,7 @@ const List<NamedColor> textColors = [
   (value: 0xFF6B3FA0, name: 'Violet'),
 ];
 
-/// Couleurs de fond, claires pour que le texte reste lisible.
+/// Light, so that the text stays readable.
 const List<NamedColor> fillColors = [
   (value: 0xFFF4F5F7, name: 'Gris clair'),
   (value: 0xFFE3E6EA, name: 'Gris'),
@@ -33,8 +33,8 @@ const List<NamedColor> fillColors = [
   (value: 0xFFF0E8F8, name: 'Violet clair'),
 ];
 
-/// Bouton « couleur du texte » (un A souligné de la couleur) ou
-/// « couleur de remplissage » (une goutte), qui ouvre une palette.
+/// Either "text color" (an A underlined with the color) or "fill color" (a
+/// drop).
 class ColorButton extends StatelessWidget {
   const ColorButton.text({
     super.key,
@@ -50,17 +50,17 @@ class ColorButton extends StatelessWidget {
 
   final bool fill;
 
-  /// La couleur actuelle ; `null` : celle par défaut.
+  /// `null` means the default color.
   final int? current;
 
-  /// Reçoit la couleur choisie, ou `null` pour revenir à celle par défaut.
+  /// Receives `null` to go back to the default color.
   final ValueChanged<int?> onPicked;
 
   @override
   Widget build(BuildContext context) {
     final title = fill ? 'Couleur de remplissage' : 'Couleur du texte';
-    // Le trait sous le bouton montre la couleur en cours ; un remplissage
-    // absent est un trait blanc bordé de gris.
+    // The line below the button shows the current color; without a fill, it is
+    // white with a gray border.
     final swatch = Container(
       width: 14,
       height: 3,

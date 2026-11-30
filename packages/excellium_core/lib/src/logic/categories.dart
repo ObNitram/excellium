@@ -2,9 +2,8 @@ import '../model/cell_value.dart';
 import '../model/column.dart';
 import '../model/row.dart';
 
-/// Catégories proposées pour une colonne : celles définies sur la colonne,
-/// dans leur ordre, puis celles seulement présentes dans les cellules, dans
-/// l'ordre où on les rencontre.
+/// Ordered: first the categories defined on the column, then those found only
+/// in cells, in order of appearance.
 List<String> categoriesOf(ColumnDef column, Iterable<SheetRow> rows) {
   final result = <String>[];
   final seen = <String>{};
@@ -21,10 +20,8 @@ List<String> categoriesOf(ColumnDef column, Iterable<SheetRow> rows) {
   return result;
 }
 
-/// Ajoute ou retire [category] d'une cellule de catégorie.
-///
-/// Dans une colonne à catégorie unique, choisir une autre catégorie remplace
-/// la précédente, et rechoisir la même vide la cellule.
+/// In a single-category column, picking another category replaces the previous
+/// one, and picking the same one again empties the cell.
 CellValue? toggleCategory(
   CellValue? current,
   String category, {

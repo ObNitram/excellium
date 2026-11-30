@@ -1,24 +1,21 @@
 import '../model/cell_value.dart';
 import '../model/column.dart';
 
-/// Raison pour laquelle une saisie a été refusée. L'interface se charge du
-/// message affiché.
 enum CellInputError {
   notANumber,
   notADate,
   notADuration,
   notABoolean,
 
-  /// Le type ne se saisit pas au clavier (une référence se choisit).
+  /// The type is not entered with the keyboard (a reference is picked).
   notTypable,
 }
 
-/// Résultat de l'interprétation d'une saisie.
 sealed class CellInputResult {
   const CellInputResult();
 }
 
-/// Saisie acceptée ; [value] vaut `null` quand la saisie vide la cellule.
+/// [value] is `null` when the input empties the cell.
 final class CellInputOk extends CellInputResult {
   const CellInputOk(this.value);
 
@@ -31,10 +28,8 @@ final class CellInputRejected extends CellInputResult {
   final CellInputError error;
 }
 
-/// Interprète un texte saisi par l'utilisateur selon le type de la colonne.
-///
-/// Les conventions sont françaises : virgule décimale, dates `JJ/MM/AAAA`,
-/// durées `1:30`, `1 h 30` ou `45 min`.
+/// Follows French conventions: decimal comma, `DD/MM/YYYY` dates, durations
+/// such as `1:30`, `1 h 30` or `45 min`.
 CellInputResult parseCellInput(ColumnType type, String input) {
   final text = input.trim();
   if (text.isEmpty) return const CellInputOk(null);
@@ -87,8 +82,7 @@ CellInputResult parseCellInput(ColumnType type, String input) {
   }
 }
 
-/// Texte à placer dans un champ de saisie pour modifier [value]. C'est
-/// l'inverse de [parseCellInput] ; une référence n'a pas de forme texte.
+/// Inverse of [parseCellInput]. A reference has no text form.
 String cellInputText(CellValue? value) => switch (value) {
   null => '',
   TextValue(:final text) => text,
@@ -102,7 +96,7 @@ String cellInputText(CellValue? value) => switch (value) {
   ReferenceValue() => '',
 };
 
-/// Écrit un nombre avec la virgule décimale et sans zéros inutiles.
+/// French convention: decimal comma, without trailing zeros.
 String formatNumber(double number) {
   if (number == number.roundToDouble() && number.abs() < 1e15) {
     return number.toInt().toString();
@@ -110,9 +104,7 @@ String formatNumber(double number) {
   return number.toString().replaceAll('.', ',');
 }
 
-/// Convertit une valeur vers un autre type de colonne, par exemple quand
-/// l'utilisateur change le type. Renvoie `null` si la valeur n'a pas de sens
-/// dans le nouveau type.
+/// Returns `null` if the value makes no sense in the new type.
 CellValue? convertCellValue(CellValue? value, ColumnType target) {
   if (value == null) return null;
   if (value.fits(target)) return value;
@@ -149,25 +141,31 @@ DateValue? _parseDate(String input) {
 Duration? _parseDuration(String input) {
   final text = input.toLowerCase().replaceAll(RegExp(r'[\s  ]'), '');
 
-  // 1:30
-  var match = RegExp(r'^(\d+):(\d{1,2})$').firstMatch(text);
-  if (match != null) {
-    final minutes = int.parse(match.group(2)!);
+  final hoursColonMinutes = RegExp(r'^(\d+):(\d{1,2})$').firstMatch(text);
+  if (hoursColonMinutes != null) {
+    final minutes = int.parse(hoursColonMinutes.group(2)!);
     if (minutes > 59) return null;
-    return Duration(hours: int.parse(match.group(1)!), minutes: minutes);
+    return Duration(
+      hours: int.parse(hoursColonMinutes.group(1)!),
+      minutes: minutes,
+    );
   }
 
-  // 1h30, 1h, 2h05
-  match = RegExp(r'^(\d+)h(\d{1,2})?(?:min|m)?$').firstMatch(text);
-  if (match != null) {
-    final minutes = int.parse(match.group(2) ?? '0');
+  final hoursWithOptionalMinutes = RegExp(r'^(\d+)h(\d{1,2})?(?:min|m)?$')
+      .firstMatch(text);
+  if (hoursWithOptionalMinutes != null) {
+    final minutes = int.parse(hoursWithOptionalMinutes.group(2) ?? '0');
     if (minutes > 59) return null;
-    return Duration(hours: int.parse(match.group(1)!), minutes: minutes);
+    return Duration(
+      hours: int.parse(hoursWithOptionalMinutes.group(1)!),
+      minutes: minutes,
+    );
   }
 
-  // 45min, 45m
-  match = RegExp(r'^(\d+)(?:min|m)$').firstMatch(text);
-  if (match != null) return Duration(minutes: int.parse(match.group(1)!));
+  final minutesOnly = RegExp(r'^(\d+)(?:min|m)$').firstMatch(text);
+  if (minutesOnly != null) {
+    return Duration(minutes: int.parse(minutesOnly.group(1)!));
+  }
 
   return null;
 }

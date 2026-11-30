@@ -5,8 +5,8 @@ import 'package:material_ui/material_ui.dart';
 import '../../shared/confirm.dart';
 import '../../shared/providers.dart';
 
-/// Supprime [sheet] après confirmation. Le message annonce ce qui sera perdu,
-/// y compris dans les autres feuilles.
+/// Asks for confirmation. The message announces what will be lost, including in
+/// the other sheets.
 Future<void> deleteSheet(
   BuildContext context,
   WidgetRef ref,
@@ -15,7 +15,7 @@ Future<void> deleteSheet(
   final store = ref.read(storeProvider);
   final service = ref.read(workbookServiceProvider);
 
-  // Colonnes Référence des autres feuilles qui visent celle-ci.
+  // Reference columns of other sheets that target this one.
   final linked = <String>[];
   for (final other in await store.sheets.getSheets()) {
     if (other.id == sheet.id) continue;

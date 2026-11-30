@@ -1,34 +1,33 @@
 import 'package:material_ui/material_ui.dart';
 
-/// Champs de saisie qui écrivent dans le classeur : la barre d'édition, les
-/// éditeurs de formule et de case de calcul.
+/// Input fields that write to the workbook: the edit bar, the formula and calc
+/// cell editors.
 ///
-/// Quand l'un d'eux a le focus et qu'aucune saisie n'y est en cours,
-/// Ctrl+Z annule la dernière modification du classeur, comme dans un
-/// tableur. Dans les autres champs (recherche, filtre, renommage), ou pendant
-/// une saisie, Ctrl+Z annule la frappe.
+/// When one of them has the focus and no input is in progress in it, Ctrl+Z
+/// undoes the last change of the workbook, as in a spreadsheet. In the other
+/// fields (search, filter, renaming), or during input, Ctrl+Z undoes the
+/// typing.
 abstract final class WorkbookFields {
   static final Map<FocusNode, bool Function()> _fields = {};
 
-  /// Déclare [node] ; [pending] dit si une saisie y est en cours (texte
-  /// tapé mais pas encore validé).
+  /// [pending] tells whether input is in progress (text typed but not confirmed
+  /// yet).
   static void register(FocusNode node, {bool Function()? pending}) =>
       _fields[node] = pending ?? () => false;
 
   static void unregister(FocusNode node) => _fields.remove(node);
 
-  /// Vrai si Ctrl+Z et Ctrl+Y doivent agir sur le classeur plutôt que sur
-  /// le champ qui a le focus.
+  /// Whether Ctrl+Z and Ctrl+Y must act on the workbook rather than on the
+  /// focused field.
   static bool undoesWorkbook(FocusNode? focus) {
     if (focus == null || !_inField(focus)) return true;
     final pending = _fields[focus];
     return pending != null && !pending();
   }
 
-  /// Retire le focus à un champ qui n'écrit pas dans le classeur (un
-  /// renommage en cours, par exemple, qui s'enregistre alors). À appeler au
-  /// clic sur une barre de boutons qui, elle, laisse la saisie aux champs du
-  /// classeur.
+  /// Takes the focus away from a field that does not write to the workbook (a
+  /// renaming in progress, for example, which then gets saved). To be called
+  /// when a toolbar that leaves the input to the workbook fields is clicked.
   static void releaseOthers() {
     final focus = FocusManager.instance.primaryFocus;
     if (focus == null || !_inField(focus) || _fields.containsKey(focus)) return;

@@ -1,8 +1,6 @@
-/// Suite de tests de contrat d'un [ExcelliumStore].
-///
-/// Tout moteur de stockage doit la réussir. Pour brancher un nouveau moteur,
-/// on écrit son implémentation des interfaces puis on appelle
-/// [runStoreContractTests] depuis ses tests.
+/// Every storage engine must pass this suite. To plug in a new engine, write
+/// its implementation of the interfaces, then call [runStoreContractTests] from
+/// its tests.
 library;
 
 import 'dart:async';
@@ -10,9 +8,7 @@ import 'dart:async';
 import 'package:excellium_core/excellium_core.dart';
 import 'package:test/test.dart';
 
-/// Déclare les tests de contrat pour le moteur ouvert par [open].
-///
-/// [open] doit renvoyer à chaque appel un stockage vide et indépendant.
+/// [open] must return an empty and independent store on each call.
 void runStoreContractTests(
   String engine,
   FutureOr<ExcelliumStore> Function() open,
@@ -415,7 +411,7 @@ void runStoreContractTests(
         expect(saved.groupCalc, '=Somme(Budget)');
         expect(saved.calcCells, {0: 'Total', 2: '=Moyenne(Budget)'});
 
-        // Les vider les retire.
+        // Emptying them removes them.
         await store.columns.updateColumn(
           saved.copyWith(groupCalc: '', calcCells: const {}),
         );
@@ -674,7 +670,7 @@ void runStoreContractTests(
         final before = await read();
         final snapshot = await store.snapshot();
 
-        // Tout change : contenu, styles, ajouts, suppressions.
+        // Everything changes: content, styles, additions, deletions.
         await store.rows.setCell(row.id, column.id, const TextValue('B'));
         await store.rows.setCellStyle(row.id, column.id, null);
         await store.rows.addRow(sheet.id);
@@ -726,7 +722,7 @@ void runStoreContractTests(
         () async {
           final service = WorkbookService(store);
           final sheet = await service.createSheet(columnCount: 1, rowCount: 1);
-          // La copie que l'écran a sous la main pour les deux actions.
+          // The copy the screen has at hand for both actions.
           final copy = (await store.columns.getColumns(sheet.id)).single;
 
           await Future.wait([
@@ -840,8 +836,8 @@ void runStoreContractTests(
           await otherService.exportWorkbook(),
         );
 
-        // Même contenu, aux identifiants près : chacun est remplacé par son
-        // rang d'apparition dans le fichier.
+        // Same content, identifiers aside: each one is replaced with its rank
+        // of appearance in the file.
         String shape(String text) {
           final seen = <String, String>{};
           return text.replaceAllMapped(
@@ -856,7 +852,7 @@ void runStoreContractTests(
         expect(reopened, isNot(file));
         expect(reopened, contains('"Suivi"'));
 
-        // Annuler rend l'ancien classeur.
+        // Undoing gives the previous workbook back.
         await otherService.undo();
         expect((await other.sheets.getSheets()).single.name, 'À remplacer');
       });

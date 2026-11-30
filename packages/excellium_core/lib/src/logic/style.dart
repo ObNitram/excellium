@@ -2,7 +2,6 @@ import '../model/column.dart';
 import '../model/row.dart';
 import '../model/style.dart';
 
-/// Style effectif d'une cellule, toutes valeurs par défaut résolues.
 typedef ResolvedStyle = ({
   bool bold,
   bool italic,
@@ -12,22 +11,20 @@ typedef ResolvedStyle = ({
   PercentDisplay percentDisplay,
   CellFont font,
 
-  /// Taille en points.
+  /// In points.
   int fontSize,
 
-  /// Couleurs en ARGB ; `null` : celle de l'interface.
+  /// In ARGB; `null` means the color of the interface.
   int? textColor,
   int? fillColor,
   CellBorder border,
   bool wrap,
   NumberDisplay numberFormat,
 
-  /// Décimales fixes ; `null` : sans zéros inutiles.
+  /// `null` means as many decimals as needed, without trailing zeros.
   int? decimals,
 });
 
-/// Alignement par défaut d'un type : à droite pour les valeurs numériques,
-/// centré pour les cases à cocher, à gauche sinon.
 TextAlignment defaultAlignment(ColumnType type) => switch (type) {
   ColumnType.number ||
   ColumnType.percent ||
@@ -38,8 +35,8 @@ TextAlignment defaultAlignment(ColumnType type) => switch (type) {
   _ => TextAlignment.left,
 };
 
-/// Combine le style de la colonne et celui de la cellule ; ce dernier
-/// l'emporte. Sans [row], renvoie le style de la colonne seule.
+/// The cell style takes precedence. Without [row], returns the style of the
+/// column alone.
 ResolvedStyle resolveStyle(ColumnDef column, [SheetRow? row]) {
   final style = column.style.merge(row?.styles[column.id]);
   return (
@@ -51,13 +48,13 @@ ResolvedStyle resolveStyle(ColumnDef column, [SheetRow? row]) {
     percentDisplay: style.percentDisplay ?? PercentDisplay.value,
     font: style.font ?? CellFont.sans,
     fontSize: style.fontSize ?? CellStyle.defaultFontSize,
-    // 0 : réglé explicitement sur « par défaut ».
+    // 0 means explicitly set back to the default.
     textColor: style.textColor == 0 ? null : style.textColor,
     fillColor: style.fillColor == 0 ? null : style.fillColor,
     border: style.border ?? CellBorder.none,
     wrap: style.wrap ?? false,
     numberFormat: style.numberFormat ?? NumberDisplay.automatic,
-    // -1 : réglé explicitement sur « automatique ».
+    // -1 means explicitly set back to automatic.
     decimals: (style.decimals ?? -1) < 0 ? null : style.decimals,
   );
 }

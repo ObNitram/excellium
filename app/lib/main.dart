@@ -12,12 +12,12 @@ import 'features/files/file_dialogs.dart';
 import 'shared/providers.dart';
 
 Future<void> main() async {
-  // Comme WidgetsFlutterBinding, avec en plus l'échelle réelle de l'écran
-  // sous Linux (125 %, 150 %…).
+  // Like WidgetsFlutterBinding, plus the actual screen scale on Linux (125 %,
+  // 150 %…).
   FractionalScaleBinding.ensureInitialized();
 
-  // Racine de composition : c'est ici, et seulement ici, que le moteur de
-  // stockage et le moteur de formules concrets sont choisis puis injectés.
+  // Composition root: the concrete storage and formula engines are chosen and
+  // injected here, and only here.
   final ExcelliumStore store;
   try {
     store = await openStore();

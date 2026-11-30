@@ -11,10 +11,8 @@ import '../model/style.dart';
 import '../model/view.dart';
 import '../ports/store.dart';
 
-/// Stockage en mémoire, sans persistance.
-///
-/// Sert aux tests et aux aperçus, et prouve que le cœur et l'interface ne
-/// dépendent d'aucun moteur de stockage particulier.
+/// Without persistence. Also proves that the core and the interface do not
+/// depend on any particular storage engine.
 final class InMemoryStore implements ExcelliumStore {
   InMemoryStore() {
     sheets = _Sheets(this);
@@ -52,7 +50,7 @@ final class InMemoryStore implements ExcelliumStore {
     }
   }
 
-  /// Flux qui émet la lecture courante, puis une nouvelle à chaque changement.
+  /// Emits the current state on subscription, then again on every change.
   Stream<T> _watch<T>(T Function() read) => Stream<T>.multi((controller) {
     controller.add(read());
     final subscription = _changes.stream.listen(
@@ -62,7 +60,7 @@ final class InMemoryStore implements ExcelliumStore {
     controller.onCancel = subscription.cancel;
   });
 
-  /// Les modèles sont immuables : copier les tables suffit.
+  /// Models are immutable, so copying the tables is enough.
   _MemorySnapshot _copy() => _MemorySnapshot(
     Map.of(_sheets),
     Map.of(_columns),
@@ -97,15 +95,14 @@ final class InMemoryStore implements ExcelliumStore {
     _notify();
   }
 
-  /// Fin de la dernière transaction commencée ou en attente ; `null` s'il n'y
-  /// en a pas.
+  /// End of the last started or pending transaction, if any.
   Future<void>? _lastTransaction;
 
   @override
   Future<T> transaction<T>(Future<T> Function() action) {
-    // Dans une transaction, une autre en fait partie. La zone le dit : elle
-    // suit l'action à travers ses attentes, contrairement à un compteur, que
-    // verrait aussi une action sans rapport lancée entre-temps.
+    // A transaction opened within another one is part of it. The zone tells so:
+    // it follows the action across its awaits, unlike a counter, which an
+    // unrelated action started in the meantime would also see.
     if (Zone.current[this] != null) return action();
 
     final previous = _lastTransaction;

@@ -5,11 +5,9 @@ import 'cell_value.dart';
 import 'ids.dart';
 import 'style.dart';
 
-/// Une ligne d'une feuille.
-///
-/// Nommée `SheetRow` pour ne pas entrer en conflit avec le widget `Row` de
-/// Flutter. Les cellules sont indexées par identifiant de colonne : déplacer
-/// ou renommer une colonne ne touche donc pas aux lignes.
+/// Named `SheetRow` to avoid clashing with Flutter's `Row` widget. Cells are
+/// indexed by column identifier, so moving or renaming a column does not touch
+/// the rows.
 @immutable
 final class SheetRow {
   SheetRow({
@@ -29,16 +27,16 @@ final class SheetRow {
   final RowId id;
   final SheetId sheetId;
 
-  /// Rang de la ligne dans la feuille, à partir de 0.
+  /// Zero-based.
   final int position;
 
-  /// Hauteur choisie par l'utilisateur ; `null` pour la hauteur par défaut.
+  /// `null` means the default height.
   final double? height;
 
-  /// Valeurs des cellules non vides.
+  /// Only holds non-empty cells.
   final Map<ColumnId, CellValue> cells;
 
-  /// Styles propres à certaines cellules, en complément du style de colonne.
+  /// Complement the column style.
   final Map<ColumnId, CellStyle> styles;
 
   CellValue? operator [](ColumnId columnId) => cells[columnId];
@@ -60,8 +58,7 @@ final class SheetRow {
     styles: styles ?? this.styles,
   );
 
-  /// Copie avec le style d'une cellule modifié ; `null` ou un style vide le
-  /// retire.
+  /// `null` or an empty style removes the style.
   SheetRow withStyle(ColumnId columnId, CellStyle? style) {
     final next = Map<ColumnId, CellStyle>.of(styles);
     if (style == null || style.isEmpty) {
@@ -72,7 +69,7 @@ final class SheetRow {
     return copyWith(styles: next);
   }
 
-  /// Copie avec une cellule modifiée ; `null` vide la cellule.
+  /// `null` empties the cell.
   SheetRow withCell(ColumnId columnId, CellValue? value) {
     final next = Map<ColumnId, CellValue>.of(cells);
     if (value == null) {

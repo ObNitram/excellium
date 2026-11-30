@@ -4,8 +4,7 @@ import 'package:excellium_storage_drift/excellium_storage_drift.dart';
 import 'package:sqlite3/sqlite3.dart';
 import 'package:test/test.dart';
 
-/// Schéma de la version 1, tel qu'il a été créé chez les premiers
-/// utilisateurs.
+/// As created for the first users.
 const _schemaV1 = '''
 CREATE TABLE sheets (id TEXT NOT NULL PRIMARY KEY, name TEXT NOT NULL, position INTEGER NOT NULL);
 CREATE TABLE columns (id TEXT NOT NULL PRIMARY KEY, sheet_id TEXT NOT NULL REFERENCES sheets (id) ON DELETE CASCADE, name TEXT NOT NULL, type TEXT NOT NULL, position INTEGER NOT NULL, width REAL NOT NULL, reference TEXT NULL);
@@ -18,7 +17,7 @@ INSERT INTO cells VALUES ('r1', 'c1', '{"t":"number","v":1234.5}');
 PRAGMA user_version = 1;
 ''';
 
-/// Schéma de la version 2 : avant les formules et les cases de calcul.
+/// Before formulas and calc cells.
 const _schemaV2 = '''
 CREATE TABLE sheets (id TEXT NOT NULL, name TEXT NOT NULL, position INTEGER NOT NULL, PRIMARY KEY (id));
 CREATE TABLE columns (id TEXT NOT NULL, sheet_id TEXT NOT NULL REFERENCES sheets (id) ON DELETE CASCADE, name TEXT NOT NULL, type TEXT NOT NULL, position INTEGER NOT NULL, width REAL NOT NULL, reference TEXT NULL, style TEXT NULL, options TEXT NULL, PRIMARY KEY (id));
@@ -47,7 +46,6 @@ void main() {
       final row = (await store.rows.getRows(sheet.id)).single;
       final view = (await store.views.getViews(sheet.id)).single;
 
-      // Les données d'origine sont intactes.
       expect(column.name, 'Statut');
       expect(column.style, const CellStyle(bold: true));
       expect(column.options, ['À faire', 'Terminé']);
@@ -55,13 +53,11 @@ void main() {
       expect(row[column.id], CategoryValue.single('Terminé'));
       expect(view.spec.layout, ViewLayout.kanban(column.id));
 
-      // Les nouveautés ont leurs valeurs par défaut…
       expect(column.formula, isEmpty);
       expect(column.groupCalc, isEmpty);
       expect(column.calcCells, isEmpty);
       expect(view.spec.groupBy, isNull);
 
-      // …et sont utilisables.
       await store.columns.updateColumn(
         column.copyWith(
           groupCalc: '=Nombre(Statut)',
@@ -101,14 +97,12 @@ void main() {
       final column = (await store.columns.getColumns(sheet.id)).single;
       final row = (await store.rows.getRows(sheet.id)).single;
 
-      // Les données d'origine sont intactes.
       expect(sheet.name, 'Tâches');
       expect(column.name, 'Budget');
       expect(column.type, ColumnType.number);
       expect(column.width, 150);
       expect(row[column.id], const NumberValue(1234.5));
 
-      // Les nouveautés ont leurs valeurs par défaut…
       expect(column.style, CellStyle.none);
       expect(column.options, isEmpty);
       expect(row.height, isNull);
@@ -117,7 +111,6 @@ void main() {
       expect(column.formula, isEmpty);
       expect(column.calcCells, isEmpty);
 
-      // …et sont utilisables.
       await store.columns.updateColumn(
         column.copyWith(style: const CellStyle(bold: true)),
       );

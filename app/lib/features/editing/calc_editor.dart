@@ -9,12 +9,10 @@ import '../../shared/workbook_fields.dart';
 import '../formulas/formula_text.dart';
 import '../grid/grid_providers.dart';
 
-/// Champ de saisie d'une formule ou d'un calcul, avec son message d'erreur.
-///
-/// Le texte est enregistré à chaque frappe. Le champ fait foi : il n'est
-/// réaligné sur la valeur enregistrée que lorsque [identity] change (on a
-/// choisi une autre colonne ou une autre case), pour ne jamais écraser ce
-/// qui est en train d'être tapé.
+/// The text is saved on every keystroke. The field is the source of truth: it
+/// is only realigned on the saved value when [identity] changes (another column
+/// or another calc cell was picked) or when that value was changed elsewhere
+/// (an undo, for example), so as never to overwrite what is being typed.
 class _FormulaField extends StatefulWidget {
   const _FormulaField({
     super.key,
@@ -31,28 +29,28 @@ class _FormulaField extends StatefulWidget {
     this.note,
   });
 
-  /// Ce que le champ édite ; un changement recharge le texte.
+  /// What the field edits; a change reloads the text.
   final String identity;
   final String text;
   final ValueChanged<String> onChanged;
 
-  /// Nom du champ pour l'accessibilité.
+  /// For accessibility.
   final String label;
   final String hint;
   final FormulaError? error;
 
-  /// Vrai pour prendre le focus dès que [identity] change.
+  /// Whether to take focus as soon as [identity] changes.
   final bool autofocus;
 
-  /// Le champ reprend le focus chaque fois que cette valeur change : c'est
-  /// le compteur des clics sur une case (voir [editRequestProvider]).
+  /// The field takes focus back every time this value changes: it counts the
+  /// clicks on a cell (see [editRequestProvider]).
   final int focusSignal;
   final Widget? leading;
 
-  /// Boutons placés après le champ ; ils reçoivent de quoi y écrire.
+  /// Placed after the field; they receive what they need to write in it.
   final List<Widget> trailing;
 
-  /// Précision affichée quand il n'y a pas d'erreur.
+  /// Shown when there is no error.
   final String? note;
 
   @override
@@ -66,15 +64,15 @@ class _FormulaFieldState extends State<_FormulaField> {
   @override
   void initState() {
     super.initState();
-    // Chaque frappe est enregistrée : Ctrl+Z annule dans le classeur, où
-    // la saisie compte pour une seule modification.
+    // Every keystroke is saved: Ctrl+Z undoes in the workbook, where the whole
+    // input counts as a single change.
     WorkbookFields.register(_focus);
     if (widget.autofocus) _takeFocus();
   }
 
-  /// Prend la saisie, le curseur à la fin du texte : on complète la formule.
-  /// Pas quand on clique dans le champ pour choisir où écrire, ni quand un
-  /// menu lui rend le focus : le curseur reste alors où il est.
+  /// Puts the cursor at the end of the text, to complete the formula. Not when
+  /// the user clicks in the field to choose where to write, nor when a menu
+  /// gives focus back to it: the cursor then stays where it is.
   void _takeFocus() {
     if (!_focus.hasFocus) {
       _controller.selection = TextSelection.collapsed(
@@ -87,9 +85,9 @@ class _FormulaFieldState extends State<_FormulaField> {
   @override
   void didUpdateWidget(_FormulaField old) {
     super.didUpdateWidget(old);
-    // Tant qu'on édite la même chose, le champ fait foi : la valeur
-    // enregistrée arrive avec un temps de retard, et la recopier ici
-    // effacerait ce qui vient d'être tapé ou inséré.
+    // As long as the same thing is being edited, the field is the source of
+    // truth: the saved value arrives with a delay, and copying it here would
+    // erase what has just been typed or inserted.
     if (old.identity != widget.identity) {
       _echoes.clear();
       _controller.text = widget.text;
@@ -97,16 +95,17 @@ class _FormulaFieldState extends State<_FormulaField> {
     } else if (widget.text != old.text &&
         widget.text != _controller.text &&
         !_echoes.contains(widget.text)) {
-      // Le texte enregistré a changé sans venir de ce champ (Ctrl+Z, par
-      // exemple) : le champ le reprend.
+      // The saved text has changed without coming from this field (Ctrl+Z, for
+      // example): the field takes it over.
       _echoes.clear();
       _controller.value = TextEditingValue(
         text: widget.text,
         selection: TextSelection.collapsed(offset: widget.text.length),
       );
     }
-    // Un clic sur la case, même déjà sélectionnée, rend la saisie au champ :
-    // à la souris, cliquer hors du champ lui retire le focus.
+    // A click on the cell, even an already selected one, gives the input back
+    // to the field: with the mouse, clicking outside the field takes its focus
+    // away.
     if (old.focusSignal != widget.focusSignal) _takeFocus();
   }
 
@@ -118,7 +117,7 @@ class _FormulaFieldState extends State<_FormulaField> {
     super.dispose();
   }
 
-  /// Ajoute [text] à la fin du champ, pour les boutons de fonction.
+  /// Meant for the function buttons.
   void append(String text) {
     final next = _controller.text + text;
     _controller.value = TextEditingValue(
@@ -129,9 +128,9 @@ class _FormulaFieldState extends State<_FormulaField> {
     _takeFocus();
   }
 
-  /// Textes envoyés à l'enregistrement depuis le dernier chargement. Ils
-  /// reviennent avec un temps de retard, parfois dans le désordre : les
-  /// reconnaître évite d'écraser ce qui est en train d'être tapé.
+  /// Texts sent to be saved since the last load. They come back with a delay,
+  /// sometimes out of order: recognizing them avoids overwriting what is being
+  /// typed.
   final Set<String> _echoes = {};
 
   void _save(String text) {
@@ -149,9 +148,9 @@ class _FormulaFieldState extends State<_FormulaField> {
         width: error == null ? 1 : 2,
       ),
     );
-    // Le message d'erreur est sur la même ligne que le champ : la barre garde
-    // sa hauteur, et la grille ne saute pas à chaque caractère pendant la
-    // saisie, où presque tous les états intermédiaires sont des erreurs.
+    // The error message is on the same line as the field: the bar keeps its
+    // height, and the grid does not jump on every character during input, where
+    // almost all the intermediate states are errors.
     return Row(
       children: [
         ?widget.leading,
@@ -164,9 +163,9 @@ class _FormulaFieldState extends State<_FormulaField> {
               child: TextField(
                 controller: _controller,
                 focusNode: _focus,
-                // Chaque frappe est enregistrée : si le champ sélectionnait
-                // tout en recevant le focus, une touche effacerait la formule
-                // de toute la colonne.
+                // Every keystroke is saved: if the field selected everything
+                // when receiving focus, one key would erase the formula of the
+                // whole column.
                 selectAllOnFocus: false,
                 onChanged: _save,
                 autocorrect: false,
@@ -236,16 +235,16 @@ class _FormulaFieldState extends State<_FormulaField> {
             style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
           ),
         ],
-        // Les boutons font partie du champ : cliquer dessus à la souris ne
-        // lui retire pas le focus.
+        // The buttons are part of the field: clicking them with the mouse does
+        // not take its focus away.
         for (final button in widget.trailing) TextFieldTapRegion(child: button),
       ],
     );
   }
 }
 
-/// Éditeur de la formule d'une colonne Formule. La formule vaut pour toutes
-/// les lignes : on la retrouve en sélectionnant une cellule ou la colonne.
+/// The formula applies to all the rows: it is reached by selecting a cell or
+/// the column.
 class FormulaEditor extends ConsumerWidget {
   const FormulaEditor({super.key, required this.column});
 
@@ -264,8 +263,8 @@ class FormulaEditor extends ConsumerWidget {
           ref.read(workbookServiceProvider).setFormula(column, text),
       label: 'Formule de la colonne',
       hint: 'Quantité × Prix',
-      // Le champ prend le focus dès que la colonne est choisie : on écrit la
-      // formule tout de suite après avoir donné le type Formule.
+      // The field takes focus as soon as the column is picked, so that the
+      // formula can be written right after choosing the Formula type.
       autofocus: true,
       focusSignal: ref.watch(editRequestProvider),
       error: values.error,
@@ -285,14 +284,14 @@ class FormulaEditor extends ConsumerWidget {
   }
 }
 
-/// Éditeur d'une case de calcul : en bas de la grille, ou sur une ligne de
-/// regroupement. Le contenu est un texte, ou un calcul qui commence par `=`.
+/// For a calc cell at the bottom of the grid, or on a group row. The content is
+/// a text, or a calculation starting with `=`.
 class CalcEditor extends ConsumerStatefulWidget {
   const CalcEditor({super.key, required this.column, required this.selection});
 
   final ColumnDef column;
 
-  /// Une [CalcCellSelected] ou une [GroupCalcSelected].
+  /// Either a [CalcCellSelected] or a [GroupCalcSelected].
   final GridSelection selection;
 
   @override
@@ -317,13 +316,14 @@ class _CalcEditorState extends ConsumerState<CalcEditor> {
       identity = 'calc-${column.id.value}-${selection.index}';
       save = (next) => service.setCalcCell(column, selection.index, next);
     } else {
-      // Le contenu est le même pour tous les groupes : changer de groupe ne
-      // recharge pas le champ.
+      // The content is the same for all the groups: switching groups does not
+      // reload the field.
       text = column.groupCalc;
       identity = 'group-${column.id.value}';
       save = (next) => service.setGroupCalc(column, next);
     }
-    // L'erreur ne dépend pas des lignes : on l'évalue sur toute la table.
+    // The error does not depend on the rows, so it is evaluated on the whole
+    // table.
     final display = calcDisplay(formulas.calcCell(text));
 
     return _FormulaField(

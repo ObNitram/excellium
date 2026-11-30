@@ -10,17 +10,15 @@ import '../formulas/formula_text.dart';
 import 'calc_cell_view.dart';
 import 'grid_providers.dart';
 
-/// Nombre de lignes de cases de calcul sous la table.
 const int calcRowCount = 12;
 
-/// Hauteur d'une ligne de cases de calcul.
 const double calcRowHeight = 30;
 
-/// Barre qui sépare la table du volet des cases de calcul.
+/// Separates the table from the calc pane.
 ///
-/// Le bouton « Calculs » replie ou déplie le volet. Le reste de la barre se
-/// fait glisser pour régler sa hauteur ; tirée tout en bas, elle le replie.
-/// Un double-clic rend la hauteur d'origine.
+/// The "Calculs" button folds or unfolds the pane. The rest of the bar is
+/// dragged to set its height; pulled all the way down, it folds the pane. A
+/// double-click restores the original height.
 class CalcPaneBar extends ConsumerStatefulWidget {
   const CalcPaneBar({super.key});
 
@@ -61,7 +59,7 @@ class _CalcPaneBarState extends ConsumerState<CalcPaneBar> {
                 padding: const EdgeInsets.only(left: 10, right: 12),
                 child: Row(
                   children: [
-                    // Replié, la flèche pointe vers le haut.
+                    // When folded, the arrow points up.
                     AppIcon(
                       AppIcons.chevronDown,
                       size: 10,
@@ -95,7 +93,7 @@ class _CalcPaneBarState extends ConsumerState<CalcPaneBar> {
                     onVerticalDragUpdate: (details) {
                       final start = _dragHeight;
                       if (start == null) return;
-                      // Tirer vers le haut agrandit le volet.
+                      // Dragging up makes the pane taller.
                       final next = start - details.delta.dy;
                       _dragHeight = next;
                       if (next < CalcPane.collapseBelow) {
@@ -107,8 +105,8 @@ class _CalcPaneBarState extends ConsumerState<CalcPaneBar> {
                     },
                     onVerticalDragEnd: (_) => _dragHeight = null,
                     onDoubleTap: notifier.reset,
-                    // La poignée est centrée sur la fenêtre, comme dans la
-                    // maquette (80 px réservés à droite).
+                    // The grip is centered on the window, as in the mockup (80
+                    // px are reserved on the right).
                     child: Padding(
                       padding: const EdgeInsets.only(right: 80),
                       child: Center(
@@ -132,9 +130,9 @@ class _CalcPaneBarState extends ConsumerState<CalcPaneBar> {
   }
 }
 
-/// Les cases de calcul : une grille libre sous la table, alignée sur ses
-/// colonnes. Elle défile verticalement avec sa propre barre ; à
-/// l'horizontale, elle suit la table grâce à [horizontal].
+/// A free grid below the table, aligned on its columns. It scrolls vertically
+/// with its own scrollbar; horizontally, it follows the table through
+/// [horizontal].
 class CalcGrid extends ConsumerStatefulWidget {
   const CalcGrid({
     super.key,
@@ -147,11 +145,11 @@ class CalcGrid extends ConsumerStatefulWidget {
 
   final Sheet sheet;
 
-  /// Les colonnes affichées, dans l'ordre de la table.
+  /// In table order.
   final List<ColumnDef> columns;
   final double Function(ColumnDef column) widthOf;
 
-  /// Largeur du contenu de la table, pour défiler de la même distance.
+  /// Width of the content of the table, so as to scroll by the same distance.
   final double contentWidth;
   final ScrollController horizontal;
 
@@ -184,7 +182,7 @@ class _CalcGridState extends ConsumerState<CalcGrid> {
           child: Scrollbar(
             controller: _vertical,
             thumbVisibility: true,
-            // La liste verticale est à l'intérieur du défilement horizontal.
+            // The vertical list is inside the horizontal scroll view.
             notificationPredicate: (notification) => notification.depth == 1,
             child: Scrollbar(
               controller: widget.horizontal,

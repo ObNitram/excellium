@@ -3,9 +3,8 @@ import 'dart:ui' show Size;
 import 'package:excellium_app/bootstrap/fractional_scale.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-/// L'échelle fractionnaire de l'écran sous Linux : à quelle échelle dessiner,
-/// et sur quelle taille. Le reste (protocoles Wayland, affichage) est dans le
-/// lanceur et se vérifie à l'écran.
+/// At which scale to draw, and on which size. The rest (Wayland protocols,
+/// display) is in the runner and is checked on screen.
 void main() {
   group('échelle de dessin', () {
     test('celle de l\'écran quand GTK en annonce une plus grande', () {
@@ -30,7 +29,8 @@ void main() {
 
   group('taille de la fenêtre en points', () {
     test('celle de GTK quand elle tombe sur des pixels entiers', () {
-      // 1280 × 720 points, que GTK croit à 200 % : 2560 × 1440 pixels.
+      // 1280 × 720 points, which GTK believes to be at 200 %: 2560 × 1440
+      // pixels.
       expect(
         fractionalLogicalSize(
           const Size(2560, 1440),
@@ -42,8 +42,8 @@ void main() {
     });
 
     test('ajustée au pixel entier le plus proche sinon', () {
-      // 1281 points à 150 % font 1921,5 pixels : le compositeur en affiche
-      // 1922, la fenêtre est donc dessinée sur 1922 pixels, sans bord vide.
+      // 1281 points at 150 % make 1921.5 pixels: the compositor displays 1922
+      // of them, so the window is drawn on 1922 pixels, without an empty edge.
       final size = fractionalLogicalSize(
         const Size(2562, 1442),
         windowScale: 2,

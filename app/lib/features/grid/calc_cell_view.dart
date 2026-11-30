@@ -5,9 +5,8 @@ import '../../app/theme.dart';
 import '../../shared/pixel_lines.dart';
 import '../formulas/formula_text.dart';
 
-/// Une case de calcul : en bas de la grille, ou sur une ligne de
-/// regroupement. Elle affiche un texte ou le résultat d'un calcul ; son
-/// contenu se saisit dans la barre d'édition.
+/// At the bottom of the grid, or on a group row. Its content is entered in the
+/// edit bar.
 class CalcCellView extends StatelessWidget {
   const CalcCellView({
     super.key,
@@ -21,8 +20,7 @@ class CalcCellView extends StatelessWidget {
     this.bottomLine = true,
   });
 
-  /// Nom de la case pour l'accessibilité, par exemple
-  /// « Case de calcul 1, colonne Budget ».
+  /// For accessibility, for example "Case de calcul 1, colonne Budget".
   final String label;
   final CalcDisplay display;
   final double width;
@@ -40,7 +38,7 @@ class CalcCellView extends StatelessWidget {
       button: true,
       selected: selected,
       child: AppInkWell(
-        // Une case de calcul non plus n'est pas un bouton, pour la souris.
+        // Not a button as far as the mouse is concerned.
         mouseCursor: SystemMouseCursors.basic,
         onTap: onTap,
         child: LinedBox(
@@ -51,7 +49,8 @@ class CalcCellView extends StatelessWidget {
               ? Alignment.centerRight
               : Alignment.centerLeft,
           color: background,
-          // Cadre de sélection par-dessus : le contenu ne bouge pas.
+          // The selection frame is drawn on top, so that the content does not
+          // move.
           edges: [
             Edges(
               right: const Line(AppColors.gridLine),

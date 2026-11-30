@@ -12,9 +12,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// Un classeur d'exemple sur le stockage en mémoire : une feuille « Tâches »
-/// avec une colonne de chaque type et trois lignes, et une feuille « Équipe »
-/// référencée par la colonne Responsable.
+/// A sample workbook on the in-memory store: a "Tâches" sheet with one column
+/// of each type and three rows, and an "Équipe" sheet referenced by the
+/// Responsable column.
 class Workbook {
   Workbook._(this.store, this.service);
 
@@ -164,10 +164,8 @@ class Workbook {
 
 bool _fontsLoaded = false;
 
-/// Charge les polices de l'application. Sans elle, les tests utilisent
-/// une police dont chaque caractère est un carré, bien plus large : les
-/// mesures (hauteur des barres, débordements) ne seraient pas celles de
-/// l'application.
+/// Without it, tests use a font whose characters are all squares, much wider:
+/// measurements (bar heights, overflows) would not be those of the application.
 Future<void> loadAppFonts() async {
   if (_fontsLoaded) return;
   _fontsLoaded = true;
@@ -189,7 +187,7 @@ Future<void> loadAppFonts() async {
   }
 }
 
-/// Lance l'application sur [store], dans une fenêtre de bureau.
+/// In a desktop window.
 Future<ProviderContainer> pumpApp(
   WidgetTester tester,
   ExcelliumStore store, {
@@ -215,23 +213,22 @@ Future<ProviderContainer> pumpApp(
   return ProviderScope.containerOf(tester.element(find.byType(ExcelliumApp)));
 }
 
-/// Une cellule par sa référence. Son libellé d'accessibilité commence par
-/// « Cellule B2 », suivi de son contenu quand elle n'est pas vide.
+/// The accessibility label of a cell starts with "Cellule B2", followed by its
+/// content when it is not empty.
 Finder cell(String reference) =>
     find.bySemanticsLabel(RegExp('^Cellule $reference(\\n|\$)'));
 
-/// Le champ de saisie affiché dans la case [reference] quand elle est
-/// sélectionnée.
+/// Only shown when the cell is selected.
 Finder cellField(String reference) =>
     find.descendant(of: cell(reference), matching: find.byType(TextField));
 
-/// Le champ de texte de la barre d'édition, qui montre la même saisie.
+/// The text field of the edit bar, which shows the same input.
 Finder barField() =>
     find.descendant(of: find.byType(EditBar), matching: find.byType(TextField));
 
-/// La case colorée de la barre d'édition, si elle affiche [text] : « Budget:2 »
-/// pour une cellule, « Budget » pour une colonne, « Calcul 1 · Budget »… Le nom
-/// et le numéro de la ligne y sont deux textes : on lit ce qu'ils forment.
+/// The colored box of the edit bar, if it displays [text]: "Budget:2" for a
+/// cell, "Budget" for a column, "Calcul 1 · Budget"… The name and the row
+/// number are two texts there: what they form together is read.
 Finder editReference(String text) => find.byElementPredicate((element) {
   if (element.widget.key != const Key('edit-reference')) return false;
   final shown = StringBuffer();
@@ -244,26 +241,23 @@ Finder editReference(String text) => find.byElementPredicate((element) {
   return shown.toString() == text;
 }, description: 'case colorée « $text »');
 
-/// Un texte dans le panneau flottant ouvert (menu de colonne, menu de vue…),
-/// à ne pas confondre avec le même texte affiché dans la grille.
+/// Not to be confused with the same text displayed in the grid.
 Finder inPanel(String text) => find.descendant(
   of: find.byKey(const Key('popover-panel')),
   matching: find.text(text),
 );
 
-/// Ouvre le menu d'une colonne par la flèche de son en-tête.
 Future<void> openColumnMenu(WidgetTester tester, String label) async {
   await tester.tap(find.byTooltip('Options de la colonne $label'));
   await tester.pumpAndSettle();
 }
 
-/// Ferme le panneau ouvert en cliquant en dehors.
+/// By clicking outside.
 Future<void> closePanel(WidgetTester tester) async {
   await tester.tapAt(const Offset(1590, 990));
   await tester.pumpAndSettle();
 }
 
-/// Valide le texte du champ de la barre d'édition.
 Future<void> enterInEditBar(WidgetTester tester, String text) async {
   await tester.enterText(find.byType(TextField).first, text);
   await tester.testTextInput.receiveAction(TextInputAction.done);

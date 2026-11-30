@@ -11,18 +11,16 @@ import 'package:material_ui/material_ui.dart';
 
 import 'support.dart';
 
-/// Les boîtes de fichiers du système, remplacées par ce que le test décide.
 class FakeFileDialogs implements FileDialogs {
-  /// Le fichier que l'utilisateur choisit ; `null` s'il renonce.
+  /// `null` if the user gives up.
   PickedFile? toOpen;
 
-  /// Faux si l'utilisateur renonce à enregistrer.
+  /// False if the user gives up saving.
   bool accept = true;
 
-  /// Erreur du système à l'enregistrement.
+  /// System error thrown when saving.
   Object? saveError;
 
-  /// Ce qui a été enregistré.
   PickedFile? saved;
   int opened = 0;
 
@@ -41,7 +39,6 @@ class FakeFileDialogs implements FileDialogs {
   }
 }
 
-/// Enregistrer une copie du classeur dans un fichier, et ouvrir un fichier.
 void main() {
   late Workbook book;
   late FakeFileDialogs dialogs;
@@ -69,14 +66,13 @@ void main() {
     await tap(tester, inPanel(entry));
   }
 
-  /// Vrai si l'application a quelque chose à annuler.
   bool canUndo() => container.read(workbookServiceProvider).history.canUndo;
 
   Future<List<String>> sheetNames() async => [
     for (final sheet in await book.store.sheets.getSheets()) sheet.name,
   ];
 
-  /// Le fichier d'un autre classeur, d'une seule feuille « Budget 2027 ».
+  /// Has a single sheet, "Budget 2027".
   Future<Uint8List> otherWorkbook() async {
     final store = InMemoryStore();
     final service = WorkbookService(store);
@@ -145,12 +141,12 @@ void main() {
         findsOne,
       );
       expect(find.textContaining('Ctrl+Z annule le remplacement'), findsOne);
-      // Rien ne change avant la confirmation.
+      // Nothing changes before the confirmation.
       expect(await sheetNames(), ['Équipe', 'Tâches']);
       await tap(tester, find.widgetWithText(FilledButton, 'Remplacer'));
 
       expect(await sheetNames(), ['Budget 2027']);
-      // La feuille du fichier est affichée, avec son contenu.
+      // The sheet of the file is displayed, with its content.
       expect(find.text('Budget 2027'), findsOne);
       expect(find.text('Tâches'), findsNothing);
       expect(find.text('Poste'), findsOne);
@@ -251,7 +247,7 @@ void main() {
       await open(tester);
       await fileMenu(tester, 'Enregistrer une copie…');
       final file = dialogs.saved!;
-      // Entre-temps, le classeur change.
+      // In the meantime, the workbook changes.
       await book.service.deleteSheet(book.tasks.id);
       await tester.pumpAndSettle();
       expect(find.text('Tâches'), findsNothing);
@@ -262,11 +258,10 @@ void main() {
 
       expect(await sheetNames(), ['Équipe', 'Tâches']);
       await tap(tester, find.text('Tâches'));
-      // Valeurs, catégories et référence vers l'autre feuille sont là.
+      // Values, categories and reference to the other sheet are there.
       expect(find.text('Maquette'), findsWidgets);
       expect(find.text('Camille Martin'), findsWidgets);
-      // Le classeur rouvert a de nouveaux identifiants : on le relit par les
-      // noms.
+      // The reopened workbook has new identifiers: it is read again by names.
       final tasks = (await book.store.sheets.getSheets()).last;
       final budget = (await book.store.columns.getColumns(tasks.id))
           .firstWhere((column) => column.name == 'Budget');

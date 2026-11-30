@@ -4,7 +4,6 @@ import '../app/theme.dart';
 import 'app_icons.dart';
 import 'app_ink_well.dart';
 
-/// Sélecteur à segments : un seul choix actif parmi quelques options.
 class Segmented<T> extends StatelessWidget {
   const Segmented({
     super.key,
@@ -16,14 +15,13 @@ class Segmented<T> extends StatelessWidget {
     this.expanded = false,
   });
 
-  /// Les segments se partagent toute la largeur disponible.
+  /// The segments share all the available width.
   final bool expanded;
 
-  /// Marge de chaque segment : 10 px, 14 px pour Vrai / Faux.
+  /// 10 px by default, 14 px for Vrai / Faux.
   final double padding;
   final double minSegmentWidth;
 
-  /// Les options, chacune avec son libellé et une icône facultative.
   final List<({T value, String label, AppIconData? icon})> options;
   final T? selected;
   final ValueChanged<T> onSelected;

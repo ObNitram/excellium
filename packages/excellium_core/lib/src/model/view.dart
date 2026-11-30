@@ -4,14 +4,10 @@ import 'package:meta/meta.dart';
 import 'ids.dart';
 import 'query.dart';
 
-/// Les façons d'afficher une feuille.
 enum LayoutKind { grid, kanban, calendar }
 
-/// Affichage d'une vue.
-///
-/// [keyColumnId] désigne la colonne des étapes pour un kanban et la colonne
-/// de date pour un calendrier. `null` laisse l'application choisir la
-/// première colonne qui convient.
+/// [keyColumnId] is the step column of a kanban and the date column of a
+/// calendar. `null` lets the application pick the first suitable column.
 @immutable
 final class ViewLayout {
   const ViewLayout.grid() : kind = LayoutKind.grid, keyColumnId = null;
@@ -35,7 +31,6 @@ final class ViewLayout {
   int get hashCode => Object.hash(kind, keyColumnId);
 }
 
-/// Ce qui définit une vue : affichage, tri, filtres et colonnes masquées.
 @immutable
 final class ViewSpec {
   ViewSpec({
@@ -46,15 +41,14 @@ final class ViewSpec {
   }) : query = query ?? RowQuery.none,
        hiddenColumnIds = Set.unmodifiable(hiddenColumnIds);
 
-  /// La vue complète : grille, sans tri, sans filtre, toutes colonnes visibles.
+  /// Grid layout, without sort or filter, all columns visible.
   static final ViewSpec full = ViewSpec();
 
   final ViewLayout layout;
   final RowQuery query;
   final Set<ColumnId> hiddenColumnIds;
 
-  /// Colonne Catégorie ou Référence selon laquelle la grille est découpée en
-  /// groupes ; `null` sans regroupement.
+  /// Category or Reference column; `null` without grouping.
   final ColumnId? groupBy;
 
   bool get isFull =>
@@ -76,8 +70,6 @@ final class ViewSpec {
     groupBy: clearGroupBy ? null : (groupBy ?? this.groupBy),
   );
 
-  /// La même vue sans aucune mention de [columnId] : ni tri, ni filtre, ni
-  /// masquage, ni clé d'affichage. Sert quand la colonne est supprimée.
   ViewSpec withoutColumn(ColumnId columnId) => ViewSpec(
     layout: layout.keyColumnId == columnId ? ViewLayout(layout.kind) : layout,
     query: RowQuery(
@@ -91,8 +83,8 @@ final class ViewSpec {
     groupBy: groupBy == columnId ? null : groupBy,
   );
 
-  /// Forme comparable : deux vues qui affichent la même chose sont égales,
-  /// même si l'une garde un filtre vide.
+  /// Comparable form: two views that display the same thing are equal, even if
+  /// one of them keeps an inactive filter.
   ViewSpec get normalized => ViewSpec(
     layout: layout,
     query: RowQuery(sort: query.sort, filters: query.activeFilters),
@@ -120,7 +112,6 @@ final class ViewSpec {
   );
 }
 
-/// Une vue enregistrée d'une feuille.
 @immutable
 final class SavedView {
   const SavedView({

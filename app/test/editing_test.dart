@@ -25,11 +25,11 @@ void main() {
   }
 
   group('saisie immédiate', () {
-    // Comme dans l'application de bureau : souris, et règles de focus et de
-    // sélection d'un ordinateur.
+    // As in the desktop application: mouse, and focus and selection rules of a
+    // desktop.
     final desktop = TargetPlatformVariant.only(TargetPlatform.linux);
 
-    /// Clique à la souris : un clic hors d'un champ lui retire le focus.
+    /// With the mouse: a click outside a field takes its focus away.
     Future<void> click(WidgetTester tester, Finder target) async {
       await tester.tap(target, kind: PointerDeviceKind.mouse);
       await tester.pumpAndSettle();
@@ -41,7 +41,6 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    /// Le champ qui reçoit ce qu'on tape, s'il y en a un.
     EditableText? focusedField(WidgetTester tester) {
       for (final field in tester.widgetList<EditableText>(
         find.byType(EditableText),
@@ -61,18 +60,18 @@ void main() {
 
       final field = focusedField(tester)!;
       expect(field.controller.text, 'Import CSV');
-      // Le champ qui a pris la saisie est dans la case, pas dans la barre.
+      // The field that took the input is in the cell, not in the bar.
       expect(
         tester.widget<TextField>(cellField('A2')).focusNode?.hasFocus,
         isTrue,
       );
-      // Tout est sélectionné : taper remplace la valeur.
+      // Everything is selected: typing replaces the value.
       expect(
         field.controller.selection,
         const TextSelection(baseOffset: 0, extentOffset: 10),
       );
 
-      // On tape sans avoir cliqué dans la barre d'édition.
+      // The user types without having clicked in the edit bar.
       tester.testTextInput.enterText('Export');
       await tester.testTextInput.receiveAction(TextInputAction.done);
       await tester.pumpAndSettle();
@@ -104,7 +103,7 @@ void main() {
     ) async {
       await open(tester);
 
-      /// Bords gauche et droit des caractères et ligne de base, à l'écran.
+      /// Left and right edges of the characters and baseline, on screen.
       ({double left, double right, double baseline}) shown(String reference) {
         final text = tester.renderObject<RenderParagraph>(
           find.descendant(of: cell(reference), matching: find.byType(RichText)),
@@ -149,7 +148,7 @@ void main() {
         );
       }
 
-      // Un texte aligné à gauche, puis un nombre aligné à droite.
+      // A left-aligned text, then a right-aligned number.
       for (final reference in ['A2', 'B2']) {
         final before = shown(reference);
         await click(tester, cell(reference));
@@ -175,7 +174,7 @@ void main() {
       await tester.pump();
 
       expect(tester.widget<TextField>(barField()).controller?.text, 'Export');
-      // Rien n'est enregistré avant la validation.
+      // Nothing is saved before the confirmation.
       expect(await book.cell(1, 'Tâche'), const TextValue('Import CSV'));
     }, variant: desktop);
 
@@ -190,7 +189,7 @@ void main() {
       await click(tester, cell('B1'));
 
       expect(await book.cell(1, 'Tâche'), const TextValue('Export'));
-      // La nouvelle case a pris la saisie, avec sa propre valeur.
+      // The new cell took the input, with its own value.
       expect(focusedField(tester)?.controller.text, '1200');
       expect(
         tester.widget<TextField>(cellField('B1')).focusNode?.hasFocus,
@@ -209,8 +208,8 @@ void main() {
       await tester.testTextInput.receiveAction(TextInputAction.done);
       await tester.pumpAndSettle();
 
-      // La sélection est passée en A3 : quitter A2 n'a rien réécrit, une
-      // seule annulation suffit à tout défaire.
+      // The selection moved to A3: leaving A2 did not write anything again, a
+      // single undo is enough to revert everything.
       final service = container.read(workbookServiceProvider);
       await service.undo();
       await tester.pumpAndSettle();
@@ -248,7 +247,7 @@ void main() {
         field.controller.selection,
         const TextSelection(baseOffset: 0, extentOffset: 10),
       );
-      // Quitter la case n'enregistre plus rien.
+      // Leaving the cell saves nothing more.
       await click(tester, cell('B1'));
       expect(await book.cell(1, 'Tâche'), const TextValue('Import CSV'));
     }, variant: desktop);
@@ -302,7 +301,7 @@ void main() {
       tester,
     ) async {
       await open(tester);
-      // En venant d'une cellule Texte, dont le champ vient de disparaître.
+      // Coming from a Text cell, whose field has just disappeared.
       await click(tester, cell('A1'));
       await click(tester, cell('C2'));
 
@@ -391,7 +390,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(await book.cell(1, 'Statut'), CategoryValue.single('Terminé'));
 
-    // Rechoisir la même pastille vide la cellule.
+    // Picking the same pill again empties the cell.
     await tester.tap(find.byKey(const Key('category-Terminé')));
     await tester.pumpAndSettle();
     expect(await book.cell(1, 'Statut'), isNull);
@@ -461,7 +460,7 @@ void main() {
     await pumpApp(tester, book.store);
     await tester.tap(find.text('Tâches'));
     await tester.pumpAndSettle();
-    // Sans sélection, les deux barres ont déjà leur hauteur définitive.
+    // Without a selection, both bars already have their final height.
     final height = tester.getSize(find.byType(EditBar)).height;
     final styleHeight = tester.getSize(find.byType(StyleBar)).height;
 
@@ -505,7 +504,7 @@ void main() {
 
       final people = await book.rows(book.team);
       expect(await book.cell(2, 'Responsable'), ReferenceValue([people[2].id]));
-      // En 1–n le panneau se referme et la sélection s'affiche.
+      // In 1–n, the panel closes and the selection shows.
       expect(find.byKey(const Key('popover-panel')), findsNothing);
       expect(find.text('Inès Moreau'), findsWidgets);
     });
@@ -544,7 +543,7 @@ void main() {
         await book.cell(0, 'Responsable'),
         ReferenceValue([people[0].id, people[1].id]),
       );
-      // Le panneau reste ouvert pour continuer à choisir.
+      // The panel stays open to keep picking.
       expect(find.byKey(const Key('popover-panel')), findsOneWidget);
     });
 
@@ -563,7 +562,7 @@ void main() {
         teamColumns[1].id,
       ]);
 
-      // La recherche trouve maintenant par le pôle.
+      // The search now matches on the "Pôle" column.
       await tester.tap(find.text('Rechercher dans Équipe'));
       await tester.pumpAndSettle();
       await tester.enterText(
@@ -585,7 +584,7 @@ void main() {
 
       expect(find.text('Camille Martin'), findsOneWidget);
 
-      // Renommer la personne dans « Équipe » met à jour la référence.
+      // Renaming the person in "Équipe" updates the reference.
       final teamColumns = await book.columns(book.team);
       final people = await book.rows(book.team);
       await book.store.rows.setCell(

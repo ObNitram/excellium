@@ -3,12 +3,12 @@ import 'package:material_ui/material_ui.dart';
 
 import '../app/theme.dart';
 
-/// Le champ qui remplace un nom à l'écran (colonne, feuille), le temps de le
-/// changer : on tape à l'endroit même où le nom est affiché. Le nom y est
-/// sélectionné, taper le remplace.
+/// Replaces a name on screen (column, sheet) while it is being changed: the
+/// user types right where the name is displayed. The name is selected, so
+/// typing replaces it.
 ///
-/// Entrée enregistre ; quitter le champ aussi, comme pour une cellule ; Échap
-/// abandonne. Le cadre et le fond sont à dessiner autour.
+/// Enter saves, and so does leaving the field, as for a cell; Escape gives up.
+/// The frame and the background have to be drawn around it.
 class NameField extends StatefulWidget {
   const NameField({
     super.key,
@@ -21,27 +21,26 @@ class NameField extends StatefulWidget {
     this.hint,
   });
 
-  /// Le nom au départ.
   final String name;
   final String semanticLabel;
 
-  /// Hauteur du champ. Il la couvre entièrement : cliquer au bord reste un
-  /// clic dans le champ.
+  /// The field covers it entirely: clicking near the edge is still a click in
+  /// the field.
   final double height;
   final TextStyle style;
 
-  /// Texte affiché quand le champ est vide.
+  /// Shown when the field is empty.
   final String? hint;
 
-  /// Enregistre le nouveau nom, sans espaces autour. N'est pas appelé si le
-  /// nom n'a pas changé : il n'y a alors rien à annuler.
+  /// Receives the new name without surrounding spaces. Not called if the name
+  /// has not changed: there is then nothing to undo.
   final Future<void> Function(String name) onSave;
 
-  /// Appelé une fois la saisie finie, enregistrée ou abandonnée ; le champ a
-  /// pu disparaître entre-temps.
+  /// Called once the input is saved or given up; the field may be gone in the
+  /// meantime.
   final VoidCallback onDone;
 
-  /// Marge entre le bord du champ et le texte.
+  /// Between the edge of the field and the text.
   static const double margin = 8;
 
   @override
@@ -54,8 +53,8 @@ class _NameFieldState extends State<NameField> {
   late final TextEditingController _controller;
   final _focus = FocusNode();
 
-  /// Vrai dès que la saisie est enregistrée ou abandonnée : perdre le focus
-  /// ensuite ne l'enregistre pas une seconde fois.
+  /// True once the input is saved or given up: losing focus afterwards must not
+  /// save it a second time.
   bool _finished = false;
 
   @override
@@ -70,8 +69,8 @@ class _NameFieldState extends State<NameField> {
         ),
       ),
     );
-    // Le focus est pris même si un autre champ l'avait : `autofocus` ne le
-    // ferait pas dans ce cas.
+    // The focus is taken even if another field had it: `autofocus` would not do
+    // so in that case.
     _focus.requestFocus();
     _focus.addListener(_onFocusChange);
   }
@@ -87,8 +86,8 @@ class _NameFieldState extends State<NameField> {
     if (!_focus.hasFocus) _save();
   }
 
-  /// Entrée, Échap ou un clic ailleurs : le focus revient à ce qui l'avait
-  /// avant.
+  /// Enter, Escape or a click elsewhere: the focus goes back to what had it
+  /// before.
   void _leave() =>
       _focus.unfocus(disposition: UnfocusDisposition.previouslyFocusedChild);
 
@@ -96,7 +95,7 @@ class _NameFieldState extends State<NameField> {
     if (_finished) return;
     _finished = true;
     final name = _controller.text.trim();
-    // Le champ peut disparaître pendant l'enregistrement.
+    // The field may disappear during the save.
     final onDone = widget.onDone;
     try {
       if (name != widget.name) await widget.onSave(name);
@@ -115,8 +114,8 @@ class _NameFieldState extends State<NameField> {
   @override
   Widget build(BuildContext context) {
     final size = widget.style.fontSize!;
-    // Le style exact du texte remplacé : celui que `Text` aurait calculé ici,
-    // sans l'espacement des lettres propre aux champs de saisie.
+    // The exact style of the replaced text: the one `Text` would have computed
+    // here, without the letter spacing specific to input fields.
     final style = DefaultTextStyle.of(context).style
         .merge(widget.style)
         .copyWith(
@@ -161,9 +160,9 @@ class _NameFieldState extends State<NameField> {
   }
 }
 
-/// Un [NameField] dans un cadre arrondi, comme les autres champs : à la place
-/// d'un nom posé dans une barre (onglet, barre d'édition). Il s'élargit avec
-/// le texte, jusqu'à [maxWidth].
+/// A [NameField] in a rounded frame, like the other fields, that replaces a
+/// name laid in a bar (tab, edit bar). It widens with the text, up to
+/// [maxWidth].
 class NameBox extends StatelessWidget {
   const NameBox({
     super.key,
@@ -188,8 +187,8 @@ class NameBox extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // La largeur du nom de départ : le champ ne rétrécit pas en dessous, pour
-    // que ce qui le suit ne recule pas quand on commence à taper.
+    // The field does not shrink below the width of the initial name, so that
+    // what follows it does not move back when typing starts.
     final painter = TextPainter(
       text: TextSpan(
         text: name.isEmpty ? hint : name,
@@ -206,7 +205,7 @@ class NameBox extends StatelessWidget {
         color: AppColors.surface,
         borderRadius: BorderRadius.circular(6),
       ),
-      // Le cadre est dessiné par-dessus, sans réduire le champ.
+      // The frame is drawn on top, without shrinking the field.
       foregroundDecoration: BoxDecoration(
         borderRadius: BorderRadius.circular(6),
         border: Border.all(color: AppColors.accent, width: 2),

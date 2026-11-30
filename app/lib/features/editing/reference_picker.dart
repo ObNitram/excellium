@@ -13,10 +13,8 @@ import '../grid/column_type_ui.dart';
 import '../grid/grid_providers.dart';
 import '../workbook/workbook_providers.dart';
 
-/// Choix des lignes référencées par une cellule de type Référence.
-///
-/// La loupe règle les colonnes de la feuille liée dans lesquelles on cherche ;
-/// le bouton de recherche ouvre le champ et la liste des lignes trouvées.
+/// The magnifier sets the columns of the linked sheet in which to search; the
+/// search button opens the field and the list of the rows found.
 class ReferencePicker extends ConsumerWidget {
   const ReferencePicker({super.key, required this.row, required this.column});
 
@@ -67,9 +65,9 @@ class ReferencePicker extends ConsumerWidget {
         ? 'Aucune référence'
         : current.map((id) => labels[id] ?? 'Ligne supprimée').join(', ');
 
-    // Comme dans la maquette : un seul champ, avec à gauche la loupe qui
-    // règle les colonnes de recherche. Cliquer dans le champ ouvre la liste
-    // des lignes, où l'on tape la recherche.
+    // As in the mockup: a single field, with the magnifier that sets the search
+    // columns on the left. Clicking in the field opens the list of rows, where
+    // the search is typed.
     return Row(
       children: [
         Flexible(
@@ -88,8 +86,8 @@ class ReferencePicker extends ConsumerWidget {
                     width: 300,
                     anchorBuilder: (context, toggle, _) => Tooltip(
                       message: 'Paramétrer la recherche',
-                      // Sans ce Material, le survol serait peint sous le
-                      // fond du champ.
+                      // Without this Material, the hover would be painted under
+                      // the background of the field.
                       child: Material(
                         type: MaterialType.transparency,
                         child: AppInkWell(
@@ -177,7 +175,6 @@ class ReferencePicker extends ConsumerWidget {
   }
 }
 
-/// Colonnes de la feuille liée prises en compte par la recherche.
 class _SearchColumns extends ConsumerWidget {
   const _SearchColumns({required this.column, required this.target});
 
@@ -189,7 +186,7 @@ class _SearchColumns extends ConsumerWidget {
     final config = column.reference ?? const ReferenceConfig();
     final targetColumns =
         ref.watch(columnsProvider(target.id)).value ?? const [];
-    // Sans réglage, la recherche porte sur la première colonne.
+    // When nothing is set, the search uses the first column.
     final searched = config.searchColumnIds.isEmpty && targetColumns.isNotEmpty
         ? [targetColumns.first.id]
         : config.searchColumnIds;
@@ -230,7 +227,7 @@ class _SearchColumns extends ConsumerWidget {
               if (other != id) other,
           ]
         : [...searched, id];
-    // Il reste toujours au moins une colonne de recherche.
+    // There is always at least one search column.
     if (next.isEmpty) return;
     ref
         .read(workbookServiceProvider)
@@ -238,7 +235,6 @@ class _SearchColumns extends ConsumerWidget {
   }
 }
 
-/// Champ de recherche et lignes trouvées dans la feuille liée.
 class _Results extends ConsumerStatefulWidget {
   const _Results({
     required this.row,
@@ -264,8 +260,8 @@ class _ResultsState extends ConsumerState<_Results> {
     final target = config.targetSheetId!;
     final targetColumns = ref.watch(columnsProvider(target)).value ?? const [];
     final targetRows = ref.watch(rowsProvider(target)).value ?? const [];
-    // La ligne est relue à chaque construction pour refléter les choix faits
-    // pendant que le panneau est ouvert.
+    // The row is read again on every build, to reflect the choices made while
+    // the panel is open.
     final rows = ref.watch(rowsProvider(column.sheetId)).value ?? const [];
     var row = widget.row;
     for (final candidate in rows) {

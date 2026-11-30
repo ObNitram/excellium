@@ -1,8 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:path_drawing/path_drawing.dart';
 
-/// Un pictogramme de la maquette : un tracé SVG au trait, sur une grille de
-/// [viewBox] × [viewBox] (16 × 16 en général, 10 × 10 pour les flèches).
+/// An SVG stroke path, on a grid of [viewBox] × [viewBox] (usually 16 × 16, 10
+/// × 10 for arrows).
 @immutable
 final class AppIconData {
   const AppIconData(
@@ -12,20 +12,19 @@ final class AppIconData {
     this.filled = false,
   });
 
-  /// L'attribut `d` du tracé, recopié de la maquette.
+  /// The `d` attribute of the path, copied from the mockup.
   final String path;
   final double viewBox;
   final double strokeWidth;
 
-  /// Vrai si l'intérieur du tracé est rempli (l'entonnoir d'un filtre actif).
+  /// Whether the inside of the path is filled (the funnel of an active filter).
   final bool filled;
 }
 
-/// Les pictogrammes de l'application. Les tracés viennent de la maquette
-/// (`Main.dc.html`) ; ceux qu'elle n'a pas (supprimer, renommer, erreur)
-/// suivent le même dessin : trait de 1,5, extrémités arrondies.
+/// The paths come from the mockup (`Main.dc.html`); those it lacks (delete,
+/// rename, error) follow the same drawing style: 1.5 stroke, round caps.
 abstract final class AppIcons {
-  // Flèches, sur 10 × 10.
+  // Arrows, on a 10 × 10 grid.
   static const chevronDown = AppIconData('M2 3.5l3 3 3-3', viewBox: 10);
   static const chevronLeft = AppIconData('M6.5 2l-3 3 3 3', viewBox: 10);
   static const chevronRight = AppIconData('M3.5 2l3 3-3 3', viewBox: 10);
@@ -77,7 +76,6 @@ abstract final class AppIcons {
   static const alignCenter = AppIconData('M3 4h10M5 8h6M4 12h8');
   static const alignRight = AppIconData('M3 4h10M7 8h6M5 12h8');
 
-  // Affichages.
   static const grid = AppIconData('M2.5 3h11v10h-11zM2.5 6.5h11M6.5 6.5V13');
   static const kanban = AppIconData(
     'M3 3h2.5v9H3zM6.8 3h2.5v6H6.8zM10.5 3H13v7.5h-2.5z',
@@ -86,7 +84,6 @@ abstract final class AppIcons {
     'M3 4.5h10v8.5H3zM3 7.5h10M5.5 2.5v3M10.5 2.5v3',
   );
 
-  // Réglages d'affichage de la barre de style.
   static const progressBar = AppIconData(
     'M4 5.5h8a2.5 2.5 0 010 5H4a2.5 2.5 0 010-5zM4.5 8h4',
   );
@@ -95,7 +92,6 @@ abstract final class AppIcons {
     '1.5 0 000-3z',
   );
 
-  // Types de colonne.
   static const text = AppIconData('M3.5 4h9M8 4v8.5');
   static const number = AppIconData(
     'M6.2 2.5L5 13.5M11 2.5L9.8 13.5M3 6h10.5M2.5 10H13',
@@ -124,7 +120,6 @@ abstract final class AppIcons {
     'M10 9.5l3.5 4M13.5 9.5l-3.5 4',
   );
 
-  // Barre de style.
   static const undo = AppIconData(
     'M6 3.5L3 6.5l3 3M3 6.5h6.5a3.5 3.5 0 010 7H7',
   );
@@ -139,7 +134,7 @@ abstract final class AppIcons {
     'M3 4h10M3 8h8a2 2 0 010 4H9M3 12h3M10.2 10.8L9 12l1.2 1.2',
   );
 
-  // Absents de la maquette, dessinés dans le même style.
+  // Missing from the mockup, drawn in the same style.
   static const borderNone = AppIconData('M2.5 2.5h11v11h-11zM3 13L13 3');
   static const borderBottom = AppIconData('M2.5 13.5h11M2.5 3v7M13.5 3v7');
   static const borderBox = AppIconData('M2.5 2.5h11v11h-11z');
@@ -152,8 +147,7 @@ abstract final class AppIcons {
   );
 }
 
-/// Dessine un [AppIconData] à la taille [size], dans la couleur [color]
-/// (par défaut celle du thème d'icônes, comme une [Icon]).
+/// [color] defaults to the one of the icon theme, like an [Icon].
 class AppIcon extends StatelessWidget {
   const AppIcon(
     this.icon, {
@@ -169,7 +163,7 @@ class AppIcon extends StatelessWidget {
   final Color? color;
   final String? semanticLabel;
 
-  /// Rotation, en quarts de tour dans le sens horaire.
+  /// In clockwise quarter turns.
   final int turns;
 
   @override
@@ -190,8 +184,8 @@ class AppIcon extends StatelessWidget {
   }
 }
 
-/// Les tracés, lus une fois pour toutes.
-final Map<String, Path> _paths = {};
+/// Parsed once and for all.
+final Map<String, Path> _parsedPathsBySvgData = {};
 
 class _IconPainter extends CustomPainter {
   _IconPainter(this.icon, this.color);
@@ -201,7 +195,7 @@ class _IconPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final path = _paths.putIfAbsent(
+    final path = _parsedPathsBySvgData.putIfAbsent(
       icon.path,
       () => parseSvgPathData(icon.path),
     );

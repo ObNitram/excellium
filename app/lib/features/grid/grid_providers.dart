@@ -4,18 +4,16 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../shared/providers.dart';
 import '../workbook/workbook_providers.dart';
 
-/// Les colonnes d'une feuille, dans l'ordre d'affichage.
+/// In display order.
 final columnsProvider = StreamProvider.family<List<ColumnDef>, SheetId>(
   (ref, sheetId) => ref.watch(storeProvider).columns.watchColumns(sheetId),
 );
 
-/// Les lignes d'une feuille avec leurs cellules.
 final rowsProvider = StreamProvider.family<List<SheetRow>, SheetId>(
   (ref, sheetId) => ref.watch(storeProvider).rows.watchRows(sheetId),
 );
 
-/// Libellé de chaque ligne d'une feuille, pour l'afficher là où elle est
-/// référencée.
+/// For displaying a row where it is referenced.
 final rowLabelsProvider = Provider.family<Map<RowId, String>, SheetId>((
   ref,
   sheetId,
@@ -25,8 +23,6 @@ final rowLabelsProvider = Provider.family<Map<RowId, String>, SheetId>((
   return {for (final row in rows) row.id: rowLabel(row, columns)};
 });
 
-/// Ce qui est sélectionné dans la feuille : une cellule, une colonne entière
-/// ou une case de calcul.
 sealed class GridSelection {
   const GridSelection(this.columnId);
 
@@ -59,8 +55,8 @@ final class ColumnSelected extends GridSelection {
   int get hashCode => Object.hash(ColumnSelected, columnId);
 }
 
-/// Une case de calcul sous une colonne, en bas de la grille. [index] est le
-/// numéro de la ligne de cases, à partir de 0.
+/// A calc cell below a column, at the bottom of the grid. [index] is a
+/// zero-based line number.
 final class CalcCellSelected extends GridSelection {
   const CalcCellSelected(this.index, super.columnId);
 
@@ -76,8 +72,8 @@ final class CalcCellSelected extends GridSelection {
   int get hashCode => Object.hash(CalcCellSelected, index, columnId);
 }
 
-/// La case d'une colonne sur une ligne de regroupement. Son contenu vaut
-/// pour tous les groupes ; [groupKey] dit sur lequel on a cliqué.
+/// The cell of a column on a group row. Its content applies to all the groups;
+/// [groupKey] tells which one was clicked.
 final class GroupCalcSelected extends GridSelection {
   const GroupCalcSelected(super.columnId, this.groupKey);
 
@@ -100,13 +96,13 @@ final selectionProvider = NotifierProvider<Selection, GridSelection?>(
 class Selection extends Notifier<GridSelection?> {
   @override
   GridSelection? build() {
-    // Changer d'onglet annule la sélection.
+    // Switching tabs clears the selection.
     ref.watch(activeSheetProvider.select((sheet) => sheet?.id));
     return null;
   }
 
-  /// Sélectionne une cellule. Avec [edit], la barre d'édition prend la
-  /// saisie : c'est le cas quand on clique sur la cellule dans la grille.
+  /// With [edit], the edit bar takes the input: that is the case when the cell
+  /// is clicked in the grid.
   void select(RowId rowId, ColumnId columnId, {bool edit = false}) {
     state = CellSelected(rowId, columnId);
     if (edit) _requestEdit();
@@ -133,11 +129,11 @@ class Selection extends Notifier<GridSelection?> {
   void _requestEdit() => ref.read(editRequestProvider.notifier).request();
 }
 
-/// Demandes de saisie immédiate : la valeur change à chaque clic sur une
-/// case, et la barre d'édition y répond en donnant le focus à son champ.
+/// Requests for immediate input: the value changes on every click on a cell,
+/// and the edit bar responds by giving focus to its field.
 ///
-/// C'est un signal à part de la sélection, parce que cliquer une seconde
-/// fois sur la case déjà sélectionnée doit aussi rendre la main au champ.
+/// It is a separate signal from the selection, because clicking the already
+/// selected cell a second time must also hand over to the field.
 final editRequestProvider = NotifierProvider<EditRequest, int>(EditRequest.new);
 
 class EditRequest extends Notifier<int> {
@@ -147,8 +143,8 @@ class EditRequest extends Notifier<int> {
   void request() => state++;
 }
 
-/// La cellule sélectionnée avec sa ligne et sa colonne à jour ; `null` si
-/// rien n'est sélectionné ou si c'est une colonne entière.
+/// The row and the column are up to date. `null` when nothing is selected, or
+/// when the selection is not a cell.
 typedef SelectedCell = ({SheetRow row, ColumnDef column});
 
 final selectedCellProvider = Provider<SelectedCell?>((ref) {
@@ -165,9 +161,8 @@ final selectedCellProvider = Provider<SelectedCell?>((ref) {
   return (row: row, column: column);
 });
 
-/// La colonne concernée par la sélection : celle de la cellule sélectionnée,
-/// ou la colonne sélectionnée en entier. `null` pour une case de calcul, qui
-/// ne se style pas.
+/// The column of the selected cell, or the entirely selected column. `null` for
+/// a calc cell, which cannot be styled.
 final selectedColumnProvider = Provider<ColumnDef?>((ref) {
   final sheet = ref.watch(activeSheetProvider);
   final selection = ref.watch(selectionProvider);
@@ -178,8 +173,7 @@ final selectedColumnProvider = Provider<ColumnDef?>((ref) {
   return _findColumn(ref, sheet.id, selection!.columnId);
 });
 
-/// La colonne de la case de calcul sélectionnée, à jour ; `null` si la
-/// sélection n'est pas une case de calcul.
+/// The column of the selected calc cell, up to date.
 final calcColumnProvider = Provider<ColumnDef?>((ref) {
   final sheet = ref.watch(activeSheetProvider);
   final selection = ref.watch(selectionProvider);
@@ -190,8 +184,6 @@ final calcColumnProvider = Provider<ColumnDef?>((ref) {
   return _findColumn(ref, sheet.id, selection!.columnId);
 });
 
-/// Les calculs d'une feuille : valeurs des colonnes Formule et évaluation des
-/// cases de calcul.
 final sheetFormulasProvider = Provider.family<SheetFormulas, SheetId>((
   ref,
   sheetId,
@@ -203,9 +195,8 @@ final sheetFormulasProvider = Provider.family<SheetFormulas, SheetId>((
   );
 });
 
-/// Volet des cases de calcul, en bas de la grille : sa hauteur et s'il est
-/// replié. Réglage d'affichage, gardé le temps de la session ; au départ, le
-/// volet est replié et toute la place va à la table.
+/// Display setting, only kept for the session. The pane is initially folded, so
+/// that all the room goes to the table.
 typedef CalcPaneState = ({double height, bool hidden});
 
 final calcPaneProvider = NotifierProvider<CalcPane, CalcPaneState>(
@@ -217,7 +208,7 @@ class CalcPane extends Notifier<CalcPaneState> {
   static const double minHeight = 32;
   static const double maxHeight = 420;
 
-  /// En dessous de cette hauteur, tirer la barre replie le volet.
+  /// Below this height, dragging the bar folds the pane.
   static const double collapseBelow = 14;
 
   @override
@@ -245,8 +236,8 @@ ColumnDef? _findColumn(Ref ref, SheetId sheetId, ColumnId columnId) {
   return null;
 }
 
-/// Taille en cours de réglage à la souris, avant d'être enregistrée : la
-/// grille suit le geste sans écrire dans le stockage à chaque pixel.
+/// Size being set with the mouse, before it is saved: the grid follows the
+/// gesture without writing to the storage on every pixel.
 typedef ResizePreview = ({String id, double size});
 
 final columnResizeProvider = NotifierProvider<ResizeState, ResizePreview?>(

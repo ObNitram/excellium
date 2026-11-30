@@ -1,7 +1,5 @@
-/// Stockage SQLite d'Excellium, via Drift.
-///
-/// Seule la classe [DriftStore] est publique ; le schéma et les requêtes
-/// restent internes au paquet.
+/// Only [DriftStore] is public; the schema and the queries stay internal to the
+/// package.
 library;
 
 export 'src/drift_store.dart' show DriftStore;

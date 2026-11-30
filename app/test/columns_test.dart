@@ -57,7 +57,8 @@ void main() {
   group('renommer dans l\'en-tête', () {
     final field = find.byType(NameField);
 
-    /// La zone de l'en-tête de [name] qui porte le nom, et sa flèche.
+    /// The area of the header that holds the name and the icon, up to the
+    /// arrow.
     Finder header(String name) => find.ancestor(
       of: find.byTooltip('Options de la colonne $name'),
       matching: find.byType(ColumnHeader),
@@ -103,7 +104,7 @@ void main() {
     testWidgets('un double-clic met le champ à la place du nom, texte '
         'sélectionné, sans déplacer la flèche', (tester) async {
       await openTasks(tester);
-      // Une saisie dans une cellule a le focus : le champ le prend.
+      // An input in a cell has the focus: the field takes it.
       await tester.tap(cell('A1'));
       await tester.pumpAndSettle();
       final arrow = find.byTooltip('Options de la colonne Budget');
@@ -114,8 +115,8 @@ void main() {
       expect(find.byType(AlertDialog), findsNothing);
       expect(find.descendant(of: header('Budget'), matching: field), findsOne);
       expect(tester.getRect(arrow), before);
-      // Le champ couvre la place du nom, de la gauche de l'en-tête à la
-      // flèche, sur toute sa hauteur.
+      // The field covers the place of the name, from the left of the header to
+      // the arrow, over its whole height.
       final whole = tester.getRect(header('Budget'));
       expect(
         tester.getRect(field),
@@ -140,7 +141,7 @@ void main() {
       expect((await book.column('Coût')).id, id);
       expect(find.byTooltip('Options de la colonne Coût'), findsOne);
 
-      // Les raccourcis du classeur fonctionnent de nouveau.
+      // The workbook shortcuts work again.
       await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
       await tester.sendKeyEvent(LogicalKeyboardKey.keyZ);
       await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
@@ -258,7 +259,7 @@ void main() {
         expect(editable(tester).focusNode.hasFocus, isTrue);
         expect(editable(tester).controller.selection.end, 'Budget'.length);
 
-        // Échap abandonne ; la cellule est restée sélectionnée.
+        // Escape gives up; the cell is still selected.
         await tester.enterText(field, 'Prix');
         await press(tester, LogicalKeyboardKey.escape);
         expect(field, findsNothing);
@@ -271,15 +272,15 @@ void main() {
         expect((await book.column('Coût')).name, 'Coût');
         expect(editReference('Tâche:1'), findsOne);
 
-        // Les raccourcis du classeur fonctionnent de nouveau.
+        // The workbook shortcuts work again.
         await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
         await press(tester, LogicalKeyboardKey.keyZ);
         await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
         expect((await book.column('Budget')).name, 'Budget');
         expect(canUndo(tester), isFalse);
       },
-      // Le focus d'un champ suit d'autres règles sur ordinateur que sur
-      // Android, le mode par défaut des tests (voir menu_focus_test.dart).
+      // The focus of a field follows other rules on desktop than on Android,
+      // the default mode of the tests (see menu_focus_test.dart).
       variant: TargetPlatformVariant.only(TargetPlatform.linux),
     );
 
@@ -382,26 +383,26 @@ void main() {
     ) async {
       await openTasks(tester);
 
-      // Texte : style de texte, pas d'option d'affichage.
+      // Text: text style, no display option.
       await tester.tap(find.text('Tâche'));
       await tester.pumpAndSettle();
       expect(find.byTooltip('Gras'), findsOneWidget);
       expect(find.text('Interrupteur'), findsNothing);
       expect(find.text('Barre de progression'), findsNothing);
 
-      // Catégorie : alignement seulement.
+      // Category: alignment only.
       await tester.tap(find.text('Statut'));
       await tester.pumpAndSettle();
       expect(find.byTooltip('Gras'), findsNothing);
       expect(find.byTooltip('Centrer'), findsOneWidget);
 
-      // Booléen : choix de l'affichage, pas de style de texte.
+      // Boolean: choice of display, no text style.
       await tester.tap(find.text('Validé'));
       await tester.pumpAndSettle();
       expect(find.text('Interrupteur'), findsOneWidget);
       expect(find.byTooltip('Gras'), findsNothing);
 
-      // Pourcentage : barre de progression et style de texte.
+      // Percent: progress bar and text style.
       await tester.tap(find.text('Avancement'));
       await tester.pumpAndSettle();
       expect(find.text('Barre de progression'), findsOneWidget);
@@ -426,7 +427,7 @@ void main() {
       expect(find.byType(AppSwitch), findsNothing);
       expect(find.text('Vrai'), findsNWidgets(2));
       expect(find.text('Faux'), findsOneWidget);
-      // En texte, le style de texte devient disponible.
+      // Displayed as text, the text style becomes available.
       expect(find.byTooltip('Gras'), findsOneWidget);
     });
 
@@ -493,7 +494,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Le geste ne compte qu'après un petit seuil de déplacement.
+      // The gesture only counts after a small drag threshold.
       final height = (await book.rows())[1].height;
       expect(height, isNotNull);
       expect(height, greaterThan(SheetRow.defaultHeight + 30));
@@ -517,9 +518,8 @@ void main() {
       await tester.pumpAndSettle();
 
       final names = [for (final c in await book.columns()) c.name];
-      // « Tâche » prend la place de « Statut ».
+      // "Tâche" takes the place of "Statut".
       expect(names.take(3), ['Budget', 'Statut', 'Tâche']);
-      // Les données ont suivi la colonne.
       expect(await book.cell(0, 'Tâche'), const TextValue('Maquette'));
     });
 
@@ -575,7 +575,7 @@ void main() {
       final panel = tester.getRect(find.byKey(const Key('popover-panel')));
       expect(panel.right, lessThanOrEqualTo(1200));
       expect(panel.left, greaterThanOrEqualTo(0));
-      // Il reste accroché à sa colonne.
+      // It stays attached to its column.
       final anchor = tester.getRect(
         find.byTooltip('Options de la colonne Responsable'),
       );
@@ -602,7 +602,7 @@ void main() {
       await openColumnMenu(tester, 'Budget');
       expect(find.byKey(const Key('popover-panel')), findsOneWidget);
 
-      // Un seul clic, comme dans un tableur.
+      // A single click, as in a spreadsheet.
       await tester.tap(cell('A3'));
       await tester.pumpAndSettle();
 
@@ -623,7 +623,7 @@ void main() {
 
       await openColumnMenu(tester, 'Tâche');
 
-      // Un seul panneau, celui de la colonne cliquée.
+      // Only one panel, that of the clicked column.
       final second = tester.getRect(find.byKey(const Key('popover-panel')));
       expect(second.left, lessThan(first.left));
     });
@@ -658,7 +658,6 @@ void main() {
 
       expect(find.text('Budget'), findsNothing);
       expect(find.text('Colonnes : 1 masquée'), findsOneWidget);
-      // La colonne et ses données existent toujours.
       expect(await book.cell(0, 'Budget'), const NumberValue(1200));
     });
 

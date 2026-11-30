@@ -2,7 +2,7 @@ import 'package:excellium_core/excellium_core.dart';
 import 'package:excellium_formula/excellium_formula.dart';
 import 'package:test/test.dart';
 
-/// Le moteur branché sur le modèle de feuille, à travers `SheetFormulas`.
+/// The engine plugged into the sheet model, through `SheetFormulas`.
 void main() {
   const sheetId = SheetId('s');
   final engine = ExcelliumFormulaEngine();
@@ -72,7 +72,7 @@ void main() {
         'Validé': const BoolValue(true),
         'Avancement': const NumberValue(100),
       }),
-      // Ligne entièrement vide : elle n'entre dans aucun calcul.
+      // Entirely empty row: it takes part in no calculation.
       row(3, const {}),
     ];
   });

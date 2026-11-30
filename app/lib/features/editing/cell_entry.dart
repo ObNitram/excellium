@@ -8,11 +8,11 @@ import '../../shared/providers.dart';
 import '../grid/grid_providers.dart';
 import '../views/view_providers.dart';
 
-/// Vrai pour les types qui se tapent au clavier dans la case elle-même :
-/// le texte et le curseur y apparaissent dès qu'elle est sélectionnée.
+/// Whether the text and the cursor appear in the cell itself as soon as it is
+/// selected.
 ///
-/// Les autres se règlent autrement : pastilles d'une catégorie, case d'un
-/// booléen, recherche d'une référence, formule de la colonne.
+/// The other types are set differently: pills of a category, checkbox of a
+/// boolean, search of a reference, formula of the column.
 bool typedInCell(ColumnType type) => switch (type) {
   ColumnType.text ||
   ColumnType.number ||
@@ -26,26 +26,25 @@ bool typedInCell(ColumnType type) => switch (type) {
   ColumnType.formula => false,
 };
 
-/// La saisie en cours dans la cellule sélectionnée ; son état est la raison
-/// du refus de la dernière validation, `null` sinon.
+/// The state is the reason why the last confirmation was rejected, if it was.
 final cellEntryProvider = NotifierProvider<CellEntry, CellInputError?>(
   CellEntry.new,
 );
 
-/// Le texte tapé est partagé par le champ affiché dans la case et par celui
-/// de la barre d'édition : ce qu'on tape dans l'un se voit dans l'autre.
+/// The typed text is shared by the field displayed in the cell and the one of
+/// the edit bar: what is typed in one shows in the other.
 ///
-/// Entrée valide la saisie et passe à la ligne suivante. Sélectionner autre
-/// chose la valide aussi, comme dans un tableur ; Échap l'abandonne.
+/// Enter confirms the input and moves to the next row. Selecting something else
+/// confirms it too, as in a spreadsheet; Escape gives it up.
 class CellEntry extends Notifier<CellInputError?> {
   final controller = TextEditingController();
 
-  /// Champ affiché dans la case sélectionnée, quand elle est à l'écran.
+  /// `null` when the selected cell is not on screen.
   FocusNode? cellField;
 
-  /// Le texte de la cellule tel qu'il a été chargé dans le champ : s'il n'a
-  /// pas changé, aucune saisie n'est en cours.
-  String _loaded = '';
+  /// Text of the cell as it was loaded in the field: if it has not changed, no
+  /// input is in progress.
+  String _loadedText = '';
 
   @override
   CellInputError? build() {
@@ -55,45 +54,44 @@ class CellEntry extends Notifier<CellInputError?> {
     return null;
   }
 
-  /// Vrai si du texte a été tapé sans être validé.
-  bool get pending => controller.text != _loaded;
+  /// Whether text was typed without being confirmed.
+  bool get pending => controller.text != _loadedText;
 
-  /// Aligne le champ sur la cellule quand la sélection ou sa valeur change.
+  /// Aligns the field on the cell when the selection or its value changes.
   void _follow(SelectedCell? previous, SelectedCell? next) {
     final moved =
         previous?.row.id != next?.row.id ||
         previous?.column.id != next?.column.id;
-    if (moved && previous != null && pending && _exists(previous)) {
-      // Une saisie refusée est abandonnée : la cellule garde sa valeur.
+    if (moved && previous != null && pending && _isStillInItsSheet(previous)) {
+      // A rejected input is given up: the cell keeps its value.
       unawaited(
         ref
             .read(workbookServiceProvider)
             .enterText(previous.row, previous.column, controller.text),
       );
     }
-    // La même cellule, à la même valeur : seul autre chose a changé (son
-    // style, une autre cellule). Ce qui est en train d'être tapé reste.
-    if (!moved && _text(next) == _loaded) return;
+    // Same cell, same value: only something else has changed (its style,
+    // another cell). What is being typed stays.
+    if (!moved && _text(next) == _loadedText) return;
     _load(next);
     state = null;
   }
 
   void _load(SelectedCell? cell) {
     final text = _text(cell);
-    _loaded = text;
+    _loadedText = text;
     if (controller.text == text) return;
     controller.text = text;
-    // Une valeur qui vient d'arriver (une date choisie dans le calendrier,
-    // une annulation) est sélectionnée : taper la remplace.
+    // A value that has just arrived (a date picked in the calendar, an undo) is
+    // selected, so that typing replaces it.
     selectAll();
   }
 
   static String _text(SelectedCell? cell) =>
       cell == null ? '' : cellInputText(cell.row[cell.column.id]);
 
-  /// Vrai si la cellule est toujours dans sa feuille : une ligne ou une
-  /// colonne supprimée n'a plus rien à recevoir.
-  bool _exists(SelectedCell cell) {
+  /// A deleted row or column has nothing left to receive.
+  bool _isStillInItsSheet(SelectedCell cell) {
     if (!typedInCell(cell.column.type)) return false;
     final sheetId = cell.row.sheetId;
     final rows = ref.read(rowsProvider(sheetId)).value ?? const [];
@@ -102,9 +100,9 @@ class CellEntry extends Notifier<CellInputError?> {
         columns.any((column) => column.id == cell.column.id);
   }
 
-  /// Valide la saisie, tapée dans [field]. Si elle est acceptée, la sélection
-  /// passe à la ligne affichée suivante, prête à être remplacée, pour
-  /// enchaîner les saisies. Si elle est refusée, le texte reste à corriger.
+  /// If the input is accepted, the selection moves to the next displayed row,
+  /// ready to be replaced, so that inputs can be chained. If it is rejected,
+  /// the text stays for correction.
   Future<void> submit(SelectedCell cell, FocusNode field) async {
     final text = controller.text;
     final error = await ref
@@ -115,8 +113,8 @@ class CellEntry extends Notifier<CellInputError?> {
       state = error;
       selectAll();
     } else {
-      // Validé : quitter la cellule ne l'enregistre pas une seconde fois.
-      if (controller.text == text) _loaded = text;
+      // Confirmed: leaving the cell must not save it a second time.
+      if (controller.text == text) _loadedText = text;
       final rows = ref.read(visibleRowsProvider(cell.row.sheetId));
       final index = rows.indexWhere((row) => row.id == cell.row.id);
       if (index >= 0 && index + 1 < rows.length) {
@@ -129,14 +127,13 @@ class CellEntry extends Notifier<CellInputError?> {
     field.requestFocus();
   }
 
-  /// Abandonne ce qui a été tapé : le champ reprend la valeur de la cellule.
   void cancel() {
-    if (controller.text != _loaded) controller.text = _loaded;
+    if (controller.text != _loadedText) controller.text = _loadedText;
     state = null;
     selectAll();
   }
 
-  /// Sélectionne tout le texte : taper le remplace, comme dans un tableur.
+  /// Typing then replaces everything, as in a spreadsheet.
   void selectAll() => controller.selection = TextSelection(
     baseOffset: 0,
     extentOffset: controller.text.length,

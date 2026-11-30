@@ -1,23 +1,19 @@
 import 'package:excellium_core/excellium_core.dart';
 
-/// Une fonction du langage de formules.
-///
-/// Pour en ajouter une, écrivez une sous-classe de [ColumnFunction] (une
-/// valeur pour toute une colonne) ou de [RowFunction] (une valeur par ligne),
-/// puis ajoutez-la à la liste donnée au moteur — voir `standardFunctions`.
-/// Rien d'autre n'est à modifier : l'analyse, les erreurs et l'aide à la
-/// saisie s'appuient sur cette description.
+/// To add a function, write a subclass of [ColumnFunction] (one value for a
+/// whole column) or [RowFunction] (one value per row), then add it to the list
+/// given to the engine (see `standardFunctions`). Nothing else has to change:
+/// parsing, errors and input help rely on this description.
 sealed class FormulaFunction {
   const FormulaFunction();
 
-  /// Nom tel qu'on l'écrit dans une formule, par exemple `Somme`. La casse
-  /// et les accents ne comptent pas à la saisie.
+  /// As written in a formula, for example `Somme`. Case and accents are ignored
+  /// on input.
   String get name;
 
-  /// Autres noms acceptés.
   List<String> get aliases => const [];
 
-  /// Exemple d'appel montré dans l'aide.
+  /// Shown in the help, for example `Somme(Budget)`.
   String get example;
 
   FormulaFunctionKind get kind;
@@ -26,51 +22,48 @@ sealed class FormulaFunction {
       FormulaFunctionInfo(name: name, kind: kind, example: example);
 }
 
-/// Ce qu'une [ColumnFunction] reçoit d'une colonne.
 final class ColumnInput {
   const ColumnInput({required this.numbers, required this.filledCount});
 
-  /// Les valeurs numériques de la colonne, cellules vides exclues.
+  /// Without the empty cells.
   final List<double> numbers;
 
-  /// Le nombre de cellules renseignées, numériques ou non.
+  /// Numeric or not.
   final int filledCount;
 }
 
-/// Fonction de colonne : réduit une colonne entière à une seule valeur
-/// (`Somme`, `Moyenne`…). Appelée avec plusieurs colonnes, elle donne un
-/// résultat par colonne.
+/// Reduces a whole column to a single value (`Somme`, `Moyenne`…). When called
+/// with several columns, gives one result per column.
 abstract base class ColumnFunction extends FormulaFunction {
   const ColumnFunction();
 
   @override
   FormulaFunctionKind get kind => FormulaFunctionKind.column;
 
-  /// Faux pour une fonction qui accepte aussi les colonnes non numériques,
-  /// comme un dénombrement.
+  /// False for a function that also accepts non-numeric columns, such as a
+  /// count.
   bool get needsNumbers => true;
 
-  /// Vrai si la fonction a un sens sur des dates (un minimum, un maximum).
+  /// True if the function makes sense on dates (a minimum, a maximum).
   bool get acceptsDates => false;
 
-  /// Unité du résultat d'après celle de la colonne.
   FormulaUnit unitFor(FormulaUnit unit) => unit;
 
-  /// Le résultat, ou `null` s'il n'y a rien à calculer.
+  /// Returns `null` if there is nothing to compute.
   double? compute(ColumnInput input);
 }
 
-/// Fonction de ligne : transforme chaque valeur (`Arrondi`, `Abs`…).
+/// Transforms each value (`Arrondi`, `Abs`…).
 ///
-/// Son premier argument est la valeur ; les suivants sont des paramètres, de
-/// simples nombres (le nombre de décimales d'un arrondi).
+/// Its first argument is the value; the following ones are parameters, plain
+/// numbers (the number of decimals of a rounding).
 abstract base class RowFunction extends FormulaFunction {
   const RowFunction();
 
   @override
   FormulaFunctionKind get kind => FormulaFunctionKind.row;
 
-  /// Nombre minimal et maximal de paramètres après la valeur.
+  /// The value itself does not count as a parameter.
   int get minParameters => 0;
   int get maxParameters => 0;
 

@@ -6,15 +6,15 @@ import 'app_icons.dart';
 import 'app_ink_well.dart';
 import 'pixel_lines.dart';
 
-/// Un bouton qui ouvre un panneau flottant sous lui.
+/// A button that opens a floating panel below it.
 ///
-/// Contrairement à un menu, le panneau peut contenir n'importe quel contenu
-/// (cases à cocher, champs de saisie) et reste ouvert pendant qu'on s'en sert.
-/// Il se ferme par un clic en dehors, par Échap ou par l'appel à `close`.
+/// Unlike a menu, the panel can hold any content (checkboxes, input fields) and
+/// stays open while it is being used. It is closed by a click outside, by
+/// Escape or by calling `close`.
 ///
-/// Le clic qui le ferme n'est pas retenu : il agit aussi là où il tombe,
-/// comme dans un tableur. Cliquer une cellule ferme le panneau et la
-/// sélectionne ; cliquer un autre bouton ferme le panneau et ouvre le sien.
+/// The click that closes it is not swallowed: it also acts where it lands, as
+/// in a spreadsheet. Clicking a cell closes the panel and selects the cell;
+/// clicking another button closes the panel and opens its own.
 class Popover extends StatefulWidget {
   const Popover({
     super.key,
@@ -26,28 +26,27 @@ class Popover extends StatefulWidget {
     this.dx = 0,
   });
 
-  /// Construit le bouton ; `toggle` ouvre ou ferme le panneau.
+  /// `toggle` opens or closes the panel.
   final Widget Function(BuildContext context, VoidCallback toggle, bool isOpen)
   anchorBuilder;
 
-  /// Construit le contenu du panneau ; `close` le ferme.
+  /// `close` closes the panel.
   final Widget Function(BuildContext context, VoidCallback close) panelBuilder;
 
   final double width;
 
-  /// Hauteur du panneau, si elle est connue d'avance : il s'ouvre alors
-  /// au-dessus du bouton quand la place manque dessous.
+  /// When known in advance, the panel opens above the button if there is no
+  /// room below.
   final double? height;
 
-  /// Marge entre le bord du panneau et son contenu.
+  /// Between the edge of the panel and its content.
   static const double padding = 6;
 
-  /// Ouvre le panneau au-dessus du bouton plutôt qu'en dessous : pour un
-  /// bouton placé en bas de la fenêtre.
+  /// For a button placed at the bottom of the window.
   final bool above;
 
-  /// Décalage horizontal du panneau par rapport au bouton : le menu d'une
-  /// colonne s'aligne sur le bord gauche de la colonne, pas sur sa flèche.
+  /// Horizontal offset from the button: the menu of a column is aligned on the
+  /// left edge of the column, not on its arrow.
   final double dx;
 
   @override
@@ -60,27 +59,26 @@ class _PopoverState extends State<Popover> {
 
   final _scope = FocusScopeNode(debugLabel: 'Panneau');
 
-  /// Ce qui avait le focus avant l'ouverture (le champ de la barre
-  /// d'édition, par exemple) : il le retrouve à la fermeture.
-  FocusNode? _previous;
+  /// Gets the focus back on closing (the field of the edit bar, for example).
+  FocusNode? _previouslyFocusedNode;
 
-  /// Le panneau dans lequel se trouve ce bouton, s'il y en a un (le calendrier
-  /// d'un filtre de date, dans le menu d'une colonne).
-  _PopoverState? _parent;
+  /// Set when this button lies inside another panel (the calendar of a date
+  /// filter, in the menu of a column).
+  _PopoverState? _enclosingPopover;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _parent = _PopoverScope.of(context);
+    _enclosingPopover = _PopoverScope.of(context);
   }
 
   void _toggle() => _controller.isShowing ? _close() : _open();
 
   void _open() {
-    _previous = FocusManager.instance.primaryFocus;
+    _previouslyFocusedNode = FocusManager.instance.primaryFocus;
     setState(_controller.show);
-    // Le panneau prend le focus : Échap le ferme même s'il ne contient aucun
-    // champ, et même si l'écran avait déjà le focus.
+    // The panel takes the focus, so that Escape closes it even if it holds no
+    // field, and even if the screen already had the focus.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted && _controller.isShowing) _scope.requestFocus();
     });
@@ -89,8 +87,8 @@ class _PopoverState extends State<Popover> {
   void _close() {
     if (!_controller.isShowing) return;
     setState(_controller.hide);
-    final previous = _previous;
-    _previous = null;
+    final previous = _previouslyFocusedNode;
+    _previouslyFocusedNode = null;
     if (previous != null && previous.context != null && _scope.hasFocus) {
       previous.requestFocus();
     }
@@ -102,24 +100,28 @@ class _PopoverState extends State<Popover> {
     super.dispose();
   }
 
-  /// Un clic dans ce panneau est aussi un clic dans ceux qui le contiennent :
-  /// il ne les ferme pas.
-  Widget _inParents(Widget panel) {
+  /// A click in this panel is also a click in those that contain it: it must
+  /// not close them.
+  Widget _insideEnclosingPopovers(Widget panel) {
     var child = panel;
-    for (var parent = _parent; parent != null; parent = parent._parent) {
+    for (
+      var parent = _enclosingPopover;
+      parent != null;
+      parent = parent._enclosingPopover
+    ) {
       child = TapRegion(groupId: parent, child: child);
     }
     return child;
   }
 
-  /// Vrai si le panneau déborderait en bas de la fenêtre, et pas en haut.
+  /// False if the panel would also overflow at the top.
   bool _lacksRoomBelow(BuildContext context, RenderObject? box) {
     final height = widget.height;
     if (height == null || box is! RenderBox || !box.hasSize) return false;
     final top = box.localToGlobal(Offset.zero).dy;
     final bottom = box.localToGlobal(Offset(0, box.size.height)).dy;
-    // 4 px d'écart avec le bouton, 8 px avec le bord de la fenêtre, et les
-    // 2 px du cadre.
+    // 4 px of gap with the button, 8 px with the edge of the window, and the 2
+    // px of the frame.
     final needed = height + 14;
     return bottom + needed > MediaQuery.sizeOf(context).height &&
         top - needed >= 0;
@@ -132,8 +134,8 @@ class _PopoverState extends State<Popover> {
       child: OverlayPortal(
         controller: _controller,
         overlayChildBuilder: (overlayContext) {
-          // Près du bord droit de la fenêtre, le panneau s'aligne sur la
-          // droite du bouton pour rester entièrement visible.
+          // Near the right edge of the window, the panel is aligned on the
+          // right of the button to stay entirely visible.
           final box = context.findRenderObject();
           final left =
               (box is RenderBox && box.hasSize
@@ -149,19 +151,19 @@ class _PopoverState extends State<Popover> {
             children: [
               CompositedTransformFollower(
                 link: _link,
-                // Au-dessus : bas du panneau sur le haut du bouton ; sinon
-                // haut du panneau sous le bouton.
+                // Above: bottom of the panel on the top of the button;
+                // otherwise top of the panel under the button.
                 targetAnchor: Alignment(horizontal, -vertical),
                 followerAnchor: Alignment(horizontal, vertical),
-                // La maquette ouvre ses panneaux 4 px sous le bouton (34 px
-                // sous le haut d'un bouton de 28 px).
+                // The mockup opens its panels 4 px below the button (34 px
+                // below the top of a 28 px button).
                 offset: Offset(toLeft ? 0 : widget.dx, above ? -4 : 4),
                 child: Align(
                   alignment: Alignment(horizontal, vertical),
-                  // Rien ne recouvre le reste de l'écran : un clic hors du
-                  // panneau et de son bouton le ferme, et arrive quand même
-                  // à ce qu'il vise.
-                  child: _inParents(
+                  // Nothing covers the rest of the screen: a click outside the
+                  // panel and its button closes it, and still reaches its
+                  // target.
+                  child: _insideEnclosingPopovers(
                     TapRegion(
                       groupId: this,
                       onTapOutside: (_) => _close(),
@@ -170,8 +172,8 @@ class _PopoverState extends State<Popover> {
                           const SingleActivator(LogicalKeyboardKey.escape):
                               _close,
                         },
-                        // Le panneau prend le focus à l'ouverture : Échap le
-                        // ferme même s'il ne contient aucun champ de saisie.
+                        // The panel takes the focus on opening, so that Escape
+                        // closes it even if it holds no input field.
                         child: FocusScope(
                           node: _scope,
                           autofocus: true,
@@ -216,11 +218,11 @@ class _PopoverState extends State<Popover> {
             ],
           );
         },
-        // Le bouton fait partie du panneau : le cliquer le referme, sans que
-        // le clic compte comme un clic en dehors.
+        // The button is part of the panel: clicking it closes the panel,
+        // without counting as a click outside.
         //
-        // Pour un champ de saisie non plus : sinon, sur ordinateur, il
-        // rendrait le focus avant que le panneau ait noté à qui le rendre.
+        // Neither for an input field: otherwise, on desktop, it would give up
+        // the focus before the panel has noted whom to give it back to.
         child: TextFieldTapRegion(
           child: TapRegion(
             groupId: this,
@@ -236,7 +238,6 @@ class _PopoverState extends State<Popover> {
   }
 }
 
-/// Dit à un bouton dans quel panneau il se trouve.
 class _PopoverScope extends InheritedWidget {
   const _PopoverScope({required this.state, required super.child});
 
@@ -249,8 +250,7 @@ class _PopoverScope extends InheritedWidget {
   bool updateShouldNotify(_PopoverScope old) => state != old.state;
 }
 
-/// Petite action texte, à droite d'un titre de panneau (« Tout afficher »,
-/// « Effacer »).
+/// To the right of a panel title ("Tout afficher", "Effacer").
 class PanelAction extends StatelessWidget {
   const PanelAction({super.key, required this.label, required this.onPressed});
 
@@ -277,20 +277,19 @@ class PanelAction extends StatelessWidget {
   }
 }
 
-/// Titre de section dans un panneau, en petites capitales.
 class PanelTitle extends StatelessWidget {
   const PanelTitle(this.text, {super.key, this.trailing});
 
   final String text;
 
-  /// Action à droite du titre. Le titre garde la même hauteur avec ou sans :
-  /// il ne bouge pas quand elle apparaît.
+  /// The title keeps the same height with or without it, so that it does not
+  /// move when the action appears.
   final Widget? trailing;
 
   @override
   Widget build(BuildContext context) {
-    // Mêmes marges que la maquette : 8 px au-dessus et 6 px sous un titre
-    // seul ; un titre avec action est centré sur 28 px.
+    // Same padding as the mockup: 8 px above and 6 px below a title alone; a
+    // title with an action is centered on 28 px.
     return Container(
       constraints: const BoxConstraints(minHeight: 28),
       padding: trailing == null
@@ -306,7 +305,6 @@ class PanelTitle extends StatelessWidget {
   }
 }
 
-/// Texte d'aide dans un panneau.
 class PanelNote extends StatelessWidget {
   const PanelNote(this.text, {super.key});
 
@@ -319,7 +317,6 @@ class PanelNote extends StatelessWidget {
   );
 }
 
-/// Ligne cliquable d'un panneau, avec icône, libellé et coche éventuelle.
 class PanelItem extends StatelessWidget {
   const PanelItem({
     super.key,
@@ -336,23 +333,20 @@ class PanelItem extends StatelessWidget {
 
   final String label;
 
-  /// `null` désactive l'entrée.
+  /// `null` disables the item.
   final VoidCallback? onTap;
   final AppIconData? icon;
   final bool selected;
-
-  /// Action destructrice, écrite en rouge.
   final bool danger;
   final Widget? trailing;
 
-  /// 36 px pour un choix, 38 px pour une action du menu de colonne.
+  /// 36 px for a choice, 38 px for an action of the column menu.
   final double height;
 
-  /// Coins arrondis ; 0 pour les actions du menu de colonne, qui vont d'un
-  /// bord à l'autre.
+  /// 0 for the actions of the column menu, which run from edge to edge.
   final double radius;
 
-  /// Début du libellé, en gris (« Type : »).
+  /// Beginning of the label, in gray ("Type : ").
   final String? labelPrefix;
 
   @override
@@ -418,7 +412,6 @@ class PanelItem extends StatelessWidget {
   }
 }
 
-/// Trait qui sépare deux groupes d'entrées d'un panneau.
 class PanelDivider extends StatelessWidget {
   const PanelDivider({super.key});
 
@@ -429,8 +422,7 @@ class PanelDivider extends StatelessWidget {
   );
 }
 
-/// Bouton à bordure de la barre de vue, avec flèche, qui sert d'ancre à un
-/// panneau.
+/// Bordered button of the view bar, used as the anchor of a panel.
 class BarButton extends StatelessWidget {
   const BarButton({
     super.key,
@@ -447,14 +439,14 @@ class BarButton extends StatelessWidget {
   final VoidCallback onPressed;
   final AppIconData? icon;
 
-  /// Libellé en gras (le bouton des vues).
+  /// Bold label (the button of the views).
   final bool strong;
   final bool dropdown;
 
-  /// Début du libellé, en gris et en graisse normale (« Vue : »).
+  /// Beginning of the label, in gray and with a normal weight ("Vue : ").
   final String? prefix;
 
-  /// Bouton d'action : bordure et texte de la couleur d'accent.
+  /// Border and text in the accent color.
   final bool accent;
 
   @override

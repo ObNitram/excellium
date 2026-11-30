@@ -12,32 +12,29 @@ import '../ports/store.dart';
 import 'undo_history.dart';
 import 'workbook_exchange.dart';
 
-/// Cas d'usage du classeur : les règles qui enchaînent plusieurs opérations
-/// de stockage. L'interface n'appelle jamais les dépôts pour ces actions.
+/// The rules that chain several storage operations. The interface never calls
+/// the repositories directly for these actions.
 final class WorkbookService {
   WorkbookService(ExcelliumStore store, {UndoHistory? history})
     : _store = store,
       history = history ?? UndoHistory(store);
 
   final ExcelliumStore _store;
-
-  /// Les modifications faites par ce service, pour annuler et rétablir.
   final UndoHistory history;
 
-  /// Profondeur des modifications en cours : une action qui en appelle une
-  /// autre n'est enregistrée qu'une fois.
-  int _depth = 0;
+  /// An action that calls another one is recorded only once.
+  int _nestedChangeDepth = 0;
 
-  /// Exécute [action] après avoir gardé l'état du classeur dans
-  /// l'historique. [mergeKey] fusionne les saisies au fil de la frappe ;
-  /// [changed] dit, d'après le résultat, si quelque chose a changé.
+  /// Keeps the state of the workbook in the history, then runs [action].
+  /// [mergeKey] merges as-you-type input; [changed] tells, from the result,
+  /// whether anything changed.
   Future<T> _change<T>(
     Future<T> Function() action, {
     Object? mergeKey,
     bool Function(T result)? changed,
   }) async {
-    if (_depth > 0) return action();
-    _depth++;
+    if (_nestedChangeDepth > 0) return action();
+    _nestedChangeDepth++;
     var recorded = false;
     try {
       recorded = await history.record(mergeKey: mergeKey);
@@ -50,17 +47,17 @@ final class WorkbookService {
       if (recorded) history.discardLast();
       rethrow;
     } finally {
-      _depth--;
+      _nestedChangeDepth--;
     }
   }
 
-  /// Modifie une colonne : [change] reçoit la colonne telle qu'elle est
-  /// enregistrée, pas la copie [column] de l'appelant.
+  /// [change] receives the column as it is stored, not the caller's copy
+  /// [column].
   ///
-  /// Cette copie peut dater d'avant une modification encore en cours : un clic
-  /// sur « Gras » qui enregistre d'abord le nom en train d'être tapé, par
-  /// exemple. Comme une colonne s'écrit en entier, partir de la copie
-  /// effacerait cette modification. Sans effet si la colonne n'existe plus.
+  /// That copy may predate a change still in progress: a click on "Bold" that
+  /// first saves the name being typed, for example. Since a column is written
+  /// as a whole, starting from the copy would erase that change. Has no effect
+  /// if the column no longer exists.
   Future<void> _updateColumn(
     ColumnDef column,
     ColumnDef Function(ColumnDef current) change,
@@ -71,32 +68,28 @@ final class WorkbookService {
     }
   });
 
-  /// Exécute [action] sans l'enregistrer dans l'historique.
-  Future<T> _quiet<T>(Future<T> Function() action) async {
-    _depth++;
+  Future<T> _withoutRecordingInHistory<T>(Future<T> Function() action) async {
+    _nestedChangeDepth++;
     try {
       return await action();
     } finally {
-      _depth--;
+      _nestedChangeDepth--;
     }
   }
 
-  /// Annule la dernière modification. Faux s'il n'y en a pas.
+  /// Returns `false` if there is nothing to undo.
   Future<bool> undo() => history.undo();
 
-  /// Rétablit la dernière modification annulée. Faux s'il n'y en a pas.
+  /// Returns `false` if there is nothing to redo.
   Future<bool> redo() => history.redo();
 
-  /// Tout le contenu du classeur, pour l'écrire dans un fichier (voir
-  /// `encodeWorkbookFile`).
+  /// Meant to be written to a file (see `encodeWorkbookFile`).
   Future<WorkbookContent> exportWorkbook() => readWorkbook(_store);
 
-  /// Remplace tout le classeur par [content], lu dans un fichier.
-  ///
-  /// Le remplacement est atomique et s'annule d'un coup. Les identifiants
-  /// sont renouvelés, et ce que [content] a d'incohérent est laissé de côté
-  /// (une valeur qui ne convient pas à sa colonne, une référence vers une
-  /// ligne absente). [content] doit avoir au moins une feuille.
+  /// The replacement is atomic and undone in one step. Identifiers are renewed,
+  /// and whatever is inconsistent in [content] is left out (a value that does
+  /// not fit its column, a reference to a missing row). [content] must have at
+  /// least one sheet.
   Future<void> replaceWorkbook(WorkbookContent content) {
     if (content.sheets.isEmpty) {
       throw ArgumentError.value(content, 'content', 'aucune feuille');
@@ -109,17 +102,14 @@ final class WorkbookService {
   static const int defaultColumnCount = 6;
   static const int defaultRowCount = 20;
 
-  /// Crée une première feuille si le classeur est vide.
   Future<void> ensureDefaultSheet() async {
     final sheets = await _store.sheets.getSheets();
-    // Le classeur de départ ne s'annule pas.
-    if (sheets.isEmpty) await _quiet(createSheet);
+    // The initial workbook cannot be undone.
+    if (sheets.isEmpty) await _withoutRecordingInHistory(createSheet);
   }
 
-  /// Crée une feuille avec des colonnes Texte et des lignes vides.
-  ///
-  /// Sans [name], la feuille s'appelle « Feuille N », N étant le premier
-  /// numéro libre.
+  /// The sheet gets Text columns and empty rows. Without [name], it is called
+  /// "Feuille N", N being the first free number.
   Future<Sheet> createSheet({
     String? name,
     int columnCount = defaultColumnCount,
@@ -142,31 +132,26 @@ final class WorkbookService {
     });
   });
 
-  /// Ajoute une ligne vide à la fin de la feuille.
   Future<SheetRow> addRow(SheetId sheetId) =>
       _change(() => _store.rows.addRow(sheetId));
 
-  /// Ajoute une colonne Texte à la fin de la feuille.
   Future<ColumnDef> addColumn(SheetId sheetId) =>
       _change(() => _store.columns.addColumn(sheetId));
 
-  /// Supprime une vue enregistrée.
   Future<void> deleteView(ViewId id) =>
       _change(() => _store.views.deleteView(id));
 
-  /// Renomme une feuille. Un nom vide est refusé : le nom ne change pas.
-  /// Dans ce cas, ou si le nom est le même, l'historique n'est pas touché.
+  /// An empty name is rejected. In that case, or if the name is unchanged, the
+  /// history is left untouched.
   Future<void> renameSheet(Sheet sheet, String name) async {
     final trimmed = name.trim();
     if (trimmed.isEmpty || trimmed == sheet.name) return;
     await _change(() => _store.sheets.renameSheet(sheet.id, trimmed));
   }
 
-  /// Supprime une feuille avec tout son contenu.
-  ///
-  /// Les colonnes Référence des autres feuilles qui la visaient perdent leur
-  /// feuille liée et leurs valeurs. Renvoie `false`, sans rien changer, si
-  /// c'est la dernière feuille du classeur : il en reste toujours une.
+  /// Reference columns of other sheets that targeted it lose their linked sheet
+  /// and their values. Returns `false`, without changing anything, if it is the
+  /// last sheet: a workbook always has at least one.
   Future<bool> deleteSheet(SheetId id) => _change(() async {
     return _store.transaction(() async {
       final sheets = await _store.sheets.getSheets();
@@ -202,11 +187,9 @@ final class WorkbookService {
     });
   }, changed: (done) => done);
 
-  /// Supprime une colonne et ses cellules.
-  ///
-  /// Les vues enregistrées de la feuille et les recherches des colonnes
-  /// Référence qui la citaient sont mises à jour. Renvoie `false`, sans rien
-  /// changer, si c'est la dernière colonne de la feuille.
+  /// The saved views of the sheet and the searches of the Reference columns
+  /// that cited it are updated. Returns `false`, without changing anything, if
+  /// it is the last column of the sheet.
   Future<bool> deleteColumn(ColumnDef column) => _change(() async {
     return _store.transaction(() async {
       final columns = await _store.columns.getColumns(column.sheetId);
@@ -244,7 +227,7 @@ final class WorkbookService {
     });
   }, changed: (done) => done);
 
-  /// Supprime une ligne, et la retire des cellules Référence qui la visaient.
+  /// Also removes the row from the Reference cells that targeted it.
   Future<void> deleteRow(SheetRow row) => _change(() async {
     return _store.transaction(() async {
       for (final sheet in await _store.sheets.getSheets()) {
@@ -275,11 +258,11 @@ final class WorkbookService {
     });
   });
 
-  /// Crée une ligne avec [values] : la première ligne entièrement vide de la
-  /// feuille est réutilisée, sinon une ligne est ajoutée à la fin.
+  /// The first entirely empty row of the sheet is reused; otherwise a row is
+  /// added at the end.
   ///
-  /// Sert aux affichages qui créent une ligne déjà remplie, comme une carte
-  /// de kanban.
+  /// Meant for layouts that create an already filled row, such as a kanban
+  /// card.
   Future<SheetRow> addRowWith(
     SheetId sheetId,
     Map<ColumnId, CellValue> values,
@@ -316,9 +299,8 @@ final class WorkbookService {
     });
   });
 
-  /// Ajoute une catégorie à une colonne, sans l'affecter à une cellule : une
-  /// nouvelle étape de kanban, par exemple. Renvoie `false` si le nom est
-  /// vide ou déjà défini.
+  /// Adds a category without assigning it to any cell: a new kanban step, for
+  /// example. Returns `false` if the name is empty or already defined.
   Future<bool> addCategory(ColumnDef column, String name) => _change(() async {
     final trimmed = name.trim();
     if (trimmed.isEmpty || column.options.contains(trimmed)) return false;
@@ -331,23 +313,29 @@ final class WorkbookService {
     return true;
   }, changed: (done) => done);
 
-  /// Déplace une feuille du rang [from] au rang [to].
   Future<void> moveSheet(int from, int to) => _change(() async {
     final sheets = await _store.sheets.getSheets();
-    final ids = _moved([for (final sheet in sheets) sheet.id], from, to);
+    final ids = _reorderedOrNullIfUnchanged(
+      [for (final sheet in sheets) sheet.id],
+      from,
+      to,
+    );
     if (ids != null) await _store.sheets.reorderSheets(ids);
   });
 
-  /// Déplace une colonne du rang [from] au rang [to].
   Future<void> moveColumn(SheetId sheetId, int from, int to) =>
       _change(() async {
         final columns = await _store.columns.getColumns(sheetId);
-        final ids = _moved([for (final column in columns) column.id], from, to);
+        final ids = _reorderedOrNullIfUnchanged(
+          [for (final column in columns) column.id],
+          from,
+          to,
+        );
         if (ids != null) await _store.columns.reorderColumns(sheetId, ids);
       });
 
-  /// Renomme une colonne ; un nom vide rétablit la lettre. Si le nom est le
-  /// même, l'historique n'est pas touché.
+  /// An empty name restores the letter. If the name is unchanged, the history
+  /// is left untouched.
   Future<void> renameColumn(ColumnDef column, String name) async {
     final trimmed = name.trim();
     if (trimmed == column.name) return;
@@ -356,7 +344,6 @@ final class WorkbookService {
     );
   }
 
-  /// Règle la largeur d'une colonne, bornée aux limites autorisées.
   Future<void> resizeColumn(ColumnDef column, double width) => _change(
     () => _updateColumn(
       column,
@@ -366,8 +353,7 @@ final class WorkbookService {
     ),
   );
 
-  /// Règle la hauteur d'une ligne, bornée ; `null` rétablit la hauteur par
-  /// défaut.
+  /// `null` restores the default height.
   Future<void> resizeRow(SheetRow row, double? height) => _change(
     () => _store.rows.setRowHeight(
       row.id,
@@ -375,10 +361,8 @@ final class WorkbookService {
     ),
   );
 
-  /// Applique [patch] au style de toute la colonne.
-  ///
-  /// Les cellules qui avaient un réglage individuel pour ces propriétés le
-  /// perdent : c'est le réglage de la colonne qui s'applique partout.
+  /// Cells that had an individual setting for these properties lose it: the
+  /// setting of the column applies everywhere.
   Future<void> styleColumn(ColumnDef column, CellStyle patch) =>
       _change(() async {
         return _store.transaction(() async {
@@ -398,7 +382,6 @@ final class WorkbookService {
         });
       });
 
-  /// Applique [patch] au style d'une seule cellule.
   Future<void> styleCell(SheetRow row, ColumnDef column, CellStyle patch) =>
       _change(
         () => _store.rows.setCellStyle(
@@ -408,8 +391,7 @@ final class WorkbookService {
         ),
       );
 
-  /// Choisit ou retire une catégorie dans une cellule, et l'ajoute aux
-  /// catégories définies de la colonne si elle est nouvelle.
+  /// Also adds the category to those defined on the column if it is new.
   Future<void> toggleCellCategory(
     SheetRow row,
     ColumnDef column,
@@ -438,9 +420,8 @@ final class WorkbookService {
     });
   });
 
-  /// Fixe l'ordre des catégories d'une colonne (l'ordre des étapes d'un
-  /// kanban). Les catégories seulement présentes dans les cellules sont
-  /// enregistrées au passage.
+  /// Also the order of the kanban steps. Categories found only in cells get
+  /// defined on the column along the way.
   Future<void> reorderCategories(ColumnDef column, List<String> ordered) =>
       _change(
         () => _updateColumn(
@@ -449,8 +430,6 @@ final class WorkbookService {
         ),
       );
 
-  /// Règle la feuille visée, la cardinalité et les colonnes de recherche d'une
-  /// colonne Référence.
   Future<void> configureReference(ColumnDef column, ReferenceConfig config) =>
       _change(
         () => _updateColumn(
@@ -459,14 +438,12 @@ final class WorkbookService {
         ),
       );
 
-  /// Fixe la formule d'une colonne Formule.
   Future<void> setFormula(ColumnDef column, String formula) => _change(
     () =>
         _updateColumn(column, (current) => current.copyWith(formula: formula)),
     mergeKey: ('formula', column.id),
   );
 
-  /// Fixe le contenu de la case de [column] sur les lignes de regroupement.
   Future<void> setGroupCalc(ColumnDef column, String content) => _change(
     () => _updateColumn(
       column,
@@ -475,8 +452,8 @@ final class WorkbookService {
     mergeKey: ('group', column.id),
   );
 
-  /// Fixe le contenu d'une case de calcul sous [column], à la ligne [index]
-  /// (à partir de 0). Un contenu vide retire la case.
+  /// [index] is a zero-based line number. An empty content removes the calc
+  /// cell.
   Future<void> setCalcCell(ColumnDef column, int index, String content) =>
       _change(
         () => _updateColumn(column, (current) {
@@ -491,7 +468,7 @@ final class WorkbookService {
         mergeKey: ('calc', column.id, index),
       );
 
-  /// Enregistre une vue. Sans [name], elle s'appelle « Vue N ».
+  /// Without [name], the view is called "Vue N".
   Future<SavedView> saveView(SheetId sheetId, ViewSpec spec, {String? name}) =>
       _change(() async {
         return _store.transaction(() async {
@@ -513,11 +490,8 @@ final class WorkbookService {
         });
       });
 
-  /// Change le type d'une colonne et convertit les valeurs existantes.
-  ///
-  /// Une valeur qui n'a pas de sens dans le nouveau type est effacée. Le tout
-  /// est atomique : la colonne n'est jamais dans un type avec des valeurs d'un
-  /// autre.
+  /// A value that makes no sense in the new type is erased. The whole operation
+  /// is atomic: a column never holds values of another type.
   Future<void> changeColumnType(ColumnDef column, ColumnType type) =>
       _change(() async {
         if (column.type == type) return Future.value();
@@ -544,10 +518,7 @@ final class WorkbookService {
         });
       });
 
-  /// Enregistre un texte saisi dans une cellule, selon le type de la colonne.
-  ///
-  /// Renvoie l'erreur si la saisie est refusée ; la cellule est alors
-  /// inchangée.
+  /// Returns the error if the input is rejected; the cell is then unchanged.
   Future<CellInputError?> enterText(
     SheetRow row,
     ColumnDef column,
@@ -558,8 +529,8 @@ final class WorkbookService {
       case CellInputRejected(:final error):
         return error;
       case CellInputOk(:final value):
-        // Valider sans rien changer n'est pas une modification : rien à
-        // annuler.
+        // Confirming without changing anything is not a change: nothing to
+        // undo.
         if (value != row[column.id]) {
           await _change(() => _store.rows.setCell(row.id, column.id, value));
         }
@@ -567,7 +538,7 @@ final class WorkbookService {
     }
   }
 
-  /// Écrit directement une valeur typée (case à cocher, sélecteur de date…).
+  /// For values that are not typed in (checkbox, date picker…).
   Future<void> setValue(
     SheetRow row,
     ColumnDef column,
@@ -593,8 +564,11 @@ final class WorkbookService {
     return 'Feuille $n';
   }
 
-  /// Liste réordonnée, ou `null` si le déplacement ne change rien.
-  static List<T>? _moved<T>(List<T> items, int from, int to) {
+  static List<T>? _reorderedOrNullIfUnchanged<T>(
+    List<T> items,
+    int from,
+    int to,
+  ) {
     if (from == to ||
         from < 0 ||
         to < 0 ||

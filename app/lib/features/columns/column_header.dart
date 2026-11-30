@@ -17,13 +17,11 @@ import '../grid/grid_providers.dart';
 import '../views/view_providers.dart';
 import 'column_menu.dart';
 
-/// En-tête d'une colonne.
-///
-/// - clic : sélectionne toute la colonne ;
-/// - double-clic : renomme, dans l'en-tête même ;
-/// - glisser : déplace la colonne ;
-/// - flèche : ouvre le menu de la colonne ;
-/// - bord droit : règle la largeur.
+/// - click: selects the whole column;
+/// - double-click: renames it, right in the header;
+/// - drag: moves the column;
+/// - arrow: opens the menu of the column;
+/// - right edge: resizes the column.
 class ColumnHeader extends ConsumerStatefulWidget {
   const ColumnHeader({
     super.key,
@@ -35,7 +33,7 @@ class ColumnHeader extends ConsumerStatefulWidget {
   final ColumnDef column;
   final double width;
 
-  /// Toutes les colonnes de la feuille, pour calculer un déplacement.
+  /// Needed to compute a move.
   final List<ColumnDef> allColumns;
 
   @override
@@ -46,7 +44,6 @@ class _ColumnHeaderState extends ConsumerState<ColumnHeader> {
   double? _dragStartWidth;
   final _doubleTap = DoubleTap();
 
-  /// Vrai quand un champ de saisie remplace le nom.
   bool _renaming = false;
 
   @override
@@ -55,9 +52,9 @@ class _ColumnHeaderState extends ConsumerState<ColumnHeader> {
     super.dispose();
   }
 
-  /// Un clic sélectionne la colonne tout de suite ; un second clic rapproché
-  /// la renomme. Le double-clic est détecté ici plutôt que par le détecteur
-  /// de gestes, qui retarderait chaque clic simple pour attendre le second.
+  /// A click selects the column right away; a second close click renames it.
+  /// The double-click is detected here rather than by the gesture detector,
+  /// which would delay every single click to wait for the second one.
   void _onTap() {
     ref.read(selectionProvider.notifier).selectColumn(column.id);
     if (_doubleTap.tap()) _rename();
@@ -71,8 +68,8 @@ class _ColumnHeaderState extends ConsumerState<ColumnHeader> {
     final from = widget.allColumns.indexWhere((c) => c.id == movedId);
     final target = widget.allColumns.indexWhere((c) => c.id == column.id);
     if (from < 0 || target < 0 || from == target) return;
-    // La colonne déposée prend la place de celle-ci, comme pour les onglets :
-    // déposer sur la voisine échange les deux colonnes.
+    // The dropped column takes the place of this one, as for tabs: dropping on
+    // the neighbor swaps the two columns.
     ref.read(workbookServiceProvider).moveColumn(column.sheetId, from, target);
   }
 
@@ -95,14 +92,13 @@ class _ColumnHeaderState extends ConsumerState<ColumnHeader> {
       onAcceptWithDetails: (details) => _move(details.data.id),
       builder: (context, candidates, _) {
         final dropping = candidates.isNotEmpty;
-        // Le repère de dépôt est du côté où la colonne viendra se placer.
+        // The drop marker is on the side where the column will land.
         final dropAfter =
             dropping && _indexOf(candidates.first!.id) < _indexOf(column.id);
         const dropSide = Line(AppColors.accent, 3);
-        // Comme dans la maquette : la colonne de la cellule sélectionnée a un
-        // en-tête teinté, souligné de 2 px ; une colonne entièrement
-        // sélectionnée est entourée d'un cadre de 2 px, dessiné par-dessus
-        // pour ne pas décaler le contenu.
+        // As in the mockup: the column of the selected cell has a tinted header
+        // with a 2 px underline; an entirely selected column is surrounded by a
+        // 2 px frame, drawn on top so as not to shift the content.
         return Lined(
           color: active ? AppColors.accentTint : AppColors.header,
           edges: [
@@ -217,8 +213,8 @@ class _ColumnHeaderState extends ConsumerState<ColumnHeader> {
                       dx: 24 - widget.width,
                       anchorBuilder: (context, toggle, isOpen) => Tooltip(
                         message: 'Options de la colonne ${column.label}',
-                        // Sans ce Material, le survol serait peint sous le
-                        // fond de l'en-tête.
+                        // Without this Material, the hover would be painted
+                        // under the background of the header.
                         child: Material(
                           type: MaterialType.transparency,
                           child: AppInkWell(
@@ -315,8 +311,8 @@ class _ColumnHeaderState extends ConsumerState<ColumnHeader> {
   }
 }
 
-/// Le champ qui prend la place du nom et du pictogramme, jusqu'à la flèche.
-/// Un nom vide rétablit la lettre de la colonne.
+/// Takes the place of the name and the icon, up to the arrow. An empty name
+/// restores the letter of the column.
 class _NameEditor extends ConsumerWidget {
   const _NameEditor({required this.column, required this.onDone});
 

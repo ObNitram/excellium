@@ -1,30 +1,25 @@
 import 'package:excellium_core/excellium_core.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-/// Le stockage de l'application, vu à travers son interface.
-///
-/// Il est fourni au démarrage (`main.dart`) et remplacé par un stockage en
-/// mémoire dans les tests.
+/// Provided at startup (`main.dart`) and replaced with an in-memory store in
+/// tests.
 final storeProvider = Provider<ExcelliumStore>(
   (ref) => throw UnimplementedError(
     'storeProvider doit être surchargé au démarrage de l\'application.',
   ),
 );
 
-/// Le moteur de formules, vu à travers son interface. Fourni au démarrage,
-/// comme le stockage.
+/// Provided at startup, like the store.
 final formulaEngineProvider = Provider<FormulaEngine>(
   (ref) => throw UnimplementedError(
     'formulaEngineProvider doit être surchargé au démarrage de l\'application.',
   ),
 );
 
-/// Les cas d'usage du classeur.
 final workbookServiceProvider = Provider<WorkbookService>(
   (ref) => WorkbookService(ref.watch(storeProvider)),
 );
 
-/// Ce qu'on peut annuler ou rétablir, à jour après chaque modification.
 typedef UndoState = ({bool canUndo, bool canRedo});
 
 final undoStateProvider = StreamProvider<UndoState>((ref) async* {
@@ -36,11 +31,11 @@ final undoStateProvider = StreamProvider<UndoState>((ref) async* {
   }
 });
 
-/// Zoom de la feuille affichée, gardé le temps de la session.
+/// Only kept for the session.
 final zoomProvider = NotifierProvider<Zoom, double>(Zoom.new);
 
 class Zoom extends Notifier<double> {
-  /// Niveaux proposés, en fraction de la taille normale.
+  /// As a fraction of the normal size.
   static const levels = [0.5, 0.75, 0.9, 1.0, 1.25, 1.5, 2.0];
 
   @override

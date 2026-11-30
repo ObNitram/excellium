@@ -2,7 +2,7 @@ import 'package:meta/meta.dart';
 
 import 'ids.dart';
 
-/// Une feuille du classeur (un onglet), c'est-à-dire une table.
+/// A tab of the workbook, that is, one table.
 @immutable
 final class Sheet {
   const Sheet({required this.id, required this.name, required this.position});
@@ -10,7 +10,7 @@ final class Sheet {
   final SheetId id;
   final String name;
 
-  /// Rang de l'onglet, à partir de 0.
+  /// Zero-based.
   final int position;
 
   Sheet copyWith({String? name, int? position}) => Sheet(

@@ -18,12 +18,11 @@ import 'cell_view.dart';
 import 'grid_providers.dart';
 import 'group_rows.dart';
 
-/// La grille d'une feuille : en-têtes de colonnes, numéros de ligne, cellules,
-/// et sous la table le volet des cases de calcul.
+/// Column headers, row numbers, cells, and below the table the calc pane.
 ///
-/// Elle n'affiche que les colonnes et les lignes retenues par la vue en
-/// cours. Si la vue regroupe les lignes, la table alterne en-têtes de groupe,
-/// lignes du groupe et pied « Ajouter une ligne ».
+/// Only displays the columns and rows kept by the current view. If the view
+/// groups the rows, the table alternates group headers, rows of the group and
+/// "Ajouter une ligne" footers.
 class SheetGrid extends ConsumerStatefulWidget {
   const SheetGrid({super.key, required this.sheet});
 
@@ -33,42 +32,41 @@ class SheetGrid extends ConsumerStatefulWidget {
   ConsumerState<SheetGrid> createState() => _SheetGridState();
 }
 
-/// Un élément de la liste verticale de la table.
-sealed class _Item {
-  const _Item();
+sealed class _TableListItem {
+  const _TableListItem();
 }
 
-final class _RowItem extends _Item {
+final class _RowItem extends _TableListItem {
   const _RowItem(this.row);
 
   final SheetRow row;
 }
 
-final class _GroupItem extends _Item {
+final class _GroupItem extends _TableListItem {
   const _GroupItem(this.group, {required this.first});
 
   final RowGroup group;
   final bool first;
 }
 
-final class _GroupAddItem extends _Item {
+final class _GroupAddItem extends _TableListItem {
   const _GroupAddItem(this.group);
 
   final RowGroup group;
 }
 
-/// Fin de la table : bouton d'ajout de ligne, ou message.
-final class _TailItem extends _Item {
+/// The button that adds a row, or a message.
+final class _TailItem extends _TableListItem {
   const _TailItem();
 }
 
 class _SheetGridState extends ConsumerState<SheetGrid> {
-  // La table et les cases de calcul défilent ensemble à l'horizontale, pour
-  // que chaque case reste sous sa colonne.
+  // The table and the calc cells scroll together horizontally, so that each
+  // calc cell stays below its column.
   final _gridScroll = PixelScrollController();
   final _rowsScroll = PixelScrollController();
   late final PixelScrollController _calcScroll = PixelScrollController(
-    // Quand le volet réapparaît, il se cale sur la table.
+    // When the pane reappears, it realigns on the table.
     onAttach: (_) => WidgetsBinding.instance.addPostFrameCallback(
       (_) => _follow(_gridScroll, _calcScroll),
     ),
@@ -121,8 +119,8 @@ class _SheetGridState extends ConsumerState<SheetGrid> {
     final collapsed = ref.watch(collapsedGroupsProvider);
     final pane = ref.watch(calcPaneProvider);
 
-    // Tout ce que contient la table fait un nombre entier de pixels, pour que
-    // ses traits restent nets (voir pixel_lines.dart).
+    // Everything the table contains is a whole number of pixels, so that its
+    // lines stay sharp (see pixel_lines.dart).
     final scale = PixelScale.of(context);
     _gridScroll.scale = scale;
     _rowsScroll.scale = scale;
@@ -144,7 +142,7 @@ class _SheetGridState extends ConsumerState<SheetGrid> {
         snap(_AddButton.size);
 
     final grouped = groupColumn != null && groups != null;
-    final items = <_Item>[
+    final items = <_TableListItem>[
       if (grouped)
         for (final (index, group) in groups.indexed) ...[
           _GroupItem(group, first: index == 0),
@@ -152,7 +150,7 @@ class _SheetGridState extends ConsumerState<SheetGrid> {
             CollapsedGroups.idOf(groupColumn, group),
           )) ...[
             for (final row in group.rows) _RowItem(row),
-            if (!group.isNone) _GroupAddItem(group),
+            if (!group.hasNoValue) _GroupAddItem(group),
           ],
         ]
       else
@@ -178,8 +176,8 @@ class _SheetGridState extends ConsumerState<SheetGrid> {
           ),
         );
       }
-      // En vue regroupée, une ligne s'ajoute depuis son groupe : une ligne
-      // vide n'appartiendrait à aucun.
+      // In a grouped view, a row is added from its group: an empty row would
+      // belong to none.
       if (grouped) return const SizedBox(height: 12);
       return Align(
         alignment: Alignment.centerLeft,
@@ -191,10 +189,10 @@ class _SheetGridState extends ConsumerState<SheetGrid> {
       );
     }
 
-    Widget buildItem(_Item item) {
+    Widget buildItem(_TableListItem item) {
       switch (item) {
         case _TailItem():
-          // La fin du défilement tombe elle aussi sur un pixel entier.
+          // The end of the scrolling falls on a whole pixel too.
           return PixelHeight(child: tail());
 
         case _GroupItem(:final group, :final first):
@@ -329,8 +327,8 @@ class _Corner extends StatelessWidget {
   }
 }
 
-/// Numéro d'une ligne, avec une poignée sur son bord bas pour en régler la
-/// hauteur (double-clic : hauteur par défaut).
+/// A grip on its bottom edge sets the row height (double-click: default
+/// height).
 class _RowNumber extends ConsumerStatefulWidget {
   const _RowNumber({
     required this.row,
@@ -349,7 +347,6 @@ class _RowNumber extends ConsumerStatefulWidget {
 class _RowNumberState extends ConsumerState<_RowNumber> {
   double? _dragHeight;
 
-  /// Supprime la ligne ; une confirmation est demandée si elle a du contenu.
   Future<void> _delete() => deleteRow(context, ref, widget.row);
 
   @override
@@ -371,15 +368,15 @@ class _RowNumberState extends ConsumerState<_RowNumber> {
         height: widget.height,
         child: Stack(
           children: [
-            // Un clic sur le numéro ouvre le menu de la ligne.
+            // A click on the number opens the menu of the row.
             Positioned.fill(
               child: Popover(
                 width: 220,
                 anchorBuilder: (context, toggle, isOpen) => Tooltip(
                   message: 'Options de la ligne ${row.position + 1}',
                   waitDuration: const Duration(milliseconds: 600),
-                  // Sans ce Material, le survol serait peint sous le fond de
-                  // la ligne.
+                  // Without this Material, the hover would be painted under the
+                  // background of the row.
                   child: Material(
                     type: MaterialType.transparency,
                     child: AppInkWell(
@@ -501,7 +498,7 @@ class _AddButton extends StatelessWidget {
   }
 }
 
-/// Supprime [row], après confirmation si elle contient des valeurs.
+/// Asks for confirmation if the row holds values.
 Future<void> deleteRow(
   BuildContext context,
   WidgetRef ref,

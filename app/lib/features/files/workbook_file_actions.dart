@@ -8,14 +8,12 @@ import '../../shared/confirm.dart';
 import '../../shared/providers.dart';
 import 'file_dialogs.dart';
 
-/// Nom proposé pour le fichier d'un classeur.
 const workbookFileName = 'classeur.$workbookFileExtension';
 
-/// Enregistre une copie du classeur dans un fichier (dans un navigateur : la
-/// télécharge).
+/// In a browser, downloads it.
 ///
-/// Le classeur reste dans l'application ; le fichier n'est pas mis à jour
-/// par les modifications suivantes.
+/// The workbook stays in the application; the file is not updated by later
+/// changes.
 Future<void> saveWorkbookCopy(BuildContext context, WidgetRef ref) async {
   final service = ref.read(workbookServiceProvider);
   final dialogs = ref.read(fileDialogsProvider);
@@ -32,8 +30,8 @@ Future<void> saveWorkbookCopy(BuildContext context, WidgetRef ref) async {
   }
 }
 
-/// Fait choisir un fichier de classeur et, après confirmation, remplace le
-/// classeur par son contenu.
+/// Asks for confirmation, then replaces the workbook with the content of the
+/// picked file.
 Future<void> openWorkbookFile(BuildContext context, WidgetRef ref) async {
   final service = ref.read(workbookServiceProvider);
   final dialogs = ref.read(fileDialogsProvider);
@@ -54,8 +52,8 @@ Future<void> openWorkbookFile(BuildContext context, WidgetRef ref) async {
 
   final WorkbookContent content;
   try {
-    // Un fichier qui n'est pas du texte donne un texte illisible, refusé
-    // comme tout ce qui n'est pas un classeur.
+    // A file that is not text gives an unreadable text, rejected like anything
+    // that is not a workbook.
     content = decodeWorkbookFile(utf8.decode(file.bytes, allowMalformed: true));
   } on WorkbookFileException catch (error) {
     final reason = switch (error.problem) {

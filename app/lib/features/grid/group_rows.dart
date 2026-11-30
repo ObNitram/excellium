@@ -12,8 +12,8 @@ import '../views/view_providers.dart';
 import 'calc_cell_view.dart';
 import 'grid_providers.dart';
 
-/// Nom affiché d'un groupe : sa catégorie, le libellé de la ligne
-/// référencée, ou « Sans statut » pour les lignes sans valeur.
+/// Its category, the label of the referenced row, or "Sans statut" for the rows
+/// without a value.
 String groupName(WidgetRef ref, ColumnDef column, RowGroup group) {
   if (group.category case final category?) return category;
   if (group.reference case final id?) {
@@ -27,12 +27,9 @@ String groupName(WidgetRef ref, ColumnDef column, RowGroup group) {
   return name.isEmpty ? 'Sans valeur' : 'Sans ${name.toLowerCase()}';
 }
 
-/// Ligne d'en-tête d'un groupe.
-///
-/// À gauche, sur la largeur de la première colonne, le libellé du groupe :
-/// un clic le replie ou le déplie. Sous chaque autre colonne, une case
-/// d'opération : son contenu vaut pour tous les groupes, et chaque groupe
-/// l'évalue sur ses propres lignes.
+/// On the left, over the width of the first column, the label of the group: a
+/// click folds or unfolds it. Below each other column, a calc cell: its content
+/// applies to all the groups, and each group evaluates it on its own rows.
 class GroupHeader extends ConsumerWidget {
   const GroupHeader({
     super.key,
@@ -45,14 +42,11 @@ class GroupHeader extends ConsumerWidget {
 
   static const double height = 36;
 
-  /// Espace au-dessus d'un groupe, pour le détacher du précédent.
+  /// Above a group, to set it apart from the previous one.
   static const double gap = 14;
 
-  /// La colonne de regroupement.
   final ColumnDef column;
   final RowGroup group;
-
-  /// Les colonnes affichées.
   final List<ColumnDef> columns;
   final double Function(ColumnDef column) widthOf;
   final bool first;
@@ -80,7 +74,7 @@ class GroupHeader extends ConsumerWidget {
       child: LinedBox(
         height: height,
         color: AppColors.header,
-        // Le trait du haut est dessiné par-dessus, sans prendre de place.
+        // The top line is drawn on top, without taking any room.
         edges: [
           Edges(
             top: first ? null : const Line(AppColors.headerLine),
@@ -102,8 +96,8 @@ class GroupHeader extends ConsumerWidget {
                   onTap: () => ref
                       .read(collapsedGroupsProvider.notifier)
                       .toggle(column, group),
-                  // Comme dans la maquette, ce qui dépasse la largeur de la
-                  // première colonne est coupé.
+                  // As in the mockup, what exceeds the width of the first
+                  // column is clipped.
                   child: ClipRect(
                     child: OverflowBox(
                       alignment: Alignment.centerLeft,
@@ -130,7 +124,7 @@ class GroupHeader extends ConsumerWidget {
                               ),
                             ),
                             const SizedBox(width: 8),
-                            if (group.isNone)
+                            if (group.hasNoValue)
                               Text(
                                 name,
                                 maxLines: 1,
@@ -184,7 +178,7 @@ class GroupHeader extends ConsumerWidget {
   }
 }
 
-/// Pied d'un groupe : ajoute une ligne déjà rangée dans ce groupe.
+/// Footer of a group: adds a row that already belongs to this group.
 class GroupAddRow extends ConsumerWidget {
   const GroupAddRow({
     super.key,
@@ -200,13 +194,13 @@ class GroupAddRow extends ConsumerWidget {
   final ColumnDef column;
   final RowGroup group;
 
-  /// La première colonne affichée : la cellule sélectionnée après l'ajout.
+  /// The first displayed column: its cell gets selected after the addition.
   final ColumnDef? firstColumn;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final name = groupName(ref, column, group);
-    // Toute la ligne est cliquable, pas seulement son libellé.
+    // The whole row can be clicked, not only its label.
     return Semantics(
       button: true,
       label: 'Ajouter une ligne au groupe $name',
@@ -250,7 +244,7 @@ class GroupAddRow extends ConsumerWidget {
   }
 }
 
-/// Pastille du nom d'un groupe ; elle se tronque si la colonne est étroite.
+/// The name is truncated if the column is narrow.
 class _GroupChip extends StatelessWidget {
   const _GroupChip(this.label);
 

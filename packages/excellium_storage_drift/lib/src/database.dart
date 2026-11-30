@@ -2,8 +2,8 @@ import 'package:drift/drift.dart';
 
 part 'database.g.dart';
 
-/// Schéma SQLite. Rien de ce fichier n'est exporté du paquet : le reste de
-/// l'application ne voit que les interfaces d'`excellium_core`.
+/// Nothing in this file is exported from the package: the rest of the
+/// application only sees the interfaces of `excellium_core`.
 
 @DataClassName('SheetRecord')
 class SheetRecords extends Table {
@@ -31,22 +31,22 @@ class ColumnRecords extends Table {
   IntColumn get position => integer()();
   RealColumn get width => real()();
 
-  /// Paramètres d'une colonne Référence, en JSON ; `null` pour les autres.
+  /// In JSON; `null` unless it is a Reference column.
   TextColumn get reference => text().nullable()();
 
-  /// Style de la colonne, en JSON ; `null` s'il n'y en a pas.
+  /// In JSON; `null` without a style.
   TextColumn get style => text().nullable()();
 
-  /// Catégories définies, en JSON ; `null` s'il n'y en a pas.
+  /// Defined categories, in JSON; `null` without any.
   TextColumn get options => text().nullable()();
 
-  /// Formule d'une colonne Formule ; `null` s'il n'y en a pas.
+  /// `null` without a formula, or if it is not a Formula column.
   TextColumn get formula => text().nullable()();
 
-  /// Contenu de la case de la colonne sur les lignes de regroupement.
+  /// Content of the column's cell on group rows.
   TextColumn get groupCalc => text().nullable()();
 
-  /// Cases de calcul sous la colonne, en JSON (numéro de ligne → contenu).
+  /// In JSON (line number → content).
   TextColumn get calcCells => text().nullable()();
 
   @override
@@ -63,7 +63,7 @@ class RowRecords extends Table {
       text().references(SheetRecords, #id, onDelete: KeyAction.cascade)();
   IntColumn get position => integer()();
 
-  /// Hauteur choisie ; `null` pour la hauteur par défaut.
+  /// `null` means the default height.
   RealColumn get height => real().nullable()();
 
   @override
@@ -80,15 +80,14 @@ class CellRecords extends Table {
   TextColumn get columnId =>
       text().references(ColumnRecords, #id, onDelete: KeyAction.cascade)();
 
-  /// Valeur typée, en JSON (voir `cell_codec.dart`).
+  /// In JSON (see `cell_codec.dart`).
   TextColumn get value => text()();
 
   @override
   Set<Column<Object>> get primaryKey => {rowId, columnId};
 }
 
-/// Style propre à une cellule. Table séparée des valeurs : une cellule vide
-/// peut avoir un style.
+/// Kept apart from the values: an empty cell may have a style.
 @DataClassName('CellStyleRecord')
 class CellStyleRecords extends Table {
   @override
@@ -115,7 +114,7 @@ class ViewRecords extends Table {
   TextColumn get name => text()();
   IntColumn get position => integer()();
 
-  /// Affichage, tri, filtres et colonnes masquées, en JSON.
+  /// In JSON.
   TextColumn get spec => text()();
 
   @override
@@ -135,10 +134,10 @@ class ViewRecords extends Table {
 class ExcelliumDatabase extends _$ExcelliumDatabase {
   ExcelliumDatabase(super.executor);
 
-  /// Version 2 : styles de colonne et de cellule, catégories définies,
-  /// hauteur de ligne, vues enregistrées.
+  /// Version 2: column and cell styles, defined categories, row height, saved
+  /// views.
   ///
-  /// Version 3 : formule de colonne, case de regroupement, cases de calcul.
+  /// Version 3: column formula, group cell, calc cells.
   @override
   int get schemaVersion => 3;
 
@@ -159,7 +158,7 @@ class ExcelliumDatabase extends _$ExcelliumDatabase {
       }
     },
     beforeOpen: (details) async {
-      // Sans cette ligne SQLite ignore les suppressions en cascade.
+      // Without this line, SQLite ignores cascading deletions.
       await customStatement('PRAGMA foreign_keys = ON');
     },
   );

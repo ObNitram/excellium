@@ -4,10 +4,9 @@ import 'package:excellium_core/excellium_core.dart';
 import 'cell_codec.dart';
 import 'database.dart';
 
-/// Implémentation SQLite (Drift) du stockage d'Excellium.
 final class DriftStore implements ExcelliumStore {
-  /// Ouvre le stockage sur [executor] : un fichier sur l'appareil en
-  /// production, une base en mémoire dans les tests.
+  /// [executor] is a file on the device in production, an in-memory database in
+  /// tests.
   DriftStore(QueryExecutor executor) : _db = ExcelliumDatabase(executor) {
     sheets = _Sheets(_db);
     columns = _Columns(_db);
@@ -50,8 +49,8 @@ final class DriftStore implements ExcelliumStore {
     if (snapshot is! _DriftSnapshot) {
       throw ArgumentError('Instantané pris par un autre stockage.');
     }
-    // Les enregistrements bruts sont réécrits tels quels : identifiants,
-    // rangs et contenus codés reviennent à l'identique.
+    // The raw records are written back unchanged, so identifiers, positions and
+    // encoded content come back exactly as they were.
     return _db.transaction(() async {
       await _db.delete(_db.cellStyleRecords).go();
       await _db.delete(_db.cellRecords).go();
@@ -310,9 +309,8 @@ final class _Rows implements RowRepository {
 
   final ExcelliumDatabase _db;
 
-  /// Lignes de la feuille avec leurs cellules et leurs styles. Une ligne qui
-  /// a plusieurs cellules et plusieurs styles revient en produit cartésien ;
-  /// [_assemble] regroupe par clé, donc les doublons sont sans effet.
+  /// A row with several cells and several styles comes back as a Cartesian
+  /// product; [_assemble] groups by key, so duplicates have no effect.
   JoinedSelectStatement<HasResultSet, dynamic> _joined(SheetId sheetId) =>
       _db.select(_db.rowRecords).join([
           leftOuterJoin(

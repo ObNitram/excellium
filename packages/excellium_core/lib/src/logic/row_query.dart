@@ -6,21 +6,16 @@ import '../model/ids.dart';
 import '../model/query.dart';
 import '../model/row.dart';
 
-/// Donne le libellé d'une ligne référencée, pour trier une colonne Référence.
 typedef ReferenceLabel = String Function(RowId rowId);
 
-/// Donne la valeur calculée d'une colonne Formule sur une ligne.
 typedef ComputedValue = double? Function(SheetRow row, ColumnDef column);
 
-/// Applique les filtres puis le tri de [query] à [rows].
+/// The original `position` of the rows is kept. As soon as a filter is active,
+/// entirely empty rows are hidden. Empty cells of the sorted column come last,
+/// whatever the sort direction.
 ///
-/// Les lignes sont rendues dans un nouvel ordre sans être modifiées : leur
-/// `position` d'origine est conservée. Dès qu'un filtre est actif, les lignes
-/// entièrement vides sont masquées. Les cellules vides de la colonne triée
-/// sont placées à la fin, quel que soit le sens du tri.
-///
-/// Une colonne Formule n'a pas de cellules : [computed] donne ses valeurs,
-/// qui se trient et se filtrent comme des nombres.
+/// A Formula column has no cells: [computed] provides its values, which are
+/// sorted and filtered as numbers.
 List<SheetRow> applyRowQuery(
   List<SheetRow> rows,
   List<ColumnDef> columns,
@@ -118,8 +113,8 @@ Comparable<Object>? _sortKey(
   SheetRow row,
   ReferenceLabel? referenceLabel,
 ) {
-  // Une case non cochée est une vraie valeur pour une ligne qui a des
-  // données ; on ne la relègue pas avec les cellules vides.
+  // An unchecked box is a real value on a row that has data: it must not be
+  // sent to the end with the empty cells.
   if (column.type == ColumnType.boolean) {
     if (row.isEmpty) return null;
     return _Key<num>((value is BoolValue && value.value) ? 1 : 0);
@@ -143,7 +138,7 @@ Comparable<Object>? _sortKey(
   };
 }
 
-/// Clé de tri homogène : toutes les clés d'une même colonne ont le même type.
+/// Every key of a given column must have the same type.
 final class _Key<T extends Comparable<Object>> implements Comparable<Object> {
   const _Key(this.value);
 

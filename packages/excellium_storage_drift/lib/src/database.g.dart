@@ -575,22 +575,22 @@ class ColumnRecord extends DataClass implements Insertable<ColumnRecord> {
   final int position;
   final double width;
 
-  /// Paramètres d'une colonne Référence, en JSON ; `null` pour les autres.
+  /// In JSON; `null` unless it is a Reference column.
   final String? reference;
 
-  /// Style de la colonne, en JSON ; `null` s'il n'y en a pas.
+  /// In JSON; `null` without a style.
   final String? style;
 
-  /// Catégories définies, en JSON ; `null` s'il n'y en a pas.
+  /// Defined categories, in JSON; `null` without any.
   final String? options;
 
-  /// Formule d'une colonne Formule ; `null` s'il n'y en a pas.
+  /// `null` without a formula, or if it is not a Formula column.
   final String? formula;
 
-  /// Contenu de la case de la colonne sur les lignes de regroupement.
+  /// Content of the column's cell on group rows.
   final String? groupCalc;
 
-  /// Cases de calcul sous la colonne, en JSON (numéro de ligne → contenu).
+  /// In JSON (line number → content).
   final String? calcCells;
   const ColumnRecord({
     required this.id,
@@ -1108,7 +1108,7 @@ class RowRecord extends DataClass implements Insertable<RowRecord> {
   final String sheetId;
   final int position;
 
-  /// Hauteur choisie ; `null` pour la hauteur par défaut.
+  /// `null` means the default height.
   final double? height;
   const RowRecord({
     required this.id,
@@ -1406,7 +1406,7 @@ class CellRecord extends DataClass implements Insertable<CellRecord> {
   final String rowId;
   final String columnId;
 
-  /// Valeur typée, en JSON (voir `cell_codec.dart`).
+  /// In JSON (see `cell_codec.dart`).
   final String value;
   const CellRecord({
     required this.rowId,
@@ -1984,7 +1984,7 @@ class ViewRecord extends DataClass implements Insertable<ViewRecord> {
   final String name;
   final int position;
 
-  /// Affichage, tri, filtres et colonnes masquées, en JSON.
+  /// In JSON.
   final String spec;
   const ViewRecord({
     required this.id,

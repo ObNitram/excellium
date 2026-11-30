@@ -15,32 +15,27 @@ import '../workbook/workbook_providers.dart';
 import 'column_filter_editor.dart';
 import 'delete_column.dart';
 
-/// Menu d'une colonne : tri, filtre, masquage, affichages, renommage, type et
-/// paramètres de relation.
 class ColumnMenu extends ConsumerStatefulWidget {
   const ColumnMenu({
     super.key,
     required this.column,
     required this.close,
     required this.onRename,
-    this.typeOpen = false,
+    this.typeSectionInitiallyUnfolded = false,
   });
 
   final ColumnDef column;
   final VoidCallback close;
-
-  /// Ouvre la saisie du nom dans l'en-tête.
   final VoidCallback onRename;
 
-  /// Ouvre le menu avec la section du type déjà dépliée.
-  final bool typeOpen;
+  final bool typeSectionInitiallyUnfolded;
 
   @override
   ConsumerState<ColumnMenu> createState() => _ColumnMenuState();
 }
 
 class _ColumnMenuState extends ConsumerState<ColumnMenu> {
-  late bool _typeOpen = widget.typeOpen;
+  late bool _typeSectionUnfolded = widget.typeSectionInitiallyUnfolded;
   int _filterReset = 0;
 
   @override
@@ -95,9 +90,9 @@ class _ColumnMenuState extends ConsumerState<ColumnMenu> {
                 )
               : null,
         ),
-        // « Effacer » change la clé pour vider les champs. La clé ne dépend
-        // pas de l'état du filtre : sinon le champ serait recréé, et perdrait
-        // le focus, dès le premier caractère saisi.
+        // "Effacer" changes the key to empty the fields. The key does not
+        // depend on the state of the filter: otherwise the field would be
+        // recreated, and would lose focus, on the first character typed.
         KeyedSubtree(
           key: ValueKey('filter-${column.id.value}-$_filterReset'),
           child: Padding(
@@ -168,17 +163,19 @@ class _ColumnMenuState extends ConsumerState<ColumnMenu> {
             AppIcons.chevronDown,
             size: 10,
             color: AppColors.text,
-            turns: _typeOpen ? 2 : 0,
+            turns: _typeSectionUnfolded ? 2 : 0,
           ),
-          onTap: () => setState(() => _typeOpen = !_typeOpen),
+          onTap: () =>
+              setState(() => _typeSectionUnfolded = !_typeSectionUnfolded),
         ),
-        if (_typeOpen) ColumnTypeList(column: column, close: widget.close),
+        if (_typeSectionUnfolded)
+          ColumnTypeList(column: column, close: widget.close),
         const PanelDivider(),
         _Action(
           icon: AppIcons.delete,
           label: 'Supprimer la colonne',
           danger: true,
-          // Il reste toujours au moins une colonne dans la feuille.
+          // A sheet always has at least one column.
           onTap: columnCount > 1
               ? () {
                   widget.close();
@@ -191,8 +188,7 @@ class _ColumnMenuState extends ConsumerState<ColumnMenu> {
   }
 }
 
-/// Les types possibles d'une colonne, dans un panneau : celui de l'en-tête et
-/// celui de la barre d'édition. En choisir un l'applique.
+/// Shared by the header and the edit bar. Picking a type applies it.
 class ColumnTypeList extends ConsumerWidget {
   const ColumnTypeList({
     super.key,
@@ -203,14 +199,12 @@ class ColumnTypeList extends ConsumerWidget {
   });
 
   final ColumnDef column;
-
-  /// Ferme le panneau.
   final VoidCallback close;
 
-  /// Appelé juste avant de changer le type.
+  /// Called right before the type changes.
   final Future<void> Function()? before;
 
-  /// Appelé une fois le type changé et le panneau fermé.
+  /// Called once the type has changed and the panel is closed.
   final VoidCallback? after;
 
   Future<void> _choose(WidgetRef ref, ColumnType type) async {
@@ -220,10 +214,10 @@ class ColumnTypeList extends ConsumerWidget {
       await before?.call();
       await service.changeColumnType(column, type);
     }
-    // Une formule se saisit dans la barre d'édition : la colonne est
-    // sélectionnée pour l'écrire tout de suite.
+    // A formula is entered in the edit bar: the column gets selected so that it
+    // can be written right away.
     if (type == ColumnType.formula) selection.selectColumn(column.id);
-    // Une référence se paramètre aussitôt : le panneau reste ouvert.
+    // A reference is configured right after: the panel stays open.
     if (type == ColumnType.reference) return;
     close();
     after?.call();
@@ -306,7 +300,6 @@ class _SortButton extends StatelessWidget {
   }
 }
 
-/// Feuille liée et cardinalité d'une colonne Référence.
 class ReferenceConfigEditor extends ConsumerWidget {
   const ReferenceConfigEditor({super.key, required this.column});
 
@@ -389,7 +382,7 @@ class ReferenceConfigEditor extends ConsumerWidget {
   }
 }
 
-/// Action du menu de colonne : 38 px, d'un bord à l'autre du panneau.
+/// Runs from edge to edge of the panel.
 class _Action extends StatelessWidget {
   const _Action({
     required this.icon,
@@ -407,7 +400,8 @@ class _Action extends StatelessWidget {
   final String? labelPrefix;
   final Widget? trailing;
 
-  /// Action active (« Ne plus regrouper ») : en couleur d'accent, sans fond.
+  /// An active action ("Ne plus regrouper") is in the accent color, without
+  /// background.
   final bool on;
   final bool danger;
 
@@ -462,8 +456,6 @@ class _Action extends StatelessWidget {
   }
 }
 
-/// Bouton à bordure de 6 px d'arrondi ; choisi, il prend la couleur
-/// d'accent.
 class _Bordered extends StatelessWidget {
   const _Bordered({
     required this.selected,
@@ -494,7 +486,6 @@ class _Bordered extends StatelessWidget {
   }
 }
 
-/// Une feuille proposée comme cible d'une référence.
 class _SheetChoice extends StatelessWidget {
   const _SheetChoice({
     required this.name,

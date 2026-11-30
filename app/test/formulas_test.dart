@@ -9,8 +9,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'support.dart';
 
-/// Colonne Formule, cases de calcul sous la table, regroupement et opérations
-/// de groupe.
+/// Formula column, calc cells below the table, grouping and group calculations.
 void main() {
   late Workbook book;
   late ProviderContainer container;
@@ -24,7 +23,7 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  /// Déplie le volet des cases de calcul, replié au départ.
+  /// The calc pane is initially folded.
   Future<void> unfoldCalcs(WidgetTester tester) async {
     await tester.tap(find.bySemanticsLabel('Déplier les cases de calcul'));
     await tester.pumpAndSettle();
@@ -35,7 +34,7 @@ void main() {
     await unfoldCalcs(tester);
   }
 
-  /// Ajoute une colonne Formule « Reste » en dixième position (lettre J).
+  /// In tenth position (letter J).
   Future<ColumnDef> addFormula(String formula, {String name = 'Reste'}) async {
     final column = await book.store.columns.addColumn(
       book.tasks.id,
@@ -46,24 +45,23 @@ void main() {
     return book.column(name);
   }
 
-  /// Saisit dans le champ de la barre d'édition, sans valider par Entrée.
+  /// Without confirming with Enter.
   Future<void> typeInBar(WidgetTester tester, String text) async {
     await tester.enterText(find.byType(TextField).first, text);
     await tester.pumpAndSettle();
   }
 
-  /// Clique à la souris, comme dans l'application de bureau : un clic hors
-  /// d'un champ lui retire le focus.
+  /// With the mouse, as in the desktop application: a click outside a field
+  /// takes its focus away.
   Future<void> click(WidgetTester tester, Finder target) async {
     await tester.tap(target, kind: PointerDeviceKind.mouse);
     await tester.pumpAndSettle();
   }
 
-  // Comme dans l'application de bureau, où un champ qui reçoit le focus
-  // sélectionne tout son texte.
+  // As in the desktop application, where a field that receives focus selects
+  // all its text.
   final desktop = TargetPlatformVariant.only(TargetPlatform.linux);
 
-  /// Le champ qui reçoit ce qu'on tape, s'il y en a un.
   TextEditingController? focused(WidgetTester tester) {
     for (final field in tester.widgetList<EditableText>(
       find.byType(EditableText),
@@ -75,8 +73,8 @@ void main() {
 
   String? focusedText(WidgetTester tester) => focused(tester)?.text;
 
-  /// Vrai si le curseur est à la fin du champ, sans rien de sélectionné :
-  /// taper complète le texte au lieu de le remplacer.
+  /// Nothing is selected either, so that typing completes the text instead of
+  /// replacing it.
   bool caretAtEnd(WidgetTester tester) {
     final field = focused(tester)!;
     return field.selection ==
@@ -124,12 +122,12 @@ void main() {
       await tester.tap(inPanel('Formule'));
       await tester.pumpAndSettle();
 
-      // La colonne est sélectionnée et la barre d'édition attend la formule.
+      // The column is selected and the edit bar waits for the formula.
       expect((await book.column('Double')).type, ColumnType.formula);
       expect(editReference('Double'), findsOneWidget);
       expect(find.byKey(const Key('formula-editor')), findsOneWidget);
 
-      // Le champ a déjà le focus : la formule se tape directement.
+      // The field already has the focus: the formula is typed directly.
       expect(tester.testTextInput.hasAnyClients, isTrue);
       tester.testTextInput.enterText('Budget * 2');
       await tester.pumpAndSettle();
@@ -156,7 +154,7 @@ void main() {
 
       expect((await book.column('Reste')).formula, 'Budget');
       expect(textIn(cell('J1'), '1 200'), findsOneWidget);
-      // Les états intermédiaires étaient des erreurs : elles ont disparu.
+      // The intermediate states were errors, which are gone.
       expect(find.text('#ERREUR'), findsNothing);
     });
 
@@ -168,11 +166,11 @@ void main() {
 
       await click(tester, cell('J1'));
       expect(focusedText(tester), 'Budget * 2');
-      // Chaque frappe est enregistrée pour toute la colonne : le curseur est
-      // à la fin, une touche ne remplace pas la formule.
+      // Every keystroke is saved for the whole column: the cursor is at the
+      // end, so that one key does not replace the formula.
       expect(caretAtEnd(tester), isTrue);
 
-      // Une autre ligne de la même colonne : c'est la même formule.
+      // Another row of the same column: it is the same formula.
       await click(tester, cell('J3'));
       expect(focusedText(tester), 'Budget * 2');
       expect(caretAtEnd(tester), isTrue);
@@ -224,7 +222,7 @@ void main() {
 
       view().toggleSort(reste.id, ascending: true);
       await tester.pumpAndSettle();
-      // Reste : Atelier 0, Maquette 480, Import 850.
+      // Reste: Atelier 0, Maquette 480, Import 850.
       expect(shown(), [3, 1, 2]);
 
       view().setFilter(reste.id, const NumberRange(min: 400));
@@ -260,7 +258,7 @@ void main() {
 
       expect(textIn(calcCell(1, 'Budget'), '2 650'), findsOneWidget);
       expect((await book.column('Budget')).calcCells, {0: '=Somme(Budget)'});
-      // La barre d'édition garde la formule, pas le résultat.
+      // The edit bar keeps the formula, not the result.
       expect(find.widgetWithText(TextField, '=Somme(Budget)'), findsOneWidget);
     });
 
@@ -316,7 +314,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.getSize(find.byType(EditBar)).height, height);
 
-      // Pendant la saisie, presque chaque état est une erreur.
+      // During input, almost every state is an error.
       await typeInBar(tester, '=Somme(');
       expect(find.text('La formule est incomplète.'), findsOneWidget);
       expect(tester.getSize(find.byType(EditBar)).height, height);
@@ -332,7 +330,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(textIn(calcCell(1, 'Budget'), '1 200'), findsOneWidget);
 
-      // À la souris, le second clic retire le focus du champ puis le rend.
+      // With the mouse, the second click takes the focus away from the field,
+      // then gives it back.
       await click(tester, calcCell(1, 'Budget'));
       expect(focusedText(tester), '=Max(Budget)');
       expect(caretAtEnd(tester), isTrue);
@@ -340,7 +339,7 @@ void main() {
       await click(tester, calcCell(2, 'Durée'));
       expect(focusedText(tester), '');
 
-      // Revenir sur une case remplie : on complète son calcul.
+      // Coming back to a filled calc cell completes its calculation.
       await click(tester, calcCell(1, 'Budget'));
       expect(focusedText(tester), '=Max(Budget)');
       expect(caretAtEnd(tester), isTrue);
@@ -353,8 +352,8 @@ void main() {
       await tester.tap(calcCell(1, 'Budget'));
       await tester.pumpAndSettle();
 
-      // À la souris, comme dans l'application de bureau : un clic hors d'un
-      // champ lui retire le focus, sauf sur ses propres boutons.
+      // With the mouse, as in the desktop application: a click outside a field
+      // takes its focus away, except on its own buttons.
       await tester.tap(
         find.widgetWithText(OutlinedButton, 'Moyenne'),
         kind: PointerDeviceKind.mouse,
@@ -363,7 +362,7 @@ void main() {
 
       expect(find.widgetWithText(TextField, '=Moyenne('), findsOneWidget);
       expect((await book.column('Budget')).calcCells, {0: '=Moyenne('});
-      // La saisie continue au clavier, à la suite.
+      // The input goes on from the keyboard, at the end of the text.
       expect(tester.testTextInput.hasAnyClients, isTrue);
       tester.testTextInput.enterText('=Moyenne(Budget)');
       await tester.pumpAndSettle();
@@ -396,15 +395,15 @@ void main() {
       await unfoldCalcs(tester);
       final before = tester.getRect(cell('B1')).left;
 
-      // On fait défiler la table…
+      // The table is scrolled…
       await tester.drag(cell('B2'), const Offset(-200, 0));
       await tester.pumpAndSettle();
       final moved = tester.getRect(cell('B1')).left;
       expect(moved, lessThan(before - 100));
-      // …les cases suivent,
+      // …the calc cells follow,
       expect(tester.getRect(calcCell(1, 'Budget')).left, moved);
 
-      // …et dans l'autre sens.
+      // …and the other way around.
       await tester.drag(calcCell(1, 'Statut'), const Offset(120, 0));
       await tester.pumpAndSettle();
       expect(
@@ -444,7 +443,7 @@ void main() {
 
       expect(container.read(calcPaneProvider).hidden, isTrue);
       expect(calcCell(1, 'Budget'), findsNothing);
-      // Sa barre reste là pour le déplier.
+      // Its bar stays there to unfold it.
       expect(find.text('Calculs'), findsOneWidget);
     });
 
@@ -473,7 +472,7 @@ void main() {
       await tester.pumpAndSettle();
       final taller = container.read(calcPaneProvider).height;
       expect(taller, greaterThan(before + 40));
-      // Plus de lignes de cases sont visibles.
+      // More calc cell lines are visible.
       expect(calcCell(4, 'Budget'), findsOneWidget);
 
       await tester.drag(handle, const Offset(0, 400));
@@ -490,7 +489,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(calcCell(12, 'Budget'), findsOneWidget);
-      // La table, elle, n'a pas bougé.
+      // The table itself has not moved.
       expect(cell('A1'), findsOneWidget);
     });
   });
@@ -515,14 +514,14 @@ void main() {
         container.read(viewSpecProvider(book.tasks.id)).groupBy,
         (await book.column('Statut')).id,
       );
-      // Les groupes suivent l'ordre des catégories.
+      // The groups follow the order of the categories.
       final tops = [
         for (final name in ['À faire', 'En cours', 'Terminé'])
           tester.getTopLeft(groupHeader(name)).dy,
       ];
       expect(tops, orderedEquals([...tops]..sort()));
       expect(find.bySemanticsLabel('Groupe En cours, 1 ligne'), findsOneWidget);
-      // Chaque ligne est sous son groupe.
+      // Each row is below its group.
       expect(
         tester.getTopLeft(find.text('Import CSV')).dy,
         inExclusiveRange(tops[0], tops[1]),
@@ -563,7 +562,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(groupHeader('Terminé'), findsNothing);
 
-      // Une colonne Nombre ne se regroupe pas.
+      // A Number column cannot be grouped by.
       await openColumnMenu(tester, 'Budget');
       expect(inPanel('Regrouper par cette colonne'), findsNothing);
     });
@@ -628,7 +627,7 @@ void main() {
       expect(await book.rows(), hasLength(4));
       expect(await book.cell(3, 'Statut'), CategoryValue.single('Terminé'));
       expect(find.bySemanticsLabel('Groupe Terminé, 2 lignes'), findsOneWidget);
-      // La nouvelle ligne est prête à être remplie : on tape son nom.
+      // The new row is ready to be filled in: its name is typed.
       expect(editReference('Tâche:4'), findsOneWidget);
       tester.testTextInput.enterText('Bilan');
       await tester.testTextInput.receiveAction(TextInputAction.done);
@@ -707,7 +706,7 @@ void main() {
       await book.store.rows.addRow(book.tasks.id);
       final rows = await book.rows();
       final columns = await book.columns();
-      // Une seconde tâche « En cours », à 300.
+      // A second "En cours" task, at 300.
       await book.store.rows.setCell(
         rows[3].id,
         columns[0].id,
@@ -746,8 +745,8 @@ void main() {
       tester.testTextInput.enterText('=Somme(Budget)');
       await tester.pumpAndSettle();
 
-      // Même colonne, autre groupe : le contenu est le même, et le champ
-      // reprend la saisie.
+      // Same column, other group: the content is the same, and the field takes
+      // the input back.
       await click(tester, groupCalc('Terminé', 'Budget'));
       expect(focusedText(tester), '=Somme(Budget)');
       expect(caretAtEnd(tester), isTrue);

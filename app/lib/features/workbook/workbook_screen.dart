@@ -24,7 +24,6 @@ import 'menu_bar.dart';
 import 'sheet_tabs.dart';
 import 'workbook_providers.dart';
 
-/// Écran principal : barre d'édition, grille de la feuille active, onglets.
 class WorkbookScreen extends ConsumerStatefulWidget {
   const WorkbookScreen({super.key});
 
@@ -36,7 +35,7 @@ class _WorkbookScreenState extends ConsumerState<WorkbookScreen> {
   @override
   void initState() {
     super.initState();
-    // Un classeur vide reçoit une première feuille.
+    // An empty workbook gets a first sheet.
     Future.microtask(
       () => ref.read(workbookServiceProvider).ensureDefaultSheet(),
     );
@@ -49,17 +48,17 @@ class _WorkbookScreenState extends ConsumerState<WorkbookScreen> {
 
     final zoom = ref.watch(zoomProvider);
     return Scaffold(
-      // Une portée de focus à part : quand le champ qui avait le focus
-      // disparaît (on sélectionne une colonne entière), le focus revient ici
-      // et les raccourcis continuent de fonctionner.
+      // A separate focus scope: when the focused field disappears (a whole
+      // column gets selected), the focus comes back here and the shortcuts keep
+      // working.
       body: FocusScope(
         autofocus: true,
         onKeyEvent: _onKey,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            // Les barres font un nombre entier de pixels : la feuille commence
-            // alors sur un pixel entier.
+            // The bars are a whole number of pixels, so that the sheet starts
+            // on a whole pixel.
             const PixelHeight(child: _TitleBar()),
             const PixelHeight(child: StyleBar()),
             const PixelHeight(child: EditBar()),
@@ -92,8 +91,8 @@ class _WorkbookScreenState extends ConsumerState<WorkbookScreen> {
     );
   }
 
-  /// Raccourcis du classeur : Ctrl+Z et Ctrl+Y (ou Ctrl+Maj+Z) annulent et
-  /// rétablissent, Ctrl++, Ctrl+- et Ctrl+0 règlent le zoom.
+  /// Ctrl+Z and Ctrl+Y (or Ctrl+Shift+Z) undo and redo; Ctrl++, Ctrl+- and
+  /// Ctrl+0 set the zoom.
   KeyEventResult _onKey(FocusNode node, KeyEvent event) {
     if (event is KeyUpEvent) return KeyEventResult.ignored;
     final keyboard = HardwareKeyboard.instance;
@@ -122,8 +121,8 @@ class _WorkbookScreenState extends ConsumerState<WorkbookScreen> {
         key == LogicalKeyboardKey.keyY ||
         (key == LogicalKeyboardKey.keyZ && keyboard.isShiftPressed);
     if (!undo && !redo) return KeyEventResult.ignored;
-    // Pendant une saisie, ou dans un champ qui n'écrit pas dans le classeur,
-    // c'est la frappe qu'on annule.
+    // During input, or in a field that does not write to the workbook, it is
+    // the typing that gets undone.
     if (!WorkbookFields.undoesWorkbook(FocusManager.instance.primaryFocus)) {
       return KeyEventResult.ignored;
     }
@@ -133,7 +132,6 @@ class _WorkbookScreenState extends ConsumerState<WorkbookScreen> {
   }
 }
 
-/// Le contenu de la feuille, selon l'affichage choisi dans la vue.
 class _SheetBody extends ConsumerWidget {
   const _SheetBody({super.key, required this.sheet});
 
@@ -152,9 +150,8 @@ class _SheetBody extends ConsumerWidget {
   }
 }
 
-/// La feuille affichée au zoom choisi : elle est mise en page sur une
-/// surface plus petite (ou plus grande) puis agrandie (ou réduite) pour
-/// remplir la place, ce qui garde clics et défilement justes.
+/// The sheet is laid out on a smaller (or larger) surface, then scaled up (or
+/// down) to fill the room, which keeps clicks and scrolling accurate.
 class _Zoomed extends StatelessWidget {
   const _Zoomed({required this.zoom, required this.child});
 
@@ -178,7 +175,7 @@ class _Zoomed extends StatelessWidget {
             child: Transform.scale(
               scale: zoom,
               alignment: Alignment.topLeft,
-              // Les traits restent d'un pixel de l'écran, zoom compris.
+              // Lines stay one screen pixel wide, zoom included.
               child: PixelScale(
                 scale: MediaQuery.devicePixelRatioOf(context) * zoom,
                 child: SizedBox(width: width, height: height, child: child),

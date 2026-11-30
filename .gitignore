@@ -12,6 +12,6 @@ coverage/
 **/.vscode/*
 !.vscode/launch.json
 
-# Système
+# System
 .DS_Store
 *.log

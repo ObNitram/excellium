@@ -6,14 +6,14 @@ import 'row.dart';
 import 'sheet.dart';
 import 'view.dart';
 
-/// Tout le contenu d'un classeur, sous une forme qui ne doit rien au moteur
-/// de stockage : c'est ce qu'on écrit dans un fichier, et ce qu'on en relit.
+/// Independent of the storage engine: this is what gets written to a file and
+/// read back from it.
 @immutable
 final class WorkbookContent {
   WorkbookContent(Iterable<SheetContent> sheets)
     : sheets = List.unmodifiable(sheets);
 
-  /// Les feuilles, dans l'ordre des onglets.
+  /// In tab order.
   final List<SheetContent> sheets;
 
   @override
@@ -25,7 +25,6 @@ final class WorkbookContent {
   int get hashCode => const ListEquality<SheetContent>().hash(sheets);
 }
 
-/// Une feuille et tout ce qu'elle contient.
 @immutable
 final class SheetContent {
   SheetContent({
@@ -39,13 +38,11 @@ final class SheetContent {
 
   final Sheet sheet;
 
-  /// Les colonnes, dans l'ordre d'affichage.
+  /// In display order.
   final List<ColumnDef> columns;
 
-  /// Les lignes, avec leurs cellules et leurs styles.
   final List<SheetRow> rows;
 
-  /// Les vues enregistrées.
   final List<SavedView> views;
 
   @override

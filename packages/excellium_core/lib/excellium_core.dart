@@ -1,5 +1,4 @@
-/// Cœur métier d'Excellium : modèle, règles, cas d'usage et interfaces de
-/// stockage. Aucune dépendance à Flutter ni à une base de données.
+/// Must not depend on Flutter nor on any database.
 library;
 
 export 'src/logic/cell_input.dart';

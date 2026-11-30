@@ -4,12 +4,12 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// Échelle à laquelle dessiner une fenêtre que GTK croit à [windowScale]
-/// pixels par point, sur un écran qui en compte [preferredScale] (0 si
-/// l'échelle de l'écran est inconnue).
+/// Scale at which to draw a window that GTK believes to be at [windowScale]
+/// pixels per point, on a screen that has [preferredScale] of them (0 if the
+/// scale of the screen is unknown).
 ///
-/// La fenêtre n'a que les pixels prévus pour l'échelle de GTK : une échelle
-/// plus grande est impossible.
+/// The window only has the pixels allotted for the scale of GTK: a larger scale
+/// is impossible.
 double renderScale({
   required double windowScale,
   required double preferredScale,
@@ -17,12 +17,12 @@ double renderScale({
     ? preferredScale
     : windowScale;
 
-/// Taille en points d'une fenêtre de [physicalSize] pixels à l'échelle de
-/// GTK, quand elle est dessinée à [scale].
+/// Size in points, when drawn at [scale], of a window of [physicalSize] pixels
+/// at the scale of GTK.
 ///
-/// C'est sa taille en points de GTK, ajustée pour couvrir un nombre entier de
-/// pixels de l'écran. Le lanceur fait le même arrondi (`fractional_scale.cc`),
-/// comme le veut le protocole `wp_fractional_scale_v1`.
+/// This is its size in GTK points, adjusted to cover a whole number of screen
+/// pixels. The runner rounds in the same way (`fractional_scale.cc`), as
+/// required by the `wp_fractional_scale_v1` protocol.
 Size fractionalLogicalSize(
   Size physicalSize, {
   required double windowScale,
@@ -33,24 +33,23 @@ Size fractionalLogicalSize(
   return Size(side(physicalSize.width), side(physicalSize.height));
 }
 
-/// Dessine l'application à l'échelle réelle de l'écran quand elle n'est pas
-/// entière (125 %, 150 %…), sous Linux avec Wayland.
+/// Draws the application at the actual scale of the screen when it is not an
+/// integer (125 %, 150 %…), on Linux with Wayland.
 ///
-/// GTK 3, sur lequel repose Flutter pour Linux, ne connaît que les échelles
-/// entières : sur un écran à 150 %, il annonce 200 %. Flutter dessine alors
-/// deux pixels par point et le compositeur réduit l'image, ce qui rend tout
-/// flou : aucun trait ne peut faire un pixel.
+/// GTK 3, on which Flutter for Linux relies, only knows integer scales: on a
+/// 150 % screen, it reports 200 %. Flutter then draws two pixels per point and
+/// the compositor shrinks the image, which makes everything blurry: no line can
+/// be one pixel wide.
 ///
-/// Le lanceur (`linux/runner/fractional_scale.cc`) demande l'échelle réelle au
-/// compositeur et la transmet ici. L'application est alors mise en page et
-/// dessinée à cette échelle, dans le coin haut gauche de l'image que Flutter
-/// croit devoir remplir, et le lanceur n'affiche que cette partie, pixel pour
-/// pixel.
+/// The runner (`linux/runner/fractional_scale.cc`) asks the compositor for the
+/// actual scale and passes it on here. The application is then laid out and
+/// drawn at that scale, in the top left corner of the image Flutter believes it
+/// has to fill, and the runner only displays that part, pixel for pixel.
 ///
-/// Sur les autres plateformes, ou si le lanceur n'annonce rien, tout se passe
-/// comme avec [WidgetsFlutterBinding].
+/// On other platforms, or if the runner reports nothing, everything behaves as
+/// with [WidgetsFlutterBinding].
 class FractionalScaleBinding extends WidgetsFlutterBinding {
-  /// Crée la liaison si aucune n'existe encore, comme
+  /// Creates the binding if there is none yet, like
   /// [WidgetsFlutterBinding.ensureInitialized].
   static WidgetsBinding ensureInitialized() {
     if (_instance == null) FractionalScaleBinding();
@@ -61,7 +60,7 @@ class FractionalScaleBinding extends WidgetsFlutterBinding {
 
   static const _channel = MethodChannel('excellium/fractional_scale');
 
-  /// Échelle de l'écran annoncée par le lanceur ; 0 tant qu'il n'a rien dit.
+  /// Reported by the runner; 0 until it has said anything.
   final _preferredScale = ValueNotifier<double>(0);
 
   @override
@@ -73,8 +72,8 @@ class FractionalScaleBinding extends WidgetsFlutterBinding {
         _setPreferredScale(call.arguments);
       }
     });
-    // Sans lanceur à l'écoute (autre plateforme), l'appel échoue : l'échelle
-    // reste inconnue.
+    // Without a listening runner (other platform), the call fails and the scale
+    // remains unknown.
     _channel
         .invokeMethod<Object?>('preferredScale')
         .then(_setPreferredScale, onError: (Object _) {});
@@ -98,8 +97,8 @@ class FractionalScaleBinding extends WidgetsFlutterBinding {
     super.handleMetricsChanged();
   }
 
-  /// Dit au lanceur comment seront faites les prochaines images : leur taille,
-  /// l'échelle de GTK, et celle à laquelle elles sont vraiment dessinées.
+  /// Tells the runner how the next frames will be made: their size, the scale
+  /// of GTK, and the one at which they are actually drawn.
   void _describeFrames() {
     final view = platformDispatcher.implicitView;
     if (view == null || _preferredScale.value <= 0) return;
@@ -122,8 +121,8 @@ class FractionalScaleBinding extends WidgetsFlutterBinding {
       return super.createViewConfigurationFor(renderView);
     }
     return ViewConfiguration(
-      // L'image garde la taille que Flutter attend ; seule sa partie haute
-      // gauche est dessinée.
+      // The image keeps the size Flutter expects; only its top left part is
+      // drawn.
       physicalConstraints: physical,
       logicalConstraints: BoxConstraints.tight(
         fractionalLogicalSize(
@@ -136,8 +135,8 @@ class FractionalScaleBinding extends WidgetsFlutterBinding {
     );
   }
 
-  // Les widgets lisent l'échelle et la taille de la fenêtre dans MediaQuery,
-  // que Flutter remplit d'après GTK : on les y corrige.
+  // Widgets read the scale and the size of the window in MediaQuery, which
+  // Flutter fills from GTK: they are corrected there.
   @override
   Widget wrapWithDefaultView(Widget rootWidget) => super.wrapWithDefaultView(
     ValueListenableBuilder<double>(

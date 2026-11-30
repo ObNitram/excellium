@@ -19,13 +19,12 @@ import 'package:material_ui/material_ui.dart';
 
 import 'support.dart';
 
-/// Les traits font un nombre entier de pixels de l'écran, d'une seule
-/// couleur, même sur un écran réglé à 125 % ou 150 % où 1 point fait 1,25 ou
-/// 1,5 pixel.
+/// Lines are a whole number of screen pixels, of a single color, even on a
+/// screen set to 125 % or 150 % where 1 point makes 1.25 or 1.5 pixels.
 ///
-/// L'application est dessinée avec lissage ([debugSmoothLines]) : un trait mal
-/// placé est alors étalé sur deux pixels, comme avec Impeller. À lancer aussi
-/// avec Impeller : `flutter test --enable-impeller`.
+/// The application is drawn with smoothing ([debugSmoothLines]): a misplaced
+/// line is then spread over two pixels, as with Impeller. Must also be run with
+/// Impeller: `flutter test --enable-impeller`.
 void main() {
   late Workbook book;
   final boundary = GlobalKey();
@@ -44,7 +43,7 @@ void main() {
     tester.view.devicePixelRatio = ratio;
   }
 
-  /// Ouvre la feuille « Tâches » sur un écran à [ratio] pixels par point.
+  /// [ratio] is in pixels per point.
   Future<ProviderContainer> open(
     WidgetTester tester,
     double ratio, {
@@ -78,8 +77,8 @@ void main() {
     return container;
   }
 
-  /// Les suites de pixels identiques (couleur, longueur) rencontrées de [from]
-  /// à [to], deux points de l'écran sur la même ligne ou la même colonne.
+  /// The runs of identical pixels (color, length) met from [from] to [to], two
+  /// points of the screen on the same line or the same column.
   Future<List<(String, int)>> runs(
     WidgetTester tester,
     Offset from,
@@ -114,8 +113,8 @@ void main() {
     }))!;
   }
 
-  /// Vérifie que de [from] à [to] il n'y a que des fonds et des traits francs,
-  /// d'une épaisseur juste, et au moins [atLeast] traits.
+  /// Expects only backgrounds and sharp lines of the right thickness from
+  /// [from] to [to], and at least [atLeast] lines.
   Future<void> expectSharp(
     WidgetTester tester,
     Offset from,
@@ -131,7 +130,7 @@ void main() {
       everyElement(isIn({...fills, ...lines})),
       reason: '$found',
     );
-    // 1 point donne 1 pixel, et 2 à partir d'une échelle de 2.
+    // 1 point makes 1 pixel, and 2 from a scale of 2 up.
     final thickness = max(1, (tester.view.devicePixelRatio * zoom).floor());
     final thick = [
       for (final (color, length) in found)
@@ -141,7 +140,6 @@ void main() {
     expect(thick.length, greaterThanOrEqualTo(atLeast), reason: '$found');
   }
 
-  /// Vérifie que les quatre bords de [finder] tombent sur un pixel entier.
   void expectOnPixels(WidgetTester tester, Finder finder) {
     final ratio = tester.view.devicePixelRatio;
     final rect = tester.getRect(finder);
@@ -154,8 +152,8 @@ void main() {
     }
   }
 
-  /// Traits de la table : entre les lignes, dans la marge gauche de la colonne
-  /// A, puis entre les colonnes, en haut de la ligne 3, au-dessus du texte.
+  /// Between the rows, in the left padding of column A, then between the
+  /// columns, at the top of row 3, above the text.
   Future<void> expectSharpGrid(WidgetTester tester, {double zoom = 1}) async {
     final a1 = tester.getRect(cell('A1'));
     final b3 = tester.getRect(cell('B3'));
@@ -193,12 +191,12 @@ void main() {
     testWidgets('$screen : largeur et hauteur réglées à la souris', (
       tester,
     ) async {
-      // Une largeur glissée à la souris tombe rarement juste.
+      // A width dragged with the mouse is rarely a whole number of pixels.
       await book.service.resizeColumn(await book.column('Tâche'), 155.33203125);
       await book.service.resizeRow((await book.rows())[0], 31.37);
       await open(tester, ratio);
       await expectSharpGrid(tester);
-      // Les cases elles-mêmes font un nombre entier de pixels.
+      // The cells themselves are a whole number of pixels.
       for (final name in ['A1', 'B1', 'B3']) {
         expectOnPixels(tester, cell(name));
       }
@@ -213,8 +211,8 @@ void main() {
           const NumberRange(min: 100),
         );
       await tester.pumpAndSettle();
-      // Replier un groupe déplace les suivants sans les redessiner : chaque
-      // élément de la liste doit donc faire un nombre entier de pixels.
+      // Folding a group moves the following ones without repainting them: each
+      // item of the list must therefore be a whole number of pixels.
       final headers = find.byType(GroupHeader);
       expect(headers, findsAtLeast(2));
       for (var i = 0; i < headers.evaluate().length; i++) {
@@ -224,7 +222,7 @@ void main() {
       for (var i = 0; i < footers.evaluate().length; i++) {
         expectOnPixels(tester, footers.at(i));
       }
-      // Le message de fin de liste, dont la hauteur dépend du texte.
+      // The message at the end of the list, whose height depends on the text.
       expectOnPixels(
         tester,
         find
@@ -262,7 +260,7 @@ void main() {
       tester,
     ) async {
       final container = await open(tester, ratio);
-      // Le volet se déplace sans que ses lignes soient redessinées.
+      // The pane moves without its lines being repainted.
       container.read(calcPaneProvider.notifier).setHeight(150.37);
       await tester.pumpAndSettle();
       final first = tester.getRect(
@@ -278,7 +276,7 @@ void main() {
 
     testWidgets('$screen : une ligne change de hauteur', (tester) async {
       await open(tester, ratio);
-      // Les lignes du dessous descendent sans être redessinées.
+      // The rows below move down without being repainted.
       await book.service.resizeRow((await book.rows())[0], 31.37);
       await tester.pumpAndSettle();
       final a2 = tester.getRect(cell('A2'));
@@ -293,9 +291,9 @@ void main() {
 
     testWidgets('$screen : une barre change de hauteur', (tester) async {
       await open(tester, ratio);
-      // Fenêtre étroite : quand une cellule est choisie, les outils de style
-      // passent sur plusieurs lignes et poussent la table vers le bas, sans
-      // que ses lignes soient redessinées.
+      // Narrow window: when a cell is selected, the style tools wrap onto
+      // several lines and push the table down, without its lines being
+      // repainted.
       tester.view.physicalSize = Size(620 * ratio, 1000 * ratio);
       await tester.pumpAndSettle();
       final before = tester.getRect(cell('A1')).top;
@@ -350,7 +348,7 @@ void main() {
       await tester.tap(inPanel('Calendrier'));
       await tester.pumpAndSettle();
       final view = tester.getRect(find.byType(CalendarView));
-      // Dans la marge haute de la première semaine, sous les jours.
+      // In the top padding of the first week, below the weekdays.
       final monday = tester.getRect(find.text('lun.'));
       await expectSharp(
         tester,
@@ -358,7 +356,7 @@ void main() {
         Offset(view.right - 4, monday.bottom + 11),
         atLeast: 8,
       );
-      // Dans la marge gauche du lundi, de haut en bas.
+      // In the left padding of Monday, from top to bottom.
       await expectSharp(
         tester,
         Offset(view.left + 20, monday.top - 12),
@@ -410,7 +408,7 @@ void main() {
             alignment: Alignment.topLeft,
             child: Padding(
               padding: EdgeInsets.all(10),
-              // Rien d'autre ici ne demande à être redessiné.
+              // Nothing else here asks to be repainted.
               child: RepaintBoundary(
                 child: Lined(
                   edges: [Edges.all(Line(AppColors.gridLine))],
@@ -475,8 +473,8 @@ void main() {
     ) async {
       final controller = await pumpList(tester, scale: 1);
       final at = tester.getCenter(find.byType(ListView));
-      // Chacun fait moins d'un demi-pixel : arrondis un par un, ils ne
-      // feraient jamais bouger la liste.
+      // Each one is less than half a pixel: rounded one by one, they would
+      // never move the list.
       for (var i = 0; i < 100; i++) {
         await tester.sendEventToBinding(
           PointerScrollEvent(position: at, scrollDelta: const Offset(0, 0.3)),
@@ -508,7 +506,7 @@ void main() {
       }
       await gesture.panZoomEnd();
       await tester.pumpAndSettle();
-      // 60 points, moins le seuil qui déclenche le glissement.
+      // 60 points, minus the threshold that starts the drag.
       expect(controller.offset, greaterThan(35));
       expect(controller.offset, lessThanOrEqualTo(61));
     });

@@ -2,7 +2,6 @@ import 'package:excellium_core/excellium_core.dart';
 
 import '../../shared/app_icons.dart';
 
-/// Libellé et icône de chaque type de colonne.
 extension ColumnTypeUi on ColumnType {
   String get label => switch (this) {
     ColumnType.text => 'Texte',
@@ -30,7 +29,7 @@ extension ColumnTypeUi on ColumnType {
     ColumnType.formula => AppIcons.formula,
   };
 
-  /// Exemple de valeur, affiché à droite du type dans le menu de colonne.
+  /// Example of value, shown to the right of the type in the column menu.
   String get hint => switch (this) {
     ColumnType.text => 'Abc',
     ColumnType.number => '123',
@@ -47,8 +46,8 @@ extension ColumnTypeUi on ColumnType {
   bool get isCategory =>
       this == ColumnType.singleCategory || this == ColumnType.multiCategory;
 
-  /// Les valeurs de ce type sont du texte que l'on peut mettre en gras, en
-  /// italique ou souligner.
+  /// Whether values of this type are text that can be bold, italic or
+  /// underlined.
   bool get hasTextStyle => switch (this) {
     ColumnType.text ||
     ColumnType.number ||
@@ -60,7 +59,7 @@ extension ColumnTypeUi on ColumnType {
   };
 }
 
-/// Titre d'une colonne dans les menus : son nom, sinon « Colonne A ».
+/// Falls back to "Colonne A" when the column has no name.
 String columnTitle(ColumnDef column) => column.name.trim().isEmpty
     ? 'Colonne ${column.letter}'
     : column.name.trim();

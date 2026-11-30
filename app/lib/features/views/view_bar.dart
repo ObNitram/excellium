@@ -13,7 +13,6 @@ import '../grid/column_type_ui.dart';
 import '../grid/grid_providers.dart';
 import 'view_providers.dart';
 
-/// Barre de vue : vue enregistrée, affichage, colonnes, critères actifs.
 class ViewBar extends ConsumerStatefulWidget {
   const ViewBar({super.key, required this.sheet});
 
@@ -86,12 +85,12 @@ class _ViewBarState extends ConsumerState<ViewBar> {
 
     return LinedBox(
       constraints: const BoxConstraints(minHeight: 40),
-      // 1 point de plus en bas, pour le trait.
+      // 1 more point at the bottom, for the line.
       padding: const EdgeInsets.fromLTRB(12, 6, 12, 7),
       color: AppColors.header,
       edges: const [Edges(bottom: Line(AppColors.headerLine))],
-      // Comme dans la maquette : les menus et les critères à gauche, le
-      // nombre de lignes et les actions poussés à droite.
+      // As in the mockup: menus and criteria on the left, number of rows and
+      // actions pushed to the right.
       child: Row(
         children: [
           Expanded(
@@ -214,7 +213,7 @@ class _ViewBarState extends ConsumerState<ViewBar> {
                           icon: column.type.icon,
                           label: columnTitle(column),
                           detail: column.type.label,
-                          // On ne masque pas la dernière colonne visible.
+                          // The last visible column cannot be hidden.
                           onChanged: (show) {
                             if (!show && hidden.length >= columns.length - 1) {
                               return;
@@ -394,8 +393,8 @@ class _ViewBarState extends ConsumerState<ViewBar> {
     );
   }
 
-  /// Tous les éléments de la barre ont la même hauteur : la barre ne change
-  /// pas de taille (et la grille ne saute pas) quand un critère apparaît.
+  /// All the elements of the bar have the same height, so that the bar does not
+  /// change size (and the grid does not jump) when a criterion appears.
   static const double _controlHeight = 28;
 
   static final ButtonStyle _compact = ButtonStyle(
@@ -429,7 +428,7 @@ class _ViewBarState extends ConsumerState<ViewBar> {
     LayoutKind.calendar => AppIcons.calendar,
   };
 
-  /// Écrit un filtre en clair, par exemple « Statut est En cours ou À faire ».
+  /// For example "Statut est En cours ou À faire".
   static String _describe(WidgetRef ref, ColumnDef column, FilterSpec filter) {
     final name = column.label;
     String range(String? min, String? max) {
