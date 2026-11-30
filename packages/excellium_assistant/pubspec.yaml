@@ -1,0 +1,19 @@
+name: excellium_assistant
+description: >-
+  Assistant d'Excellium en Dart pur : les outils qui lisent et modifient le
+  classeur, et l'interface du moteur qui les met à la disposition d'un modèle.
+  Ne dépend ni de Flutter ni d'un fournisseur de modèles.
+version: 0.1.0
+publish_to: none
+resolution: workspace
+
+environment:
+  sdk: ^3.14.0
+
+dependencies:
+  excellium_core:
+    path: ../excellium_core
+  meta: ^1.19.0
+
+dev_dependencies:
+  lints: ^6.1.0

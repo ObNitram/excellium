@@ -10,4 +10,6 @@ workspace:
   - packages/excellium_store_contract
   - packages/excellium_storage_drift
   - packages/excellium_formula
+  - packages/excellium_assistant
+  - packages/excellium_assistant_genkit
   - app
