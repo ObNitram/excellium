@@ -81,7 +81,11 @@ class CellEntry extends Notifier<CellInputError?> {
   void _load(SelectedCell? cell) {
     final text = _text(cell);
     _loaded = text;
-    if (controller.text != text) controller.text = text;
+    if (controller.text == text) return;
+    controller.text = text;
+    // Une valeur qui vient d'arriver (une date choisie dans le calendrier,
+    // une annulation) est sélectionnée : taper la remplace.
+    selectAll();
   }
 
   static String _text(SelectedCell? cell) =>

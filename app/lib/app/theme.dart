@@ -216,7 +216,6 @@ ThemeData buildTheme() {
     outlinedButtonTheme: const OutlinedButtonThemeData(
       style: ButtonStyle(mouseCursor: _buttonCursor),
     ),
-    // Les boutons du sélecteur de date.
     iconButtonTheme: const IconButtonThemeData(
       style: ButtonStyle(mouseCursor: _buttonCursor),
     ),

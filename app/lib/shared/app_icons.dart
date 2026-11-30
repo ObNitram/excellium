@@ -29,6 +29,8 @@ abstract final class AppIcons {
   static const chevronDown = AppIconData('M2 3.5l3 3 3-3', viewBox: 10);
   static const chevronLeft = AppIconData('M6.5 2l-3 3 3 3', viewBox: 10);
   static const chevronRight = AppIconData('M3.5 2l3 3-3 3', viewBox: 10);
+  static const arrowUp = AppIconData('M5 8.5v-7M2 4.5l3-3 3 3', viewBox: 10);
+  static const arrowDown = AppIconData('M5 1.5v7M2 5.5l3 3 3-3', viewBox: 10);
 
   static const logo = AppIconData(
     'M4 2.5h8a1.5 1.5 0 011.5 1.5v8a1.5 1.5 0 01-1.5 1.5H4a1.5 1.5 0 '

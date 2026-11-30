@@ -52,7 +52,8 @@ lib/
                        formules concret et les boîtes de fichiers du système
   app/                 MaterialApp, thème, écran d'erreur de démarrage
   shared/              providers du stockage, pictogrammes, panneau flottant,
-                       boutons et cases à cocher, glisser-déposer
+                       boutons et cases à cocher, glisser-déposer, calendrier
+                       déroulant
   features/
     workbook/          écran principal, onglets, feuille active
     files/             ouvrir un fichier de classeur, en enregistrer une copie
@@ -489,5 +490,4 @@ Pas encore fait :
 - formules : pas de texte, de condition (`Si`) ni de référence d'une case de
   calcul à une autre ; la hauteur du volet de calcul et les groupes repliés ne
   sont pas mémorisés d'une session à l'autre ;
-- sélecteur de date en français (il s'affiche en anglais) ;
 - import et export vers d'autres formats (CSV, tableur).

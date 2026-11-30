@@ -8,6 +8,7 @@ import '../../shared/app_icons.dart';
 import '../../shared/app_ink_well.dart';
 import '../../shared/pixel_lines.dart';
 import '../../shared/controls.dart';
+import '../../shared/date_dropdown.dart';
 import '../../shared/providers.dart';
 import '../../shared/workbook_fields.dart';
 import '../../shared/segmented.dart';
@@ -294,18 +295,26 @@ class _EditBarState extends ConsumerState<EditBar> {
         return Row(
           children: [
             SizedBox(
-              width: 180,
+              width: _dateFieldWidth,
               child: _textField(
                 cell,
                 error,
                 // Le bouton du calendrier est dans le champ, comme celui
                 // d'un champ date de navigateur.
-                suffix: IconBtn(
-                  tooltip: 'Choisir une date',
-                  icon: AppIcons.calendar,
-                  iconSize: 14,
-                  size: 28,
-                  onPressed: () => _pickDate(cell, value),
+                suffix: DateDropdown(
+                  value: value is DateValue ? value : null,
+                  initial: _typedDate,
+                  // Le calendrier s'aligne sur la gauche du champ, pas sur
+                  // son bouton.
+                  dx: _dateButtonWidth - _dateFieldWidth,
+                  onChanged: (date) => _setDate(cell, date),
+                  anchorBuilder: (context, toggle, _) => IconBtn(
+                    tooltip: 'Choisir une date',
+                    icon: AppIcons.calendar,
+                    iconSize: 14,
+                    size: 28,
+                    onPressed: toggle,
+                  ),
                 ),
               ),
             ),
@@ -335,18 +344,24 @@ class _EditBarState extends ConsumerState<EditBar> {
     }
   }
 
-  Future<void> _pickDate(SelectedCell cell, CellValue? value) async {
-    final picked = await showDatePicker(
-      context: context,
-      initialDate: value is DateValue ? value.date : DateTime.now(),
-      firstDate: DateTime(1900),
-      lastDate: DateTime(2200),
-    );
-    if (picked != null) {
-      await ref
-          .read(workbookServiceProvider)
-          .setValue(cell.row, cell.column, DateValue.fromDateTime(picked));
-    }
+  /// Largeur du champ d'une date, et de la place de son bouton à droite.
+  static const double _dateFieldWidth = 180;
+  static const double _dateButtonWidth = 32;
+
+  /// La date en train d'être tapée, si c'en est une.
+  DateValue? _typedDate() =>
+      switch (parseCellInput(ColumnType.date, _entry.controller.text)) {
+        CellInputOk(value: final DateValue date) => date,
+        _ => null,
+      };
+
+  /// Enregistre la date choisie dans le calendrier. Elle remplace ce qui
+  /// était en train d'être tapé.
+  Future<void> _setDate(SelectedCell cell, DateValue? date) {
+    _entry.cancel();
+    return ref
+        .read(workbookServiceProvider)
+        .setValue(cell.row, cell.column, date);
   }
 
   Widget _textField(
@@ -355,7 +370,11 @@ class _EditBarState extends ConsumerState<EditBar> {
     Widget? suffix,
   }) {
     final type = cell.column.type;
-    final alignRight = defaultAlignment(type) == TextAlignment.right;
+    // Une date est à gauche de son bouton, comme dans un champ date de
+    // navigateur.
+    final alignRight =
+        type != ColumnType.date &&
+        defaultAlignment(type) == TextAlignment.right;
     return SizedBox(
       height: _editorHeight,
       child: CallbackShortcuts(

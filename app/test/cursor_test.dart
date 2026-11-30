@@ -1,3 +1,4 @@
+import 'package:excellium_app/app/theme.dart';
 import 'package:excellium_app/shared/controls.dart';
 import 'package:excellium_core/excellium_core.dart';
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
@@ -134,7 +135,7 @@ void main() {
     await expectCursor(tester, find.byType(OutlinedButton), hand);
   }, variant: linux);
 
-  testWidgets('boîtes de dialogue et sélecteur de date', (tester) async {
+  testWidgets('boîtes de dialogue et calendrier déroulant', (tester) async {
     await open(tester, select: 'A1');
     await click(tester, find.byTooltip('Options de la feuille Tâches'));
     await click(tester, inPanel('Supprimer la feuille'));
@@ -152,12 +153,31 @@ void main() {
 
     await click(tester, cell('${(await book.column('Échéance')).letter}1'));
     await click(tester, find.byTooltip('Choisir une date'));
-    final buttons = find.descendant(
-      of: find.byType(DatePickerDialog),
-      matching: find.byType(IconButton),
+    for (final target in [
+      find.bySemanticsLabel('mercredi 16 décembre 2026'),
+      find.byTooltip('Mois suivant'),
+      find.text('Décembre 2026'),
+      find.text('Effacer'),
+    ]) {
+      await expectCursor(tester, target, hand);
+    }
+    await click(tester, find.text('Décembre 2026'));
+    await expectCursor(tester, find.text('déc.'), hand);
+    await expectCursor(tester, find.text('2027'), hand);
+  }, variant: linux);
+
+  testWidgets('un bouton Material que l\'application n\'utilise pas encore', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildTheme(),
+        home: Scaffold(
+          body: IconButton(onPressed: () {}, icon: const Text('x')),
+        ),
+      ),
     );
-    expect(buttons, findsWidgets);
-    await expectCursor(tester, buttons, hand);
+    await expectCursor(tester, find.byType(IconButton), hand);
   }, variant: linux);
 
   testWidgets('kanban et calendrier', (tester) async {

@@ -6,6 +6,7 @@ import '../../app/theme.dart';
 import '../../shared/app_icons.dart';
 import '../../shared/app_ink_well.dart';
 import '../../shared/controls.dart';
+import '../../shared/dates.dart';
 import '../../shared/pixel_lines.dart';
 import '../../shared/popover.dart';
 import '../../shared/drag_data.dart';
@@ -37,22 +38,8 @@ class CalendarMonth extends Notifier<DateTime> {
   void show(DateTime date) => state = DateTime(date.year, date.month);
 }
 
-const _months = [
-  'Janvier',
-  'Février',
-  'Mars',
-  'Avril',
-  'Mai',
-  'Juin',
-  'Juillet',
-  'Août',
-  'Septembre',
-  'Octobre',
-  'Novembre',
-  'Décembre',
-];
-
-const _weekdays = ['lun.', 'mar.', 'mer.', 'jeu.', 'ven.', 'sam.', 'dim.'];
+/// « lun. », « mar. »…
+final _weekdays = [for (final name in weekdayNames) '${name.substring(0, 3)}.'];
 
 /// Affichage calendrier : chaque ligne est placée sur le jour de sa colonne
 /// Date. Glisser une ligne vers un autre jour change sa date.
@@ -153,7 +140,7 @@ class CalendarView extends ConsumerWidget {
                 constraints: const BoxConstraints(minWidth: 150),
                 padding: const EdgeInsets.symmetric(horizontal: 4),
                 child: Text(
-                  '${_months[month.month - 1]} ${month.year}',
+                  monthLabel(month),
                   style: const TextStyle(
                     fontSize: 16,
                     fontWeight: FontWeight.w600,
