@@ -13,7 +13,6 @@ import '../views/view_providers.dart';
 import '../workbook/workbook_providers.dart';
 import 'column_filter_editor.dart';
 import 'delete_column.dart';
-import 'rename_column.dart';
 
 /// Menu d'une colonne : tri, filtre, masquage, affichages, renommage, type et
 /// paramètres de relation.
@@ -22,11 +21,15 @@ class ColumnMenu extends ConsumerStatefulWidget {
     super.key,
     required this.column,
     required this.close,
+    required this.onRename,
     this.typeOpen = false,
   });
 
   final ColumnDef column;
   final VoidCallback close;
+
+  /// Ouvre la saisie du nom dans l'en-tête.
+  final VoidCallback onRename;
 
   /// Ouvre le menu avec la section du type déjà dépliée.
   final bool typeOpen;
@@ -108,7 +111,7 @@ class _ColumnMenuState extends ConsumerState<ColumnMenu> {
           label: 'Renommer',
           onTap: () {
             widget.close();
-            renameColumn(context, ref, column);
+            widget.onRename();
           },
         ),
         _Action(

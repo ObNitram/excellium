@@ -7,6 +7,7 @@ import '../../shared/app_icons.dart';
 import '../../shared/controls.dart';
 import '../../shared/double_tap.dart';
 import '../../shared/drag_data.dart';
+import '../../shared/name_field.dart';
 import '../../shared/pixel_lines.dart';
 import '../../shared/popover.dart';
 import '../../shared/providers.dart';
@@ -14,8 +15,8 @@ import 'sheet_actions.dart';
 import 'workbook_providers.dart';
 
 /// Barre d'onglets des feuilles. Le bouton d'ajout est à droite des onglets,
-/// un onglet se déplace en le faisant glisser sur un autre, se renomme par
-/// double-clic et se supprime depuis son menu.
+/// un onglet se déplace en le faisant glisser sur un autre, se renomme sur
+/// place par double-clic et se supprime depuis son menu.
 class SheetTabs extends ConsumerWidget {
   const SheetTabs({super.key});
 
@@ -114,13 +115,17 @@ class _SheetTabState extends ConsumerState<_SheetTab> {
   /// ne pas retarder le clic simple.
   void _onTap() {
     ref.read(chosenSheetIdProvider.notifier).choose(widget.sheet.id);
-    if (_doubleTap.tap()) renameSheet(context, ref, widget.sheet);
+    if (_doubleTap.tap()) _rename();
   }
+
+  void _rename() =>
+      ref.read(renamingSheetProvider.notifier).start(widget.sheet.id);
 
   @override
   Widget build(BuildContext context) {
     final sheet = widget.sheet;
     final selected = widget.selected;
+    final renaming = ref.watch(renamingSheetProvider) == sheet.id;
     final color = selected ? AppColors.accent : AppColors.textSubtle;
 
     Widget label({required bool floating}) => Container(
@@ -154,24 +159,27 @@ class _SheetTabState extends ConsumerState<_SheetTab> {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Draggable<SheetDrag>(
-            data: SheetDrag(sheet.id),
-            axis: Axis.horizontal,
-            feedback: Material(
-              elevation: 4,
-              color: AppColors.surface,
-              child: label(floating: true),
+          if (renaming)
+            _NameEditor(sheet: sheet)
+          else
+            Draggable<SheetDrag>(
+              data: SheetDrag(sheet.id),
+              axis: Axis.horizontal,
+              feedback: Material(
+                elevation: 4,
+                color: AppColors.surface,
+                child: label(floating: true),
+              ),
+              childWhenDragging: Opacity(
+                opacity: 0.4,
+                child: label(floating: false),
+              ),
+              child: Semantics(
+                button: true,
+                selected: selected,
+                child: InkWell(onTap: _onTap, child: label(floating: false)),
+              ),
             ),
-            childWhenDragging: Opacity(
-              opacity: 0.4,
-              child: label(floating: false),
-            ),
-            child: Semantics(
-              button: true,
-              selected: selected,
-              child: InkWell(onTap: _onTap, child: label(floating: false)),
-            ),
-          ),
           if (selected)
             Popover(
               width: 220,
@@ -207,7 +215,7 @@ class _SheetTabState extends ConsumerState<_SheetTab> {
                     label: 'Renommer',
                     onTap: () {
                       close();
-                      renameSheet(this.context, ref, sheet);
+                      _rename();
                     },
                   ),
                   PanelItem(
@@ -236,6 +244,71 @@ class _SheetTabState extends ConsumerState<_SheetTab> {
               ),
             ),
         ],
+      ),
+    );
+  }
+}
+
+/// Le champ qui prend la place du nom dans l'onglet. Il s'élargit avec le
+/// texte, qui ne bouge pas en passant en saisie.
+class _NameEditor extends ConsumerWidget {
+  const _NameEditor({required this.sheet});
+
+  final Sheet sheet;
+
+  /// Marge à gauche du nom dans un onglet.
+  static const double _inset = 18;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    const style = TextStyle(
+      fontSize: 13,
+      fontWeight: FontWeight.w600,
+      color: AppColors.text,
+    );
+    final renaming = ref.read(renamingSheetProvider.notifier);
+    // La largeur du nom de départ : le champ ne rétrécit pas en dessous,
+    // pour que la flèche ne recule pas quand on commence à taper.
+    final painter = TextPainter(
+      text: TextSpan(
+        text: sheet.name,
+        style: DefaultTextStyle.of(context).style.merge(style),
+      ),
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+      maxLines: 1,
+    )..layout();
+    final width = painter.width;
+    painter.dispose();
+    return Padding(
+      padding: const EdgeInsets.only(left: _inset - NameField.margin),
+      child: Container(
+        decoration: BoxDecoration(
+          color: AppColors.surface,
+          borderRadius: BorderRadius.circular(6),
+        ),
+        // Le cadre est dessiné par-dessus, sans réduire le champ.
+        foregroundDecoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(6),
+          border: Border.all(color: AppColors.accent, width: 2),
+        ),
+        constraints: BoxConstraints(
+          minWidth: (width + 2 * NameField.margin + 3).clamp(48, 240),
+          maxWidth: 240,
+          maxHeight: AppSizes.smallControl,
+        ),
+        child: IntrinsicWidth(
+          child: NameField(
+            name: sheet.name,
+            semanticLabel: 'Nom de la feuille',
+            height: AppSizes.smallControl,
+            style: style,
+            // Un nom vide est refusé : la feuille garde le sien.
+            onSave: (name) =>
+                ref.read(workbookServiceProvider).renameSheet(sheet, name),
+            onDone: () => renaming.stop(sheet.id),
+          ),
+        ),
       ),
     );
   }

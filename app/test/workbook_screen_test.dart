@@ -1,5 +1,6 @@
 import 'package:excellium_app/app/excellium_app.dart';
 import 'package:excellium_app/shared/controls.dart';
+import 'package:excellium_app/shared/name_field.dart';
 import 'package:excellium_app/shared/pixel_lines.dart';
 import 'package:excellium_app/shared/providers.dart';
 import 'package:excellium_core/excellium_core.dart';
@@ -215,10 +216,11 @@ void main() {
     await tester.pump(const Duration(milliseconds: 50));
     await tester.tap(find.text('B'));
     await tester.pumpAndSettle();
-    expect(find.text('Renommer la colonne B'), findsOneWidget);
+    // Dans l'en-tête lui-même, sans boîte de dialogue.
+    expect(find.byType(AlertDialog), findsNothing);
 
-    await tester.enterText(find.byType(TextField).last, 'Budget');
-    await tester.tap(find.widgetWithText(FilledButton, 'Renommer'));
+    await tester.enterText(find.byType(NameField), 'Budget');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
     await tester.pumpAndSettle();
 
     await reload();
@@ -238,7 +240,7 @@ void main() {
     await tester.tap(find.text('B'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Renommer la colonne B'), findsNothing);
+    expect(find.byType(NameField), findsNothing);
   });
 
   testWidgets('ajouter une feuille l\'ouvre dans un nouvel onglet', (
