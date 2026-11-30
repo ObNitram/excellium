@@ -1,6 +1,7 @@
 import 'package:meta/meta.dart';
 
 import 'assistant_tool.dart';
+import 'tool_call.dart';
 
 /// Port of the model that drives the assistant.
 ///
@@ -43,12 +44,17 @@ abstract interface class AssistantConversation {
   /// the way, as many times as it needs.
   ///
   /// [apiKey] is given with each message rather than once: the user may
-  /// replace a rejected key and go on with the same conversation.
+  /// replace a rejected key and go on with the same conversation. [confirm]
+  /// asks the user before a tool that wants their agreement.
   ///
   /// The stream ends with an [AssistantFailure] error when the reply could not
   /// be completed. Cancelling the subscription stops the reply; what the tools
   /// already changed stays changed.
-  Stream<AssistantEvent> send(String message, {required String apiKey});
+  Stream<AssistantEvent> send(
+    String message, {
+    required String apiKey,
+    required ConfirmToolCall confirm,
+  });
 }
 
 @immutable
@@ -70,13 +76,10 @@ final class AssistantToolStarted extends AssistantEvent {
 }
 
 final class AssistantToolFinished extends AssistantEvent {
-  const AssistantToolFinished(this.tool, {required this.succeeded});
+  const AssistantToolFinished(this.tool, this.outcome);
 
   final AssistantTool tool;
-
-  /// False when the tool rejected the call or failed. The model was told, and
-  /// usually tries again.
-  final bool succeeded;
+  final ToolCallOutcome outcome;
 }
 
 enum AssistantFailureKind {

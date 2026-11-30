@@ -5,6 +5,8 @@ import 'package:flutter/foundation.dart' show immutable;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../shared/providers.dart';
+import '../grid/grid_providers.dart';
+import '../views/view_providers.dart';
 import '../workbook/workbook_providers.dart';
 import 'api_key_store.dart';
 
@@ -16,17 +18,43 @@ final assistantEngineProvider = Provider<AssistantEngine>(
   ),
 );
 
-final assistantToolsProvider = Provider<List<AssistantTool>>(
-  (ref) => workbookTools(
-    WorkbookToolContext(
-      service: ref.watch(workbookServiceProvider),
-      store: ref.watch(storeProvider),
-      formulaEngine: ref.watch(formulaEngineProvider),
-      activeSheetId: () => ref.read(activeSheetProvider)?.id,
-      showSheet: (sheetId) =>
-          ref.read(chosenSheetIdProvider.notifier).choose(sheetId),
-    ),
+/// What the tools read and change: the workbook, and what the user has in
+/// front of them (shown sheet, selection, view).
+final workbookToolContextProvider = Provider<WorkbookToolContext>(
+  (ref) => WorkbookToolContext(
+    service: ref.watch(workbookServiceProvider),
+    store: ref.watch(storeProvider),
+    formulaEngine: ref.watch(formulaEngineProvider),
+    activeSheetId: () => ref.read(activeSheetProvider)?.id,
+    showSheet: (sheetId) =>
+        ref.read(chosenSheetIdProvider.notifier).choose(sheetId),
+    selection: () => switch (ref.read(selectionProvider)) {
+      null => null,
+      CellSelected(:final rowId, :final columnId) => (
+        columnId: columnId,
+        rowId: rowId,
+        calcCellIndex: null,
+      ),
+      CalcCellSelected(:final index, :final columnId) => (
+        columnId: columnId,
+        rowId: null,
+        calcCellIndex: index,
+      ),
+      ColumnSelected(:final columnId) || GroupCalcSelected(:final columnId) => (
+        columnId: columnId,
+        rowId: null,
+        calcCellIndex: null,
+      ),
+    },
+    currentView: (sheetId) => ref.read(viewSpecProvider(sheetId)),
+    showView: (sheetId, view) =>
+        ref.read(viewSpecProvider(sheetId).notifier).apply(view),
+    showCalcCells: () => ref.read(calcPaneProvider.notifier).show(),
   ),
+);
+
+final assistantToolsProvider = Provider<List<AssistantTool>>(
+  (ref) => workbookTools(ref.watch(workbookToolContextProvider)),
 );
 
 /// Only kept for the session.
@@ -96,7 +124,16 @@ final class ReplyText extends ReplyPart {
   final String text;
 }
 
-enum ToolCallStatus { running, succeeded, failed }
+enum ToolCallStatus {
+  running,
+  succeeded,
+
+  /// The tool refused the call or failed; the model was told.
+  failed,
+
+  /// The user did not agree to it.
+  declined,
+}
 
 final class ReplyToolCall extends ReplyPart {
   const ReplyToolCall(this.activityLabel, this.status);
@@ -107,10 +144,18 @@ final class ReplyToolCall extends ReplyPart {
 
 @immutable
 final class AssistantChatState {
-  const AssistantChatState({this.entries = const [], this.isReplying = false});
+  const AssistantChatState({
+    this.entries = const [],
+    this.isReplying = false,
+    this.pendingConfirmation,
+  });
 
   final List<ChatEntry> entries;
   final bool isReplying;
+
+  /// What the running tool waits for the user to agree to, if anything. The
+  /// reply does not go on until [AssistantChat.answerConfirmation].
+  final ToolConfirmation? pendingConfirmation;
 }
 
 final assistantChatProvider =
@@ -120,6 +165,7 @@ class AssistantChat extends Notifier<AssistantChatState> {
   AssistantConversation? _conversation;
   StreamSubscription<AssistantEvent>? _replyEvents;
   Completer<void>? _replyEnd;
+  Completer<bool>? _confirmationAnswer;
 
   @override
   AssistantChatState build() {
@@ -127,22 +173,55 @@ class AssistantChat extends Notifier<AssistantChatState> {
     // thinking of the previous one.
     ref.watch(chosenAssistantModelProvider);
     _conversation = null;
-    ref.onDispose(stopReplying);
+    ref.onDispose(_endReply);
     return const AssistantChatState();
   }
 
   void startNewConversation() {
-    stopReplying();
+    _endReply();
     _conversation = null;
     state = const AssistantChatState();
   }
 
-  /// What the tools already changed stays changed.
+  /// What the tools already changed stays changed. A tool waiting for the
+  /// agreement of the user does not run.
   void stopReplying() {
+    _endReply();
+    state = AssistantChatState(
+      entries: state.entries,
+      isReplying: state.isReplying,
+    );
+  }
+
+  void answerConfirmation({required bool approved}) {
+    final answer = _confirmationAnswer;
+    _confirmationAnswer = null;
+    state = AssistantChatState(
+      entries: state.entries,
+      isReplying: state.isReplying,
+    );
+    if (answer != null && !answer.isCompleted) answer.complete(approved);
+  }
+
+  /// Does not touch the state: also called when the notifier is disposed.
+  void _endReply() {
     unawaited(_replyEvents?.cancel());
     _replyEvents = null;
+    final answer = _confirmationAnswer;
+    _confirmationAnswer = null;
+    if (answer != null && !answer.isCompleted) answer.complete(false);
     final replyEnd = _replyEnd;
     if (replyEnd != null && !replyEnd.isCompleted) replyEnd.complete();
+  }
+
+  Future<bool> _askTheUser(AssistantTool tool, ToolConfirmation confirmation) {
+    final answer = _confirmationAnswer = Completer<bool>();
+    state = AssistantChatState(
+      entries: state.entries,
+      isReplying: state.isReplying,
+      pendingConfirmation: confirmation,
+    );
+    return answer.future;
   }
 
   /// Does nothing without a key, or while a reply is in progress.
@@ -167,12 +246,23 @@ class AssistantChat extends Notifier<AssistantChatState> {
       ],
       isReplying: true,
     );
-
     final replyEnd = _replyEnd = Completer<void>();
+
+    // The model reads what the user had in front of them when they wrote.
+    final userView = await describeUserView(
+      ref.read(workbookToolContextProvider),
+    );
+    if (!ref.mounted || _replyEnd != replyEnd) return;
+
     // Whatever the model changes while it replies is undone in one step.
     await ref.read(workbookServiceProvider).history.group(() {
+      if (replyEnd.isCompleted) return replyEnd.future;
       _replyEvents = conversation
-          .send(message, apiKey: apiKey)
+          .send(
+            messageWithUserView(message, userView),
+            apiKey: apiKey,
+            confirm: _askTheUser,
+          )
           .listen(
             _onReplyEvent,
             onError: (Object error) => _updateReply(
@@ -226,7 +316,7 @@ class AssistantChat extends Notifier<AssistantChatState> {
           }
         case AssistantToolStarted(:final tool):
           parts.add(ReplyToolCall(tool.activityLabel, ToolCallStatus.running));
-        case AssistantToolFinished(:final tool, :final succeeded):
+        case AssistantToolFinished(:final tool, :final outcome):
           final running = parts.lastIndexWhere(
             (part) =>
                 part is ReplyToolCall &&
@@ -236,7 +326,11 @@ class AssistantChat extends Notifier<AssistantChatState> {
           if (running >= 0) {
             parts[running] = ReplyToolCall(
               tool.activityLabel,
-              succeeded ? ToolCallStatus.succeeded : ToolCallStatus.failed,
+              switch (outcome) {
+                ToolCallOutcome.succeeded => ToolCallStatus.succeeded,
+                ToolCallOutcome.rejected => ToolCallStatus.failed,
+                ToolCallOutcome.declined => ToolCallStatus.declined,
+              },
             );
           }
       }
@@ -257,6 +351,10 @@ class AssistantChat extends Notifier<AssistantChatState> {
     if (entries.lastOrNull case final AssistantReply reply) {
       entries.last = change(reply);
     }
-    state = AssistantChatState(entries: entries, isReplying: isReplying);
+    state = AssistantChatState(
+      entries: entries,
+      isReplying: isReplying,
+      pendingConfirmation: isReplying ? state.pendingConfirmation : null,
+    );
   }
 }

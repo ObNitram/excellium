@@ -1,0 +1,61 @@
+import 'dart:convert';
+
+import 'package:excellium_core/excellium_core.dart';
+
+import 'tools/sheet_reading.dart';
+import 'tools/view_json.dart';
+import 'workbook_tool_context.dart';
+
+/// What the user has in front of them when they send a message: the shown
+/// sheet, what is selected in it, and how it is sorted, filtered and grouped.
+/// It lets the model understand "this column" or "the rows I see" without
+/// asking.
+Future<Map<String, Object?>> describeUserView(
+  WorkbookToolContext context,
+) async {
+  final shownSheetId = context.activeSheetId();
+  Sheet? shownSheet;
+  for (final sheet in await context.sheets()) {
+    if (sheet.id == shownSheetId) shownSheet = sheet;
+  }
+  if (shownSheet == null) return {'shown_sheet': null};
+
+  final sheet = await SheetReading.load(context, shownSheet.id);
+  return {
+    'shown_sheet': {'id': shownSheet.id.value, 'name': shownSheet.name},
+    'selection': _describeSelection(context.selection(), sheet),
+    'view': viewToJson(context.currentView(shownSheet.id), sheet),
+  };
+}
+
+Map<String, Object?>? _describeSelection(
+  UserSelection? selection,
+  SheetReading sheet,
+) {
+  if (selection == null) return null;
+  ColumnDef? column;
+  for (final candidate in sheet.columns) {
+    if (candidate.id == selection.columnId) column = candidate;
+  }
+  // The selection may outlive the column it was made in.
+  if (column == null) return null;
+  final selectedColumn = {
+    'column_id': column.id.value,
+    'column_name': column.label,
+  };
+
+  if (selection.calcCellIndex case final calcCellIndex?) {
+    return {'kind': 'calc_cell', ...selectedColumn, 'line': calcCellIndex + 1};
+  }
+  for (final row in sheet.rows) {
+    if (row.id == selection.rowId) {
+      return {'kind': 'cell', ...selectedColumn, 'row': row.position + 1};
+    }
+  }
+  return {'kind': 'column', ...selectedColumn};
+}
+
+/// What the model receives in place of [message]. The block comes first so
+/// that the words of the user are the last thing the model reads.
+String messageWithUserView(String message, Map<String, Object?> userView) =>
+    '<user_view>\n${jsonEncode(userView)}\n</user_view>\n\n$message';

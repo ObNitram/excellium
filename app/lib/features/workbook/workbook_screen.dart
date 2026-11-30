@@ -279,7 +279,7 @@ class _AssistantButton extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final isOpen = ref.watch(assistantPanelOpenProvider);
-    final tooltip = isOpen ? 'Fermer l\'assistant' : 'Ouvrir l\'assistant';
+    final tooltip = isOpen ? 'Masquer l\'assistant' : 'Ouvrir l\'assistant';
     final toggle = ref.read(assistantPanelOpenProvider.notifier).toggle;
     if (!showsLabel) {
       return IconBtn(

@@ -4,6 +4,7 @@ import '../assistant_tool.dart';
 import '../workbook_tool_context.dart';
 import 'cell_json.dart';
 import 'column_types.dart';
+import 'sheet_reading.dart';
 
 const int _defaultRowLimit = 200;
 const int _highestRowLimit = 500;
@@ -15,7 +16,8 @@ AssistantTool readRows(WorkbookToolContext context) => AssistantTool(
       'displayed in the grid, and one value per column, in the order of '
       '"columns". Entirely empty rows are left out unless asked for. When '
       'the sheet has more rows than returned, "next_row" is the number to '
-      'pass as "first_row" to read on. $cellValuesReadFormat',
+      'pass as "first_row" to read on. "calc_cells" lists the calc cells '
+      'below the table, with what they compute. $cellValuesReadFormat',
   inputSchema: ToolSchema.object(
     properties: {
       'sheet_id': ToolSchema.string('Identifier of the sheet.'),
@@ -31,6 +33,11 @@ AssistantTool readRows(WorkbookToolContext context) => AssistantTool(
       'include_empty_rows': ToolSchema.boolean(
         'Also return the rows that have no value at all. Defaults to false.',
       ),
+      'only_rows_in_view': ToolSchema.boolean(
+        'Return only the rows the user sees, filtered and sorted by the '
+        'current view of the sheet, in the order of the grid; "first_row" is '
+        'then ignored. Defaults to false: every row, by number.',
+      ),
     },
     required: ['sheet_id'],
   ),
@@ -42,31 +49,28 @@ AssistantTool readRows(WorkbookToolContext context) => AssistantTool(
         .clamp(1, _highestRowLimit);
     final includesEmptyRows =
         input.optionalBoolean('include_empty_rows') ?? false;
+    final readsTheView = input.optionalBoolean('only_rows_in_view') ?? false;
 
-    final columns = await context.columns(sheet.id);
-    final rows = await context.rows(sheet.id);
-    final formulas = SheetFormulas(
-      engine: context.formulaEngine,
-      columns: columns,
-      rows: rows,
-    );
-    final linkedRows = await _loadLinkedRows(context, columns);
+    final reading = await SheetReading.load(context, sheet.id);
+    final candidateRows = readsTheView
+        ? reading.rowsShownIn(context.currentView(sheet.id))
+        : reading.rows;
 
     final returnedRows = <Map<String, Object?>>[];
     int? nextRowNumber;
-    for (final row in rows) {
+    for (final row in candidateRows) {
       final rowNumber = row.position + 1;
-      if (rowNumber < firstRowNumber) continue;
+      if (!readsTheView && rowNumber < firstRowNumber) continue;
       if (row.isEmpty && !includesEmptyRows) continue;
       if (returnedRows.length == rowLimit) {
-        nextRowNumber = rowNumber;
+        // In the order of a view, a row number does not tell where to resume.
+        if (!readsTheView) nextRowNumber = rowNumber;
         break;
       }
       returnedRows.add({
         'row': rowNumber,
         'values': [
-          for (final column in columns)
-            _readCell(row, column, formulas, linkedRows),
+          for (final column in reading.columns) reading.cellJson(row, column),
         ],
       });
     }
@@ -75,7 +79,7 @@ AssistantTool readRows(WorkbookToolContext context) => AssistantTool(
       'sheet_id': sheet.id.value,
       'sheet_name': sheet.name,
       'columns': [
-        for (final column in columns)
+        for (final column in reading.columns)
           {
             'id': column.id.value,
             'name': column.label,
@@ -83,57 +87,38 @@ AssistantTool readRows(WorkbookToolContext context) => AssistantTool(
           },
       ],
       'rows': returnedRows,
-      'row_count': rows.length,
+      'row_count': reading.rows.length,
       'next_row': ?nextRowNumber,
+      'calc_cells': [
+        for (final column in reading.columns)
+          for (final MapEntry(key: lineIndex, value: content)
+              in column.calcCells.entries)
+            {
+              'column_id': column.id.value,
+              'line': lineIndex + 1,
+              'content': content,
+              'result': calcCellResultJson(reading.formulas.calcCell(content)),
+            },
+      ],
     };
   },
 );
 
-typedef _LinkedRow = ({int rowNumber, String label});
-
-/// The rows that the Reference columns of a sheet may point to, by identifier.
-Future<Map<RowId, _LinkedRow>> _loadLinkedRows(
-  WorkbookToolContext context,
-  List<ColumnDef> columns,
-) async {
-  final linkedSheetIds = {
-    for (final column in columns) ?column.reference?.targetSheetId,
-  };
-  final linkedRows = <RowId, _LinkedRow>{};
-  for (final sheetId in linkedSheetIds) {
-    final linkedColumns = await context.columns(sheetId);
-    for (final row in await context.rows(sheetId)) {
-      linkedRows[row.id] = (
-        rowNumber: row.position + 1,
-        label: rowLabel(row, linkedColumns),
-      );
-    }
-  }
-  return linkedRows;
-}
-
-Object? _readCell(
-  SheetRow row,
-  ColumnDef column,
-  SheetFormulas formulas,
-  Map<RowId, _LinkedRow> linkedRows,
-) {
-  if (column.type == ColumnType.formula) {
-    final computed = formulaAsCell(
-      formulas.valueAt(column, row),
-      formulas.column(column.id).unit,
-    );
-    return computed == null
-        ? null
-        : cellValueToJson(computed.value, computed.type);
-  }
-  final value = row[column.id];
-  if (value is ReferenceValue) {
-    return [
-      for (final rowId in value.rowIds)
-        if (linkedRows[rowId] case final linkedRow?)
-          {'row': linkedRow.rowNumber, 'label': linkedRow.label},
-    ];
-  }
-  return cellValueToJson(value, column.type);
-}
+/// The text of a label, the value of a calculation, one value per column for a
+/// function applied to several columns, and `null` when there is nothing to
+/// compute or the calculation is in error.
+Object? calcCellResultJson(CalcCell cell) => switch (cell) {
+  CalcBlank() => null,
+  CalcText(:final text) => text,
+  CalcResult(:final outcome) => switch (outcome) {
+    FormulaScalar(:final value, :final unit) => formulaResultJson(value, unit),
+    FormulaMultiple(:final parts) => [
+      for (final part in parts)
+        {
+          'label': part.label,
+          'value': formulaResultJson(part.value, part.unit),
+        },
+    ],
+    FormulaColumn() || FormulaFailure() || FormulaEmpty() => null,
+  },
+};

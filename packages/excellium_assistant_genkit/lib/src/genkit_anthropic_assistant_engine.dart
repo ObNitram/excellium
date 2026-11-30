@@ -91,11 +91,16 @@ final class _GenkitAnthropicConversation implements AssistantConversation {
   List<Message> _history = [];
 
   @override
-  Stream<AssistantEvent> send(String message, {required String apiKey}) {
+  Stream<AssistantEvent> send(
+    String message, {
+    required String apiKey,
+    required ConfirmToolCall confirm,
+  }) {
     final cancellation = CancellationController();
     late final StreamController<AssistantEvent> events;
     events = StreamController(
-      onListen: () => unawaited(_reply(message, apiKey, events, cancellation)),
+      onListen: () =>
+          unawaited(_reply(message, apiKey, confirm, events, cancellation)),
       onCancel: cancellation.cancel,
     );
     return events.stream;
@@ -104,6 +109,7 @@ final class _GenkitAnthropicConversation implements AssistantConversation {
   Future<void> _reply(
     String message,
     String apiKey,
+    ConfirmToolCall confirm,
     StreamController<AssistantEvent> events,
     CancellationController cancellation,
   ) async {
@@ -126,7 +132,7 @@ final class _GenkitAnthropicConversation implements AssistantConversation {
             content: [TextPart(text: message)],
           ),
         ],
-        tools: [for (final tool in tools) _genkitTool(tool, emit)],
+        tools: [for (final tool in tools) _genkitTool(tool, confirm, emit)],
         maxTurns: _highestModelTurnCount,
         cancel: cancellation.token,
       );
@@ -157,10 +163,11 @@ final class _GenkitAnthropicConversation implements AssistantConversation {
   }
 }
 
-/// A tool never fails the reply: what goes wrong is told to the model, which
-/// corrects its call or explains the problem to the user.
+/// Genkit only sees a tool that always answers: `callAssistantTool` turns what
+/// goes wrong, and what the user declines, into an answer for the model.
 Tool<Map<String, Object?>, Map<String, Object?>> _genkitTool(
   AssistantTool tool,
+  ConfirmToolCall confirm,
   void Function(AssistantEvent event) emit,
 ) => Tool(
   name: tool.name,
@@ -174,19 +181,13 @@ Tool<Map<String, Object?>, Map<String, Object?>> _genkitTool(
   ),
   fn: (input, _) async {
     emit(AssistantToolStarted(tool));
-    try {
-      final output = await tool.run(ToolInput(input));
-      emit(AssistantToolFinished(tool, succeeded: true));
-      return ToolResult.response(output);
-    } on ToolRejection catch (rejection) {
-      emit(AssistantToolFinished(tool, succeeded: false));
-      return ToolResult.response({'error': rejection.message});
-    } catch (error) {
-      emit(AssistantToolFinished(tool, succeeded: false));
-      return ToolResult.response({
-        'error': 'The tool failed unexpectedly: $error',
-      });
-    }
+    final (:outcome, :output) = await callAssistantTool(
+      tool,
+      input,
+      confirm: confirm,
+    );
+    emit(AssistantToolFinished(tool, outcome));
+    return ToolResult.response(output);
   },
 );
 
