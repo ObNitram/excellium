@@ -63,42 +63,25 @@ class _FormulaFieldState extends State<_FormulaField> {
   late final _controller = TextEditingController(text: widget.text);
   final _focus = FocusNode();
 
-  /// Vrai entre le moment où le champ demande le focus de lui-même et celui
-  /// où il l'obtient.
-  bool _caretToEnd = false;
-
   @override
   void initState() {
     super.initState();
     // Chaque frappe est enregistrée : Ctrl+Z annule dans le classeur, où
     // la saisie compte pour une seule modification.
     WorkbookFields.register(_focus);
-    _focus.addListener(_onFocusChanged);
     if (widget.autofocus) _takeFocus();
   }
 
   /// Prend la saisie, le curseur à la fin du texte : on complète la formule.
-  ///
-  /// Sur ordinateur, un champ qui reçoit le focus sans qu'on ait cliqué
-  /// dedans sélectionne tout son texte. Ici chaque frappe est enregistrée :
-  /// une touche effacerait la formule de toute la colonne. On replace donc
-  /// le curseur à la fin, mais seulement quand c'est le champ qui a demandé
-  /// le focus, pas quand on clique dedans pour choisir où écrire.
+  /// Pas quand on clique dans le champ pour choisir où écrire, ni quand un
+  /// menu lui rend le focus : le curseur reste alors où il est.
   void _takeFocus() {
-    if (!_focus.hasFocus) _caretToEnd = true;
-    _focus.requestFocus();
-  }
-
-  void _onFocusChanged() {
-    if (!_focus.hasFocus || !_caretToEnd) return;
-    _caretToEnd = false;
-    // Après la sélection automatique du champ, faite sur ce même évènement.
-    Future.microtask(() {
-      if (!mounted) return;
+    if (!_focus.hasFocus) {
       _controller.selection = TextSelection.collapsed(
         offset: _controller.text.length,
       );
-    });
+    }
+    _focus.requestFocus();
   }
 
   @override
@@ -131,9 +114,7 @@ class _FormulaFieldState extends State<_FormulaField> {
   void dispose() {
     _controller.dispose();
     WorkbookFields.unregister(_focus);
-    _focus
-      ..removeListener(_onFocusChanged)
-      ..dispose();
+    _focus.dispose();
     super.dispose();
   }
 
@@ -183,6 +164,10 @@ class _FormulaFieldState extends State<_FormulaField> {
               child: TextField(
                 controller: _controller,
                 focusNode: _focus,
+                // Chaque frappe est enregistrée : si le champ sélectionnait
+                // tout en recevant le focus, une touche effacerait la formule
+                // de toute la colonne.
+                selectAllOnFocus: false,
                 onChanged: _save,
                 autocorrect: false,
                 enableSuggestions: false,
