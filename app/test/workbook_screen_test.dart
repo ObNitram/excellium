@@ -220,6 +220,19 @@ void main() {
     expect(find.text('Budget'), findsWidgets);
   });
 
+  testWidgets('deux clics espacés sur un en-tête ne la renomment pas', (
+    tester,
+  ) async {
+    await pumpApp(tester);
+
+    await tester.tap(find.text('B'));
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(find.text('B'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Renommer la colonne B'), findsNothing);
+  });
+
   testWidgets('ajouter une feuille l\'ouvre dans un nouvel onglet', (
     tester,
   ) async {
