@@ -1,0 +1,706 @@
+import 'dart:convert';
+
+import 'package:excellium_core/excellium_core.dart';
+import 'package:excellium_core/memory.dart';
+import 'package:test/test.dart';
+
+/// Le fichier d'un classeur : l'écrire, le relire, et remplacer le classeur
+/// par son contenu.
+void main() {
+  late InMemoryStore store;
+  late WorkbookService service;
+
+  setUp(() {
+    store = InMemoryStore();
+    service = WorkbookService(store);
+  });
+
+  tearDown(() => store.close());
+
+  /// Un classeur qui utilise tout ce que le format sait écrire : chaque type
+  /// de valeur, styles, catégories, formule, cases de calcul, référence
+  /// entre feuilles, hauteur de ligne et vue enregistrée.
+  Future<void> seed() async {
+    final team = await service.createSheet(
+      name: 'Équipe',
+      columnCount: 2,
+      rowCount: 2,
+    );
+    final teamColumns = await store.columns.getColumns(team.id);
+    await service.renameColumn(teamColumns[0], 'Nom');
+    final people = await store.rows.getRows(team.id);
+    await store.rows.setCell(
+      people[0].id,
+      teamColumns[0].id,
+      const TextValue('Camille'),
+    );
+    await store.rows.setCell(
+      people[1].id,
+      teamColumns[0].id,
+      const TextValue('Hugo'),
+    );
+
+    final tasks = await service.createSheet(
+      name: 'Tâches',
+      columnCount: 10,
+      rowCount: 3,
+    );
+    const types = [
+      ColumnType.text,
+      ColumnType.number,
+      ColumnType.percent,
+      ColumnType.date,
+      ColumnType.duration,
+      ColumnType.singleCategory,
+      ColumnType.multiCategory,
+      ColumnType.boolean,
+      ColumnType.reference,
+      ColumnType.formula,
+    ];
+    const names = [
+      'Tâche',
+      'Budget',
+      'Avancement',
+      'Échéance',
+      'Durée',
+      'Statut',
+      'Étiquettes',
+      'Validé',
+      'Responsable',
+      'Double',
+    ];
+    for (final (index, type) in types.indexed) {
+      var column = (await store.columns.getColumns(tasks.id))[index];
+      await service.renameColumn(column, names[index]);
+      column = (await store.columns.getColumns(tasks.id))[index];
+      await service.changeColumnType(column, type);
+    }
+    Future<List<ColumnDef>> columns() => store.columns.getColumns(tasks.id);
+    await service.configureReference(
+      (await columns())[8],
+      ReferenceConfig(
+        targetSheetId: team.id,
+        cardinality: Cardinality.many,
+        searchColumnIds: [teamColumns[0].id],
+      ),
+    );
+    await service.reorderCategories((await columns())[5], [
+      'À faire',
+      'Terminé',
+    ]);
+    await service.setFormula((await columns())[9], '[Budget] × 2');
+    await service.setCalcCell((await columns())[1], 0, '=SOMME([Budget])');
+    await service.setCalcCell((await columns())[1], 3, 'Total');
+    await service.setGroupCalc((await columns())[1], '=MOYENNE([Budget])');
+    await service.resizeColumn((await columns())[0], 155.33203125);
+    await service.styleColumn(
+      (await columns())[1],
+      const CellStyle(
+        bold: true,
+        align: TextAlignment.right,
+        numberFormat: NumberDisplay.currency,
+        decimals: 2,
+        textColor: 0xFF1C2026,
+      ),
+    );
+
+    final cols = await columns();
+    final rows = await store.rows.getRows(tasks.id);
+    final values = <CellValue>[
+      const TextValue('Maquette « v2 »\nà revoir'),
+      const NumberValue(1200.5),
+      const NumberValue(60),
+      DateValue(2026, 12, 4),
+      const DurationValue(Duration(hours: 6, minutes: 30)),
+      CategoryValue.single('À faire'),
+      CategoryValue(['Design', 'Urgent']),
+      const BoolValue(true),
+      ReferenceValue([people[1].id, people[0].id]),
+    ];
+    for (final (index, value) in values.indexed) {
+      await store.rows.setCell(rows[0].id, cols[index].id, value);
+    }
+    await store.rows.setCell(rows[2].id, cols[1].id, const NumberValue(-3));
+    await service.styleCell(
+      rows[0],
+      cols[0],
+      const CellStyle(
+        italic: true,
+        font: CellFont.serif,
+        fontSize: 14,
+        fillColor: 0xFFFFF4C2,
+        border: CellBorder.box,
+        wrap: true,
+      ),
+    );
+    await service.resizeRow(rows[0], 31.5);
+
+    await service.saveView(
+      tasks.id,
+      ViewSpec(
+        layout: ViewLayout.kanban(cols[5].id),
+        query: RowQuery(
+          sort: SortSpec(cols[1].id, ascending: false),
+          filters: {
+            cols[0].id: const TextContains('maq'),
+            cols[1].id: const NumberRange(min: 100),
+            cols[3].id: DateRange(from: DateValue(2026, 1, 1)),
+            cols[4].id: const DurationRange(max: Duration(hours: 8)),
+            cols[5].id: CategoryAnyOf(['À faire']),
+            cols[7].id: const BoolIs(true),
+            cols[8].id: ReferenceAnyOf([people[1].id]),
+          },
+        ),
+        hiddenColumnIds: [cols[2].id],
+        groupBy: cols[5].id,
+      ),
+      name: 'Suivi',
+    );
+  }
+
+  /// Le fichier, où chaque identifiant est remplacé par son rang
+  /// d'apparition : deux classeurs de même contenu donnent le même texte,
+  /// même si leurs identifiants diffèrent.
+  String shape(String file) {
+    final seen = <String, String>{};
+    return file.replaceAllMapped(
+      RegExp(r'[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'),
+      (match) => seen.putIfAbsent(match[0]!, () => '#${seen.length}'),
+    );
+  }
+
+  group('format', () {
+    test('un classeur relu est identique à celui écrit', () async {
+      await seed();
+      final content = await service.exportWorkbook();
+
+      final read = decodeWorkbookFile(encodeWorkbookFile(content));
+
+      expect(read, content);
+      expect(read.sheets.map((s) => s.sheet.name), ['Équipe', 'Tâches']);
+      expect(read.sheets[1].views.single.name, 'Suivi');
+    });
+
+    test('le fichier d\'un petit classeur', () async {
+      // Fixe le format : un fichier écrit aujourd'hui devra rester lisible.
+      const sheetId = SheetId('s1');
+      final content = WorkbookContent([
+        SheetContent(
+          sheet: const Sheet(id: sheetId, name: 'Dépenses', position: 0),
+          columns: const [
+            ColumnDef(
+              id: ColumnId('c1'),
+              sheetId: sheetId,
+              position: 0,
+              name: 'Montant',
+              type: ColumnType.number,
+              width: 150,
+              style: CellStyle(bold: true),
+              calcCells: {0: '=SOMME([Montant])'},
+            ),
+          ],
+          rows: [
+            SheetRow(
+              id: const RowId('r1'),
+              sheetId: sheetId,
+              position: 0,
+              height: 40,
+              cells: const {ColumnId('c1'): NumberValue(12.5)},
+              styles: const {ColumnId('c1'): CellStyle(italic: true)},
+            ),
+            SheetRow(id: const RowId('r2'), sheetId: sheetId, position: 1),
+          ],
+        ),
+      ]);
+
+      expect(jsonDecode(encodeWorkbookFile(content)), {
+        'format': 'excellium',
+        'version': 1,
+        'sheets': [
+          {
+            'id': 's1',
+            'name': 'Dépenses',
+            'columns': [
+              {
+                'id': 'c1',
+                'name': 'Montant',
+                'type': 'number',
+                'width': 150.0,
+                'style': {'bold': true},
+                'calcCells': {'0': '=SOMME([Montant])'},
+              },
+            ],
+            'rows': [
+              {
+                'id': 'r1',
+                'height': 40.0,
+                'cells': {
+                  'c1': {'type': 'number', 'value': 12.5},
+                },
+                'styles': {
+                  'c1': {'italic': true},
+                },
+              },
+              {'id': 'r2'},
+            ],
+          },
+        ],
+      });
+      expect(decodeWorkbookFile(encodeWorkbookFile(content)), content);
+    });
+
+    test('cellules, styles et filtres sont écrits dans l\'ordre des '
+        'colonnes', () {
+      // Quel que soit l'ordre dans lequel le stockage les rend : le même
+      // classeur donne toujours le même fichier.
+      const sheetId = SheetId('s1');
+      const a = ColumnId('zz-première');
+      const b = ColumnId('aa-seconde');
+      WorkbookContent content({required bool reversed}) {
+        Map<ColumnId, V> inOrder<V>(V first, V second) =>
+            reversed ? {b: second, a: first} : {a: first, b: second};
+        return WorkbookContent([
+          SheetContent(
+            sheet: const Sheet(id: sheetId, name: 'A', position: 0),
+            columns: const [
+              ColumnDef(id: a, sheetId: sheetId, position: 0),
+              ColumnDef(id: b, sheetId: sheetId, position: 1),
+            ],
+            rows: [
+              SheetRow(
+                id: const RowId('r1'),
+                sheetId: sheetId,
+                position: 0,
+                cells: inOrder<CellValue>(
+                  const TextValue('un'),
+                  const TextValue('deux'),
+                ),
+                styles: inOrder(
+                  const CellStyle(bold: true),
+                  const CellStyle(italic: true),
+                ),
+              ),
+            ],
+            views: [
+              SavedView(
+                id: const ViewId('v1'),
+                sheetId: sheetId,
+                name: 'Vue',
+                position: 0,
+                spec: ViewSpec(
+                  query: RowQuery(
+                    filters: inOrder<FilterSpec>(
+                      const TextContains('u'),
+                      const TextContains('d'),
+                    ),
+                  ),
+                  hiddenColumnIds: reversed ? const [b, a] : const [a, b],
+                ),
+              ),
+            ],
+          ),
+        ]);
+      }
+
+      final file = encodeWorkbookFile(content(reversed: true));
+
+      expect(file, encodeWorkbookFile(content(reversed: false)));
+      expect(file.indexOf('"un"'), lessThan(file.indexOf('"deux"')));
+    });
+
+    test('une marque en tête de fichier est ignorée', () async {
+      await seed();
+      final content = await service.exportWorkbook();
+
+      expect(
+        decodeWorkbookFile('\uFEFF${encodeWorkbookFile(content)}'),
+        content,
+      );
+    });
+
+    test('un nombre que JSON ne sait pas écrire est laissé de côté', () {
+      const sheetId = SheetId('s1');
+      final file = encodeWorkbookFile(
+        WorkbookContent([
+          SheetContent(
+            sheet: const Sheet(id: sheetId, name: 'A', position: 0),
+            columns: const [
+              ColumnDef(
+                id: ColumnId('c1'),
+                sheetId: sheetId,
+                position: 0,
+                type: ColumnType.number,
+              ),
+            ],
+            rows: [
+              SheetRow(
+                id: const RowId('r1'),
+                sheetId: sheetId,
+                position: 0,
+                cells: const {ColumnId('c1'): NumberValue(double.infinity)},
+              ),
+            ],
+          ),
+        ]),
+      );
+
+      expect(decodeWorkbookFile(file).sheets.single.rows.single.cells, isEmpty);
+    });
+  });
+
+  group('fichier refusé', () {
+    Matcher refused(WorkbookFileProblem problem) => throwsA(
+      isA<WorkbookFileException>().having((e) => e.problem, 'problem', problem),
+    );
+
+    String file(Map<String, Object?> content) => jsonEncode(content);
+
+    const validSheet = {
+      'id': 's1',
+      'name': 'A',
+      'columns': [
+        {'id': 'c1', 'type': 'text'},
+      ],
+      'rows': <Object?>[],
+    };
+
+    test('ce qui n\'est pas un classeur Excellium', () {
+      const problem = WorkbookFileProblem.notAWorkbook;
+      expect(() => decodeWorkbookFile('Nom;Budget\nA;12'), refused(problem));
+      expect(() => decodeWorkbookFile(''), refused(problem));
+      expect(() => decodeWorkbookFile('[1, 2]'), refused(problem));
+      expect(
+        () => decodeWorkbookFile(file({'sheets': <Object?>[]})),
+        refused(problem),
+      );
+      expect(
+        () => decodeWorkbookFile(file({'format': 'autre', 'version': 1})),
+        refused(problem),
+      );
+    });
+
+    test('un fichier d\'une version plus récente', () {
+      expect(
+        () => decodeWorkbookFile(
+          file({
+            'format': 'excellium',
+            'version': workbookFileVersion + 1,
+            'sheets': [validSheet],
+          }),
+        ),
+        refused(WorkbookFileProblem.newerVersion),
+      );
+    });
+
+    test('un classeur sans feuille utilisable', () {
+      const problem = WorkbookFileProblem.damaged;
+      Map<String, Object?> book(Object? sheets) => {
+        'format': 'excellium',
+        'version': 1,
+        'sheets': sheets,
+      };
+      expect(() => decodeWorkbookFile(file(book(null))), refused(problem));
+      expect(
+        () => decodeWorkbookFile(file(book(<Object?>[]))),
+        refused(problem),
+      );
+      // Une feuille sans colonne ne peut pas être affichée.
+      expect(
+        () => decodeWorkbookFile(
+          file(
+            book([
+              {'id': 's1', 'name': 'A', 'columns': <Object?>[]},
+            ]),
+          ),
+        ),
+        refused(problem),
+      );
+      expect(
+        () => decodeWorkbookFile(
+          file({
+            'format': 'excellium',
+            'sheets': [validSheet],
+          }),
+        ),
+        refused(problem),
+      );
+    });
+  });
+
+  group('lecture tolérante', () {
+    WorkbookContent read(Map<String, Object?> sheet) => decodeWorkbookFile(
+      jsonEncode({
+        'format': 'excellium',
+        'version': 1,
+        'ajouté plus tard': true,
+        'sheets': [sheet],
+      }),
+    );
+
+    test('un détail illisible ne fait pas échouer la lecture', () {
+      final content = read({
+        'id': 's1',
+        'name': 'A',
+        'inconnu': 12,
+        'columns': [
+          {'id': 'c1', 'type': 'un type futur', 'width': 'large'},
+          {
+            'id': 'c2',
+            'type': 'number',
+            'style': {'bold': 'oui', 'align': 'en biais', 'fontSize': 12},
+          },
+          'pas une colonne',
+        ],
+        'rows': [
+          {
+            'id': 'r1',
+            'cells': {
+              'c1': {'type': 'text', 'value': 'gardée'},
+              'c2': {'type': 'number', 'value': 'douze'},
+            },
+          },
+          {'sans identifiant': true},
+        ],
+        'views': [
+          {'id': 'v1', 'name': 'Vue', 'spec': 'illisible'},
+        ],
+      });
+
+      final sheet = content.sheets.single;
+      expect(sheet.columns, hasLength(2));
+      // Type inconnu : Texte, largeur par défaut.
+      expect(sheet.columns[0].type, ColumnType.text);
+      expect(sheet.columns[0].width, ColumnDef.defaultWidth);
+      expect(sheet.columns[1].style, const CellStyle(fontSize: 12));
+      expect(sheet.rows, hasLength(1));
+      expect(sheet.rows.single.cells, {
+        const ColumnId('c1'): const TextValue('gardée'),
+      });
+      expect(sheet.views.single.spec, ViewSpec.full);
+    });
+
+    test('les rangs suivent l\'ordre du fichier', () {
+      final content = read({
+        'id': 's1',
+        'name': 'A',
+        'columns': [
+          {'id': 'c1', 'type': 'text'},
+          {'pas d\'identifiant': true},
+          {'id': 'c3', 'type': 'text'},
+        ],
+        'rows': [
+          {'id': 'r1'},
+          {'id': 'r2'},
+        ],
+      });
+
+      final sheet = content.sheets.single;
+      expect(sheet.columns.map((c) => c.position), [0, 1]);
+      expect(sheet.columns.map((c) => c.letter), ['A', 'B']);
+      expect(sheet.rows.map((r) => r.position), [0, 1]);
+    });
+  });
+
+  group('remplacer le classeur', () {
+    /// Écrit le classeur dans un fichier et l'ouvre dans un autre classeur.
+    Future<(InMemoryStore, WorkbookService)> reopen() async {
+      final file = encodeWorkbookFile(await service.exportWorkbook());
+      final other = InMemoryStore();
+      addTearDown(other.close);
+      final otherService = WorkbookService(other);
+      await otherService.createSheet(name: 'À remplacer');
+      await otherService.replaceWorkbook(decodeWorkbookFile(file));
+      return (other, otherService);
+    }
+
+    test('le classeur ouvert a le même contenu', () async {
+      await seed();
+      final original = encodeWorkbookFile(await service.exportWorkbook());
+
+      final (_, otherService) = await reopen();
+      final reopened = encodeWorkbookFile(await otherService.exportWorkbook());
+
+      expect(shape(reopened), shape(original));
+      // Avec de nouveaux identifiants.
+      expect(reopened, isNot(original));
+    });
+
+    test('ce que le classeur contenait est remplacé', () async {
+      await seed();
+
+      final (other, _) = await reopen();
+
+      expect((await other.sheets.getSheets()).map((s) => s.name), [
+        'Équipe',
+        'Tâches',
+      ]);
+    });
+
+    test('les références suivent les nouvelles lignes', () async {
+      await seed();
+
+      final (other, _) = await reopen();
+
+      final sheets = await other.sheets.getSheets();
+      final teamColumns = await other.columns.getColumns(sheets[0].id);
+      final people = await other.rows.getRows(sheets[0].id);
+      final columns = await other.columns.getColumns(sheets[1].id);
+      final rows = await other.rows.getRows(sheets[1].id);
+      final reference = columns[8].reference!;
+      expect(reference.targetSheetId, sheets[0].id);
+      expect(reference.cardinality, Cardinality.many);
+      expect(reference.searchColumnIds, [teamColumns[0].id]);
+      // Hugo puis Camille, comme dans le classeur d'origine.
+      expect(
+        rows[0][columns[8].id],
+        ReferenceValue([people[1].id, people[0].id]),
+      );
+    });
+
+    test('les vues suivent les nouvelles colonnes', () async {
+      await seed();
+
+      final (other, _) = await reopen();
+
+      final sheets = await other.sheets.getSheets();
+      final people = await other.rows.getRows(sheets[0].id);
+      final columns = await other.columns.getColumns(sheets[1].id);
+      final view = (await other.views.getViews(sheets[1].id)).single;
+      expect(view.name, 'Suivi');
+      expect(view.spec.layout, ViewLayout.kanban(columns[5].id));
+      expect(view.spec.query.sort, SortSpec(columns[1].id, ascending: false));
+      expect(view.spec.hiddenColumnIds, {columns[2].id});
+      expect(view.spec.groupBy, columns[5].id);
+      expect(view.spec.query.filters.keys, {
+        columns[0].id,
+        columns[1].id,
+        columns[3].id,
+        columns[4].id,
+        columns[5].id,
+        columns[7].id,
+        columns[8].id,
+      });
+      expect(
+        view.spec.query.filters[columns[8].id],
+        ReferenceAnyOf([people[1].id]),
+      );
+    });
+
+    test('s\'annule d\'un coup', () async {
+      await seed();
+      final file = encodeWorkbookFile(await service.exportWorkbook());
+      final other = InMemoryStore();
+      addTearDown(other.close);
+      final otherService = WorkbookService(other);
+      await otherService.createSheet(name: 'Mes notes');
+      final before = await otherService.exportWorkbook();
+
+      await otherService.replaceWorkbook(decodeWorkbookFile(file));
+      expect(await otherService.undo(), isTrue);
+
+      expect(await otherService.exportWorkbook(), before);
+      expect(await otherService.redo(), isTrue);
+      expect((await other.sheets.getSheets()).map((s) => s.name), [
+        'Équipe',
+        'Tâches',
+      ]);
+    });
+
+    test('ce qui est incohérent dans le fichier n\'est pas repris', () async {
+      const s1 = SheetId('s1');
+      await service.createSheet();
+      await service.replaceWorkbook(
+        WorkbookContent([
+          SheetContent(
+            sheet: const Sheet(id: s1, name: '  ', position: 0),
+            columns: const [
+              ColumnDef(
+                id: ColumnId('nombre'),
+                sheetId: s1,
+                position: 0,
+                type: ColumnType.number,
+                width: 9000,
+              ),
+              ColumnDef(
+                id: ColumnId('lien'),
+                sheetId: s1,
+                position: 1,
+                type: ColumnType.reference,
+                reference: ReferenceConfig(
+                  targetSheetId: SheetId('absente'),
+                  searchColumnIds: [ColumnId('absente')],
+                ),
+              ),
+              ColumnDef(
+                id: ColumnId('unique'),
+                sheetId: s1,
+                position: 2,
+                type: ColumnType.singleCategory,
+              ),
+            ],
+            rows: [
+              SheetRow(
+                id: const RowId('r1'),
+                sheetId: s1,
+                position: 0,
+                height: 2,
+                cells: {
+                  // Un texte dans une colonne Nombre.
+                  const ColumnId('nombre'): const TextValue('douze'),
+                  // Une ligne qui n'existe pas.
+                  const ColumnId('lien'): ReferenceValue([const RowId('x')]),
+                  // Deux catégories dans une colonne à choix unique.
+                  const ColumnId('unique'): CategoryValue(['A', 'B']),
+                  // Une colonne qui n'existe pas.
+                  const ColumnId('absente'): const TextValue('perdu'),
+                },
+              ),
+            ],
+            views: [
+              SavedView(
+                id: const ViewId('v1'),
+                sheetId: s1,
+                name: 'Vue',
+                position: 0,
+                spec: ViewSpec(
+                  query: RowQuery(
+                    sort: const SortSpec(ColumnId('absente')),
+                    filters: {
+                      const ColumnId('absente'): const TextContains('x'),
+                    },
+                  ),
+                  hiddenColumnIds: const [ColumnId('absente')],
+                  groupBy: const ColumnId('absente'),
+                ),
+              ),
+            ],
+          ),
+        ]),
+      );
+
+      final sheet = (await store.sheets.getSheets()).single;
+      expect(sheet.name, 'Feuille 1');
+      final columns = await store.columns.getColumns(sheet.id);
+      expect(columns[0].width, ColumnDef.maxWidth);
+      expect(columns[1].reference, const ReferenceConfig());
+      final row = (await store.rows.getRows(sheet.id)).single;
+      expect(row.cells, isEmpty);
+      expect(row.height, SheetRow.minHeight);
+      expect((await store.views.getViews(sheet.id)).single.spec, ViewSpec.full);
+    });
+
+    test('un classeur sans feuille est refusé, rien ne change', () async {
+      await service.createSheet(name: 'Gardée');
+
+      expect(
+        () => service.replaceWorkbook(WorkbookContent(const [])),
+        throwsArgumentError,
+      );
+
+      expect((await store.sheets.getSheets()).single.name, 'Gardée');
+      expect(service.history.canUndo, isTrue);
+      await service.undo();
+      expect(await store.sheets.getSheets(), isEmpty);
+    });
+  });
+}

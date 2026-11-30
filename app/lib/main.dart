@@ -4,9 +4,11 @@ import 'package:material_ui/material_ui.dart';
 
 import 'app/excellium_app.dart';
 import 'app/startup_error_app.dart';
+import 'bootstrap/file_dialogs.dart';
 import 'bootstrap/formulas.dart';
 import 'bootstrap/fractional_scale.dart';
 import 'bootstrap/storage.dart';
+import 'features/files/file_dialogs.dart';
 import 'shared/providers.dart';
 
 Future<void> main() async {
@@ -29,6 +31,7 @@ Future<void> main() async {
       overrides: [
         storeProvider.overrideWithValue(store),
         formulaEngineProvider.overrideWithValue(createFormulaEngine()),
+        fileDialogsProvider.overrideWithValue(const SystemFileDialogs()),
       ],
       child: const ExcelliumApp(),
     ),

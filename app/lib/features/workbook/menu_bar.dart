@@ -1,4 +1,5 @@
 import 'package:excellium_core/excellium_core.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -7,6 +8,7 @@ import '../../shared/app_icons.dart';
 import '../../shared/popover.dart';
 import '../../shared/providers.dart';
 import '../columns/delete_column.dart';
+import '../files/workbook_file_actions.dart';
 import '../grid/column_type_ui.dart';
 import '../grid/grid_providers.dart';
 import '../grid/sheet_grid.dart' show deleteRow;
@@ -138,6 +140,18 @@ List<Widget> _file(
   final sheet = watch.watch(activeSheetProvider);
   final sheets = watch.watch(sheetsProvider).value ?? const <Sheet>[];
   return [
+    _item(
+      label: 'Ouvrir un fichier…',
+      close: close,
+      onTap: () => openWorkbookFile(screen, act),
+    ),
+    _item(
+      // Un navigateur n'a pas de boîte « Enregistrer » : il télécharge.
+      label: kIsWeb ? 'Télécharger le classeur' : 'Enregistrer une copie…',
+      close: close,
+      onTap: () => saveWorkbookCopy(screen, act),
+    ),
+    _divider,
     _item(
       label: 'Nouvelle feuille',
       icon: AppIcons.plus,
