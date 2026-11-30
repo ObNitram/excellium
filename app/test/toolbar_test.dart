@@ -1,9 +1,11 @@
+import 'package:excellium_app/app/theme.dart';
 import 'package:excellium_app/features/workbook/workbook_providers.dart';
 import 'package:excellium_app/shared/controls.dart';
 import 'package:excellium_app/shared/popover.dart';
 import 'package:excellium_app/shared/providers.dart';
 import 'package:excellium_core/excellium_core.dart';
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
+import 'package:flutter/rendering.dart' show OffsetLayer;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -54,6 +56,142 @@ void main() {
 
   Future<CellStyle> columnStyle(String name) async =>
       (await book.column(name)).style;
+
+  group('survol', () {
+    /// La couleur affichée en [at]. Lue dans l'image : un effet de survol
+    /// peint sous un fond opaque existe, mais ne se voit pas.
+    Future<Color> pixel(WidgetTester tester, Offset at) async {
+      final layer = tester.binding.renderViews.first.debugLayer! as OffsetLayer;
+      final color = await tester.runAsync(() async {
+        final image = await layer.toImage(
+          Rect.fromLTWH(at.dx.floorToDouble(), at.dy.floorToDouble(), 1, 1),
+        );
+        final bytes = (await image.toByteData())!;
+        image.dispose();
+        return Color.fromARGB(
+          255,
+          bytes.getUint8(0),
+          bytes.getUint8(1),
+          bytes.getUint8(2),
+        );
+      });
+      return color!;
+    }
+
+    /// Vérifie que survoler le bouton [tooltip] fait passer son fond de
+    /// [rest] à [hover], sans recouvrir le trait de son bas, [line]. Le fond
+    /// est lu près du bord gauche, où il n'y a ni texte ni pictogramme.
+    Future<void> expectHover(
+      WidgetTester tester,
+      String tooltip, {
+      Color rest = AppColors.surface,
+      Color hover = AppColors.hover,
+      Color? line,
+    }) async {
+      final target = find.byTooltip(tooltip);
+      final rect = tester.getRect(target);
+      final background = rect.centerLeft + const Offset(4, 0);
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: Offset.zero);
+      await tester.pumpAndSettle();
+      expect(
+        await pixel(tester, background),
+        rest,
+        reason: '« $tooltip » au repos',
+      );
+
+      await mouse.moveTo(rect.center);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(
+        await pixel(tester, background),
+        isSameColorAs(hover, threshold: 2 / 255),
+        reason: '« $tooltip » survolé',
+      );
+      if (line != null) {
+        expect(
+          await pixel(tester, rect.bottomCenter - const Offset(0, 1)),
+          line,
+          reason: 'trait de « $tooltip » survolé',
+        );
+      }
+      await mouse.removePointer();
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('les menus de la barre de style prennent le même fond que '
+        'ses boutons', (tester) async {
+      await openTasks(tester);
+      await selectColumn(tester, 'Budget');
+
+      for (final tooltip in const [
+        'Gras',
+        'Zoom',
+        'Police',
+        'Taille de police',
+        'Autres formats de nombre',
+      ]) {
+        await expectHover(tester, tooltip);
+      }
+    });
+
+    testWidgets('la loupe d\'une référence aussi', (tester) async {
+      await openTasks(tester);
+      await selectCell(tester, '${(await book.column('Responsable')).letter}1');
+
+      await expectHover(tester, 'Paramétrer la recherche');
+    });
+
+    testWidgets('la flèche d\'une colonne et le numéro d\'une ligne '
+        's\'assombrissent, teintés ou non', (tester) async {
+      Color over(Color color) => Color.alphaBlend(AppColors.hoverOnTint, color);
+
+      await openTasks(tester);
+      await selectCell(tester, 'A1');
+
+      // La colonne et la ligne de la cellule sélectionnée sont teintées.
+      await expectHover(
+        tester,
+        'Options de la colonne Tâche',
+        rest: AppColors.accentTint,
+        hover: over(AppColors.accentTint),
+        line: AppColors.accent,
+      );
+      await expectHover(
+        tester,
+        'Options de la ligne 1',
+        rest: AppColors.accentTint,
+        hover: over(AppColors.accentTint),
+        line: AppColors.headerLine,
+      );
+      await expectHover(
+        tester,
+        'Options de la colonne Budget',
+        rest: AppColors.header,
+        hover: over(AppColors.header),
+        line: AppColors.headerLine,
+      );
+      await expectHover(
+        tester,
+        'Options de la ligne 2',
+        rest: AppColors.header,
+        hover: over(AppColors.header),
+        line: AppColors.headerLine,
+      );
+    });
+
+    testWidgets('la flèche de l\'onglet actif prend le fond des boutons', (
+      tester,
+    ) async {
+      await openTasks(tester);
+
+      await expectHover(
+        tester,
+        'Options de la feuille Tâches',
+        line: AppColors.accent,
+      );
+    });
+  });
 
   group('annuler et rétablir', () {
     testWidgets('les boutons annulent et rétablissent une saisie', (

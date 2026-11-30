@@ -201,27 +201,32 @@ class _ColumnHeaderState extends ConsumerState<ColumnHeader> {
                       dx: 24 - widget.width,
                       anchorBuilder: (context, toggle, isOpen) => Tooltip(
                         message: 'Options de la colonne ${column.label}',
-                        child: InkWell(
-                          onTap: toggle,
-                          hoverColor: AppColors.hoverOnTint,
-                          child: Lined(
-                            edges: [
-                              Edges(
-                                left: Line(
-                                  active
-                                      ? AppColors.accentTint30
-                                      : AppColors.headerLine,
+                        // Sans ce Material, le survol serait peint sous le
+                        // fond de l'en-tête.
+                        child: Material(
+                          type: MaterialType.transparency,
+                          child: InkWell(
+                            onTap: toggle,
+                            hoverColor: AppColors.hoverOnTint,
+                            child: Lined(
+                              edges: [
+                                Edges(
+                                  left: Line(
+                                    active
+                                        ? AppColors.accentTint30
+                                        : AppColors.headerLine,
+                                  ),
                                 ),
-                              ),
-                            ],
-                            child: Container(
-                              width: 24,
-                              height: AppSizes.rowHeight,
-                              alignment: Alignment.center,
-                              child: AppIcon(
-                                AppIcons.chevronDown,
-                                size: 10,
-                                color: color,
+                              ],
+                              child: Container(
+                                width: 24,
+                                height: AppSizes.rowHeight,
+                                alignment: Alignment.center,
+                                child: AppIcon(
+                                  AppIcons.chevronDown,
+                                  size: 10,
+                                  color: color,
+                                ),
                               ),
                             ),
                           ),

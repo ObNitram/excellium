@@ -87,26 +87,31 @@ class ReferencePicker extends ConsumerWidget {
                     width: 300,
                     anchorBuilder: (context, toggle, _) => Tooltip(
                       message: 'Paramétrer la recherche',
-                      child: InkWell(
-                        onTap: toggle,
-                        borderRadius: const BorderRadius.horizontal(
-                          left: Radius.circular(5),
-                        ),
-                        child: Container(
-                          height: 30,
-                          padding: const EdgeInsets.only(left: 8, right: 6),
-                          decoration: const BoxDecoration(
-                            border: Border(
-                              right: BorderSide(color: AppColors.headerLine),
-                            ),
+                      // Sans ce Material, le survol serait peint sous le
+                      // fond du champ.
+                      child: Material(
+                        type: MaterialType.transparency,
+                        child: InkWell(
+                          onTap: toggle,
+                          borderRadius: const BorderRadius.horizontal(
+                            left: Radius.circular(5),
                           ),
-                          child: const Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              AppIcon(AppIcons.search),
-                              SizedBox(width: 4),
-                              AppIcon(AppIcons.chevronDown, size: 10),
-                            ],
+                          child: Container(
+                            height: 30,
+                            padding: const EdgeInsets.only(left: 8, right: 6),
+                            decoration: const BoxDecoration(
+                              border: Border(
+                                right: BorderSide(color: AppColors.headerLine),
+                              ),
+                            ),
+                            child: const Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                AppIcon(AppIcons.search),
+                                SizedBox(width: 4),
+                                AppIcon(AppIcons.chevronDown, size: 10),
+                              ],
+                            ),
                           ),
                         ),
                       ),
