@@ -1,5 +1,9 @@
+import 'package:excellium_app/features/columns/column_header.dart';
 import 'package:excellium_app/shared/controls.dart';
+import 'package:excellium_app/shared/name_field.dart';
+import 'package:excellium_app/shared/drag_data.dart';
 import 'package:excellium_core/excellium_core.dart';
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -47,6 +51,251 @@ void main() {
 
       expect(editReference('B2'), findsOneWidget);
       expect(editReference('B2'), findsOneWidget);
+    });
+  });
+
+  group('renommer dans l\'en-tête', () {
+    final field = find.byType(NameField);
+
+    /// La zone de l'en-tête de [name] qui porte le nom, et sa flèche.
+    Finder header(String name) => find.ancestor(
+      of: find.byTooltip('Options de la colonne $name'),
+      matching: find.byType(ColumnHeader),
+    );
+
+    Future<void> startRename(WidgetTester tester, String name) async {
+      final target = find.descendant(
+        of: header(name),
+        matching: find.text(name),
+      );
+      await tester.tap(target);
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.tap(target);
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> press(WidgetTester tester, LogicalKeyboardKey key) async {
+      await tester.sendKeyEvent(key);
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> submit(WidgetTester tester, String name) async {
+      await tester.enterText(field, name);
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+    }
+
+    EditableText editable(WidgetTester tester) => tester.widget<EditableText>(
+      find.descendant(of: field, matching: find.byType(EditableText)),
+    );
+
+    bool canUndo(WidgetTester tester) =>
+        tester
+            .widget<IconBtn>(
+              find.ancestor(
+                of: find.byTooltip('Annuler (Ctrl+Z)'),
+                matching: find.byType(IconBtn),
+              ),
+            )
+            .onPressed !=
+        null;
+
+    testWidgets('un double-clic met le champ à la place du nom, texte '
+        'sélectionné, sans déplacer la flèche', (tester) async {
+      await openTasks(tester);
+      // Une saisie dans une cellule a le focus : le champ le prend.
+      await tester.tap(cell('A1'));
+      await tester.pumpAndSettle();
+      final arrow = find.byTooltip('Options de la colonne Budget');
+      final before = tester.getRect(arrow);
+
+      await startRename(tester, 'Budget');
+
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(find.descendant(of: header('Budget'), matching: field), findsOne);
+      expect(tester.getRect(arrow), before);
+      // Le champ couvre la place du nom, de la gauche de l'en-tête à la
+      // flèche, sur toute sa hauteur.
+      final whole = tester.getRect(header('Budget'));
+      expect(
+        tester.getRect(field),
+        Rect.fromLTRB(whole.left, whole.top, before.left, whole.bottom),
+      );
+      final text = editable(tester);
+      expect(text.focusNode.hasFocus, isTrue);
+      expect(text.controller.text, 'Budget');
+      expect(text.controller.selection.start, 0);
+      expect(text.controller.selection.end, 'Budget'.length);
+    });
+
+    testWidgets('Entrée enregistre le nom, en une seule étape d\'annulation', (
+      tester,
+    ) async {
+      await openTasks(tester);
+      final id = (await book.column('Budget')).id;
+      await startRename(tester, 'Budget');
+      await submit(tester, '  Coût ');
+
+      expect(field, findsNothing);
+      expect((await book.column('Coût')).id, id);
+      expect(find.byTooltip('Options de la colonne Coût'), findsOne);
+
+      // Les raccourcis du classeur fonctionnent de nouveau.
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyZ);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pumpAndSettle();
+      expect((await book.column('Budget')).id, id);
+      expect(canUndo(tester), isFalse);
+    });
+
+    testWidgets('Échap abandonne', (tester) async {
+      await openTasks(tester);
+      await startRename(tester, 'Budget');
+      await tester.enterText(field, 'Coût');
+      await press(tester, LogicalKeyboardKey.escape);
+
+      expect(field, findsNothing);
+      expect(find.byTooltip('Options de la colonne Budget'), findsOne);
+      expect((await book.column('Budget')).name, 'Budget');
+      expect(canUndo(tester), isFalse);
+    });
+
+    testWidgets('cliquer une cellule enregistre le nom et lui donne la '
+        'saisie', (tester) async {
+      await openTasks(tester);
+      await startRename(tester, 'Budget');
+      await tester.enterText(field, 'Coût');
+      await tester.tap(cell('A2'));
+      await tester.pumpAndSettle();
+
+      expect(field, findsNothing);
+      expect((await book.column('Coût')).name, 'Coût');
+      expect(editReference('A2'), findsOne);
+      final inCell = find.descendant(
+        of: cellField('A2'),
+        matching: find.byType(EditableText),
+      );
+      expect(tester.widget<EditableText>(inCell).focusNode.hasFocus, isTrue);
+    });
+
+    testWidgets('cliquer dans le vide enregistre aussi le nom', (tester) async {
+      await openTasks(tester);
+      await startRename(tester, 'Budget');
+      await tester.enterText(field, 'Coût');
+      await tester.tapAt(const Offset(1590, 600));
+      await tester.pumpAndSettle();
+
+      expect(field, findsNothing);
+      expect((await book.column('Coût')).name, 'Coût');
+    });
+
+    testWidgets('cliquer dans le champ, même au bord, continue la saisie', (
+      tester,
+    ) async {
+      await openTasks(tester);
+      await startRename(tester, 'Budget');
+      final rect = tester.getRect(field);
+
+      for (final at in [
+        rect.center,
+        rect.topLeft + const Offset(3, 3),
+        rect.bottomRight - const Offset(3, 3),
+      ]) {
+        await tester.tapAt(at, kind: PointerDeviceKind.mouse);
+        await tester.pumpAndSettle();
+        expect(field, findsOne, reason: 'clic en $at');
+        expect(editable(tester).focusNode.hasFocus, isTrue);
+      }
+    });
+
+    testWidgets('un nom vide rétablit la lettre, proposée dans le champ', (
+      tester,
+    ) async {
+      await openTasks(tester);
+      final id = (await book.column('Budget')).id;
+      await startRename(tester, 'Budget');
+      await submit(tester, '   ');
+      final column = (await book.columns()).firstWhere((c) => c.id == id);
+      expect(column.name, '');
+
+      await startRename(tester, 'B');
+      expect(editable(tester).controller.text, '');
+      expect(find.descendant(of: field, matching: find.text('B')), findsOne);
+    });
+
+    testWidgets('valider le même nom ne crée pas d\'étape d\'annulation', (
+      tester,
+    ) async {
+      await openTasks(tester);
+      await startRename(tester, 'Budget');
+      await submit(tester, 'Budget');
+
+      expect(field, findsNothing);
+      expect(canUndo(tester), isFalse);
+    });
+
+    testWidgets(
+      '« Renommer » du menu ouvre le même champ',
+      (tester) async {
+        await openTasks(tester);
+        await tester.tap(cell('A1'));
+        await tester.pumpAndSettle();
+
+        Future<void> renameFromMenu(String name) async {
+          await tester.tap(find.byTooltip('Options de la colonne $name'));
+          await tester.pumpAndSettle();
+          await tester.tap(inPanel('Renommer'));
+          await tester.pumpAndSettle();
+        }
+
+        await renameFromMenu('Budget');
+        expect(find.byType(AlertDialog), findsNothing);
+        expect(
+          find.descendant(of: header('Budget'), matching: field),
+          findsOne,
+        );
+        expect(editable(tester).focusNode.hasFocus, isTrue);
+        expect(editable(tester).controller.selection.end, 'Budget'.length);
+
+        // Échap abandonne ; la cellule est restée sélectionnée.
+        await tester.enterText(field, 'Prix');
+        await press(tester, LogicalKeyboardKey.escape);
+        expect(field, findsNothing);
+        expect((await book.column('Budget')).name, 'Budget');
+        expect(editReference('A1'), findsOne);
+
+        await renameFromMenu('Budget');
+        await submit(tester, 'Coût');
+        expect(field, findsNothing);
+        expect((await book.column('Coût')).name, 'Coût');
+        expect(editReference('A1'), findsOne);
+
+        // Les raccourcis du classeur fonctionnent de nouveau.
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+        await press(tester, LogicalKeyboardKey.keyZ);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+        expect((await book.column('Budget')).name, 'Budget');
+        expect(canUndo(tester), isFalse);
+      },
+      // Le focus d'un champ suit d'autres règles sur ordinateur que sur
+      // Android, le mode par défaut des tests (voir menu_focus_test.dart).
+      variant: TargetPlatformVariant.only(TargetPlatform.linux),
+    );
+
+    testWidgets('pendant la saisie, l\'en-tête ne se déplace pas', (
+      tester,
+    ) async {
+      await openTasks(tester);
+      await startRename(tester, 'Budget');
+
+      expect(
+        find.descendant(
+          of: header('Budget'),
+          matching: find.byType(Draggable<ColumnDrag>),
+        ),
+        findsNothing,
+      );
     });
   });
 

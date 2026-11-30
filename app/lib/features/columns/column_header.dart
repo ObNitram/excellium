@@ -7,6 +7,7 @@ import '../../shared/drag_data.dart';
 import '../../shared/app_icons.dart';
 import '../../shared/controls.dart';
 import '../../shared/double_tap.dart';
+import '../../shared/name_field.dart';
 import '../../shared/pixel_lines.dart';
 import '../../shared/popover.dart';
 import '../../shared/providers.dart';
@@ -14,12 +15,11 @@ import '../grid/column_type_ui.dart';
 import '../grid/grid_providers.dart';
 import '../views/view_providers.dart';
 import 'column_menu.dart';
-import 'rename_column.dart';
 
 /// En-tête d'une colonne.
 ///
 /// - clic : sélectionne toute la colonne ;
-/// - double-clic : renomme ;
+/// - double-clic : renomme, dans l'en-tête même ;
 /// - glisser : déplace la colonne ;
 /// - flèche : ouvre le menu de la colonne ;
 /// - bord droit : règle la largeur.
@@ -45,6 +45,9 @@ class _ColumnHeaderState extends ConsumerState<ColumnHeader> {
   double? _dragStartWidth;
   final _doubleTap = DoubleTap();
 
+  /// Vrai quand un champ de saisie remplace le nom.
+  bool _renaming = false;
+
   @override
   void dispose() {
     _doubleTap.dispose();
@@ -56,8 +59,10 @@ class _ColumnHeaderState extends ConsumerState<ColumnHeader> {
   /// de gestes, qui retarderait chaque clic simple pour attendre le second.
   void _onTap() {
     ref.read(selectionProvider.notifier).selectColumn(column.id);
-    if (_doubleTap.tap()) renameColumn(context, ref, column);
+    if (_doubleTap.tap()) _rename();
   }
+
+  void _rename() => setState(() => _renaming = true);
 
   ColumnDef get column => widget.column;
 
@@ -118,83 +123,93 @@ class _ColumnHeaderState extends ConsumerState<ColumnHeader> {
                 Row(
                   children: [
                     Expanded(
-                      child: Draggable<ColumnDrag>(
-                        data: ColumnDrag(column.id),
-                        axis: Axis.horizontal,
-                        feedback: _DragFeedback(label: column.label),
-                        childWhenDragging: const Opacity(
-                          opacity: 0.4,
-                          child: SizedBox.expand(),
-                        ),
-                        child: Semantics(
-                          button: true,
-                          selected: columnSelected,
-                          label: 'Sélectionner la colonne ${column.label}',
-                          child: InkWell(
-                            onTap: _onTap,
-                            hoverColor: AppColors.hoverOnTint,
-                            child: Padding(
-                              padding: const EdgeInsets.only(left: 6),
-                              child: Row(
-                                children: [
-                                  AppIcon(
-                                    column.type.icon,
-                                    size: 14,
-                                    color: color,
-                                  ),
-                                  const SizedBox(width: 6),
-                                  Expanded(
-                                    child: Text(
-                                      column.label,
-                                      textAlign: TextAlign.center,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        fontSize: 12,
-                                        fontWeight: active || columnSelected
-                                            ? FontWeight.w600
-                                            : FontWeight.w500,
-                                        color: color,
-                                      ),
+                      child: _renaming
+                          ? _NameEditor(
+                              column: column,
+                              onDone: () {
+                                if (mounted) setState(() => _renaming = false);
+                              },
+                            )
+                          : Draggable<ColumnDrag>(
+                              data: ColumnDrag(column.id),
+                              axis: Axis.horizontal,
+                              feedback: _DragFeedback(label: column.label),
+                              childWhenDragging: const Opacity(
+                                opacity: 0.4,
+                                child: SizedBox.expand(),
+                              ),
+                              child: Semantics(
+                                button: true,
+                                selected: columnSelected,
+                                label:
+                                    'Sélectionner la colonne ${column.label}',
+                                child: InkWell(
+                                  onTap: _onTap,
+                                  hoverColor: AppColors.hoverOnTint,
+                                  child: Padding(
+                                    padding: const EdgeInsets.only(left: 6),
+                                    child: Row(
+                                      children: [
+                                        AppIcon(
+                                          column.type.icon,
+                                          size: 14,
+                                          color: color,
+                                        ),
+                                        const SizedBox(width: 6),
+                                        Expanded(
+                                          child: Text(
+                                            column.label,
+                                            textAlign: TextAlign.center,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                              fontSize: 12,
+                                              fontWeight:
+                                                  active || columnSelected
+                                                  ? FontWeight.w600
+                                                  : FontWeight.w500,
+                                              color: color,
+                                            ),
+                                          ),
+                                        ),
+                                        if (sorted) ...[
+                                          const SizedBox(width: 6),
+                                          AppIcon(
+                                            sort!.ascending
+                                                ? AppIcons.sortAscendingBold
+                                                : AppIcons.sortDescendingBold,
+                                            size: 12,
+                                            color: AppColors.accent,
+                                            semanticLabel: 'Colonne triée',
+                                          ),
+                                        ],
+                                        if (spec.groupBy == column.id) ...[
+                                          const SizedBox(width: 6),
+                                          const AppIcon(
+                                            AppIcons.groupBold,
+                                            size: 12,
+                                            color: AppColors.accent,
+                                            semanticLabel:
+                                                'Colonne de regroupement',
+                                          ),
+                                        ],
+                                        if (filtered) ...[
+                                          const SizedBox(width: 6),
+                                          const AppIcon(
+                                            AppIcons.filterFilled,
+                                            size: 12,
+                                            color: AppColors.accent,
+                                            semanticLabel: 'Colonne filtrée',
+                                          ),
+                                          const SizedBox(width: 4),
+                                        ],
+                                        const SizedBox(width: 6),
+                                      ],
                                     ),
                                   ),
-                                  if (sorted) ...[
-                                    const SizedBox(width: 6),
-                                    AppIcon(
-                                      sort!.ascending
-                                          ? AppIcons.sortAscendingBold
-                                          : AppIcons.sortDescendingBold,
-                                      size: 12,
-                                      color: AppColors.accent,
-                                      semanticLabel: 'Colonne triée',
-                                    ),
-                                  ],
-                                  if (spec.groupBy == column.id) ...[
-                                    const SizedBox(width: 6),
-                                    const AppIcon(
-                                      AppIcons.groupBold,
-                                      size: 12,
-                                      color: AppColors.accent,
-                                      semanticLabel: 'Colonne de regroupement',
-                                    ),
-                                  ],
-                                  if (filtered) ...[
-                                    const SizedBox(width: 6),
-                                    const AppIcon(
-                                      AppIcons.filterFilled,
-                                      size: 12,
-                                      color: AppColors.accent,
-                                      semanticLabel: 'Colonne filtrée',
-                                    ),
-                                    const SizedBox(width: 4),
-                                  ],
-                                  const SizedBox(width: 6),
-                                ],
+                                ),
                               ),
                             ),
-                          ),
-                        ),
-                      ),
                     ),
                     Popover(
                       width: 288,
@@ -232,8 +247,11 @@ class _ColumnHeaderState extends ConsumerState<ColumnHeader> {
                           ),
                         ),
                       ),
-                      panelBuilder: (context, close) =>
-                          ColumnMenu(column: column, close: close),
+                      panelBuilder: (context, close) => ColumnMenu(
+                        column: column,
+                        close: close,
+                        onRename: _rename,
+                      ),
                     ),
                   ],
                 ),
@@ -294,6 +312,35 @@ class _ColumnHeaderState extends ConsumerState<ColumnHeader> {
       },
     );
   }
+}
+
+/// Le champ qui prend la place du nom et du pictogramme, jusqu'à la flèche.
+/// Un nom vide rétablit la lettre de la colonne.
+class _NameEditor extends ConsumerWidget {
+  const _NameEditor({required this.column, required this.onDone});
+
+  final ColumnDef column;
+  final VoidCallback onDone;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => Lined(
+    color: AppColors.surface,
+    edges: const [selectionFrame],
+    child: NameField(
+      name: column.name,
+      semanticLabel: 'Nom de la colonne ${column.letter}',
+      hint: column.letter,
+      height: AppSizes.rowHeight,
+      style: const TextStyle(
+        fontSize: 12,
+        fontWeight: FontWeight.w500,
+        color: AppColors.text,
+      ),
+      onSave: (name) =>
+          ref.read(workbookServiceProvider).renameColumn(column, name),
+      onDone: onDone,
+    ),
+  );
 }
 
 class _DragFeedback extends StatelessWidget {

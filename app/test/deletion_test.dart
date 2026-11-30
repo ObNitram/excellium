@@ -1,5 +1,11 @@
 import 'package:excellium_app/features/views/view_providers.dart';
+import 'package:excellium_app/features/workbook/sheet_tabs.dart';
+import 'package:excellium_app/features/workbook/workbook_providers.dart';
+import 'package:excellium_app/shared/controls.dart';
+import 'package:excellium_app/shared/name_field.dart';
 import 'package:excellium_core/excellium_core.dart';
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -30,49 +36,269 @@ void main() {
   }
 
   group('feuille', () {
-    testWidgets('double-cliquer un onglet le renomme', (tester) async {
-      await openTasks(tester);
+    final field = find.byType(NameField);
 
-      await tester.tap(find.text('Tâches'));
+    EditableText editable(WidgetTester tester) => tester.widget<EditableText>(
+      find.descendant(of: field, matching: find.byType(EditableText)),
+    );
+
+    bool canUndo(WidgetTester tester) =>
+        tester
+            .widget<IconBtn>(
+              find.ancestor(
+                of: find.byTooltip('Annuler (Ctrl+Z)'),
+                matching: find.byType(IconBtn),
+              ),
+            )
+            .onPressed !=
+        null;
+
+    Future<void> doubleClick(WidgetTester tester, String name) async {
+      await tester.tap(find.text(name));
       await tester.pump(const Duration(milliseconds: 80));
-      await tester.tap(find.text('Tâches'));
+      await tester.tap(find.text(name));
       await tester.pumpAndSettle();
-      expect(find.text('Renommer la feuille'), findsOneWidget);
+    }
 
-      await tester.enterText(find.byType(TextField).last, 'Projets');
-      await tester.tap(find.widgetWithText(FilledButton, 'Renommer'));
+    Future<void> submit(WidgetTester tester, String name) async {
+      await tester.enterText(field, name);
+      await tester.testTextInput.receiveAction(TextInputAction.done);
       await tester.pumpAndSettle();
+    }
 
+    /// Le champ est ouvert dans la barre d'onglets, prêt à être remplacé.
+    void expectRenaming(WidgetTester tester, String name) {
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(
+        find.descendant(of: find.byType(SheetTabs), matching: field),
+        findsOne,
+      );
+      final text = editable(tester);
+      expect(text.focusNode.hasFocus, isTrue);
+      expect(text.controller.text, name);
+      expect(text.controller.selection.start, 0);
+      expect(text.controller.selection.end, name.length);
+    }
+
+    testWidgets('double-cliquer un onglet le renomme, dans l\'onglet', (
+      tester,
+    ) async {
+      await openTasks(tester);
+      final before = tester.getTopLeft(find.text('Tâches'));
+
+      await doubleClick(tester, 'Tâches');
+      expectRenaming(tester, 'Tâches');
+      // Le texte ne bouge pas en passant en saisie.
+      final text = tester.getTopLeft(
+        find.descendant(of: field, matching: find.byType(EditableText)),
+      );
+      expect(text.dx, moreOrLessEquals(before.dx, epsilon: 0.1));
+
+      await submit(tester, ' Projets ');
+      expect(field, findsNothing);
       expect(await sheetNames(), ['Équipe', 'Projets']);
       expect(find.text('Projets'), findsOneWidget);
     });
 
-    testWidgets('le menu de l\'onglet renomme la feuille', (tester) async {
+    testWidgets('double-cliquer un autre onglet l\'affiche et le renomme', (
+      tester,
+    ) async {
+      await openTasks(tester);
+      await doubleClick(tester, 'Équipe');
+      expectRenaming(tester, 'Équipe');
+
+      await submit(tester, 'Personnes');
+      expect(await sheetNames(), ['Personnes', 'Tâches']);
+      expect(find.byTooltip('Options de la feuille Personnes'), findsOne);
+    });
+
+    testWidgets('le menu de l\'onglet ouvre le champ', (tester) async {
       await openTasks(tester);
 
       await tester.tap(find.byTooltip('Options de la feuille Tâches'));
       await tester.pumpAndSettle();
       await tester.tap(inPanel('Renommer'));
       await tester.pumpAndSettle();
-      await tester.enterText(find.byType(TextField).last, 'Suivi');
-      await tester.testTextInput.receiveAction(TextInputAction.done);
-      await tester.pumpAndSettle();
+      expectRenaming(tester, 'Tâches');
+      await submit(tester, 'Suivi');
 
       expect(await sheetNames(), ['Équipe', 'Suivi']);
     });
 
-    testWidgets('un nom vide ne change rien', (tester) async {
+    testWidgets(
+      'le menu Fichier ouvre le champ dans l\'onglet',
+      (tester) async {
+        await openTasks(tester);
+        await tester.tap(cell('A1'));
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('Fichier'));
+        await tester.pumpAndSettle();
+        await tester.tap(inPanel('Renommer la feuille'));
+        await tester.pumpAndSettle();
+        expectRenaming(tester, 'Tâches');
+        await submit(tester, 'Suivi');
+
+        expect(await sheetNames(), ['Équipe', 'Suivi']);
+        // La cellule est restée sélectionnée, et les raccourcis du classeur
+        // fonctionnent de nouveau.
+        expect(editReference('A1'), findsOne);
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+        await tester.sendKeyEvent(LogicalKeyboardKey.keyZ);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+        await tester.pumpAndSettle();
+        expect(await sheetNames(), ['Équipe', 'Tâches']);
+      },
+      // Le focus d'un champ suit d'autres règles sur ordinateur que sur
+      // Android, le mode par défaut des tests (voir menu_focus_test.dart).
+      variant: TargetPlatformVariant.only(TargetPlatform.linux),
+    );
+
+    testWidgets('depuis le menu Fichier, un onglet hors de vue est amené à '
+        'l\'écran', (tester) async {
+      for (var i = 0; i < 12; i++) {
+        await book.service.createSheet(name: 'Feuille numéro $i');
+      }
+      container = await pumpApp(tester, book.store, size: const Size(700, 900));
+      await tester.tap(find.text('Fichier'));
+      await tester.pumpAndSettle();
+      container
+          .read(chosenSheetIdProvider.notifier)
+          .choose((await book.store.sheets.getSheets()).last.id);
+      await tester.pumpAndSettle();
+      await tester.tap(inPanel('Renommer la feuille'));
+      await tester.pumpAndSettle();
+
+      expectRenaming(tester, 'Feuille numéro 11');
+      final rect = tester.getRect(field);
+      expect(rect.left, greaterThanOrEqualTo(0));
+      expect(rect.right, lessThanOrEqualTo(700));
+    });
+
+    testWidgets('Échap abandonne le renommage', (tester) async {
+      await openTasks(tester);
+      await doubleClick(tester, 'Tâches');
+      await tester.enterText(field, 'Projets');
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+
+      expect(field, findsNothing);
+      expect(await sheetNames(), ['Équipe', 'Tâches']);
+      expect(canUndo(tester), isFalse);
+    });
+
+    testWidgets('cliquer ailleurs enregistre : une cellule, un autre onglet, '
+        'le vide', (tester) async {
       await openTasks(tester);
 
-      await tester.tap(find.byTooltip('Options de la feuille Tâches'));
+      await doubleClick(tester, 'Tâches');
+      await tester.enterText(field, 'Un');
+      await tester.tap(cell('A2'));
       await tester.pumpAndSettle();
-      await tester.tap(inPanel('Renommer'));
+      expect(field, findsNothing);
+      expect(await sheetNames(), ['Équipe', 'Un']);
+      expect(editReference('A2'), findsOne);
+
+      await doubleClick(tester, 'Un');
+      await tester.enterText(field, 'Deux');
+      await tester.tapAt(const Offset(1590, 600));
       await tester.pumpAndSettle();
-      await tester.enterText(find.byType(TextField).last, '  ');
-      await tester.tap(find.widgetWithText(FilledButton, 'Renommer'));
+      expect(field, findsNothing);
+      expect(await sheetNames(), ['Équipe', 'Deux']);
+
+      await doubleClick(tester, 'Deux');
+      await tester.enterText(field, 'Trois');
+      await tester.tap(find.text('Équipe'));
+      await tester.pumpAndSettle();
+      expect(field, findsNothing);
+      expect(await sheetNames(), ['Équipe', 'Trois']);
+      expect(find.byTooltip('Options de la feuille Équipe'), findsOne);
+    });
+
+    testWidgets('cliquer dans le champ, même au bord, continue la saisie', (
+      tester,
+    ) async {
+      await openTasks(tester);
+      await doubleClick(tester, 'Tâches');
+      final rect = tester.getRect(field);
+
+      for (final at in [
+        rect.center,
+        rect.topLeft + const Offset(2, 2),
+        rect.bottomRight - const Offset(2, 2),
+      ]) {
+        await tester.tapAt(at, kind: PointerDeviceKind.mouse);
+        await tester.pumpAndSettle();
+        expect(field, findsOne, reason: 'clic en $at');
+        expect(editable(tester).focusNode.hasFocus, isTrue);
+      }
+    });
+
+    testWidgets('un nom vide, ou le même, ne change rien', (tester) async {
+      await openTasks(tester);
+
+      for (final name in ['  ', 'Tâches']) {
+        await doubleClick(tester, 'Tâches');
+        await submit(tester, name);
+
+        expect(field, findsNothing);
+        expect(await sheetNames(), ['Équipe', 'Tâches']);
+        expect(canUndo(tester), isFalse, reason: 'nom « $name »');
+      }
+    });
+
+    testWidgets('la fin d\'un renommage n\'interrompt pas le suivant', (
+      tester,
+    ) async {
+      await openTasks(tester);
+      final sheets = await book.store.sheets.getSheets();
+      final renaming = container.read(renamingSheetProvider.notifier);
+
+      renaming.start(sheets.first.id);
+      renaming.start(sheets.last.id);
+      renaming.stop(sheets.first.id);
+      await tester.pumpAndSettle();
+
+      expectRenaming(tester, 'Tâches');
+      renaming.stop(sheets.last.id);
+      await tester.pumpAndSettle();
+      expect(field, findsNothing);
+    });
+
+    testWidgets('un renommage s\'annule d\'un coup', (tester) async {
+      await openTasks(tester);
+      await doubleClick(tester, 'Tâches');
+      await submit(tester, 'Projets');
+
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyZ);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
       await tester.pumpAndSettle();
 
       expect(await sheetNames(), ['Équipe', 'Tâches']);
+      expect(canUndo(tester), isFalse);
+    });
+
+    testWidgets('le champ s\'élargit avec le texte, jusqu\'à une limite', (
+      tester,
+    ) async {
+      await openTasks(tester);
+      await doubleClick(tester, 'Tâches');
+      final start = tester.getSize(field).width;
+
+      await tester.enterText(field, 'Suivi des tâches');
+      await tester.pumpAndSettle();
+      final wider = tester.getSize(field).width;
+      expect(wider, greaterThan(start));
+
+      await tester.enterText(field, 'Un nom vraiment interminable ' * 6);
+      await tester.pumpAndSettle();
+      expect(tester.getSize(field).width, 240);
+
+      // Plus court que le nom de départ, il ne rétrécit pas.
+      await tester.enterText(field, 'T');
+      await tester.pumpAndSettle();
+      expect(tester.getSize(field).width, start);
     });
 
     testWidgets('le menu de l\'onglet s\'ouvre au-dessus de la barre', (

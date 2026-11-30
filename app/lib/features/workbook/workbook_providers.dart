@@ -31,3 +31,22 @@ final activeSheetProvider = Provider<Sheet?>((ref) {
   }
   return sheets.first;
 });
+
+/// La feuille dont l'onglet montre un champ de saisie à la place du nom, s'il
+/// y en a une. L'état est partagé : le menu Fichier l'ouvre aussi.
+final renamingSheetProvider = NotifierProvider<RenamingSheet, SheetId?>(
+  RenamingSheet.new,
+);
+
+class RenamingSheet extends Notifier<SheetId?> {
+  @override
+  SheetId? build() => null;
+
+  void start(SheetId id) => state = id;
+
+  /// La saisie du nom de [id] est finie. Celle d'une autre feuille, commencée
+  /// pendant que ce nom s'enregistrait, continue.
+  void stop(SheetId id) {
+    if (state == id) state = null;
+  }
+}

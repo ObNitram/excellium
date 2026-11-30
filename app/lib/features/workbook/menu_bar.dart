@@ -163,7 +163,9 @@ List<Widget> _file(
       label: 'Renommer la feuille',
       icon: AppIcons.rename,
       close: close,
-      onTap: sheet == null ? null : () => renameSheet(screen, act, sheet),
+      onTap: sheet == null
+          ? null
+          : () => act.read(renamingSheetProvider.notifier).start(sheet.id),
     ),
     _item(
       label: 'Supprimer la feuille',
