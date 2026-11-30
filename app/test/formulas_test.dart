@@ -24,6 +24,17 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  /// Déplie le volet des cases de calcul, replié au départ.
+  Future<void> unfoldCalcs(WidgetTester tester) async {
+    await tester.tap(find.bySemanticsLabel('Déplier les cases de calcul'));
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> openCalcs(WidgetTester tester) async {
+    await openTasks(tester);
+    await unfoldCalcs(tester);
+  }
+
   /// Ajoute une colonne Formule « Reste » en dixième position (lettre J).
   Future<ColumnDef> addFormula(String formula, {String name = 'Reste'}) async {
     final column = await book.store.columns.addColumn(
@@ -238,7 +249,7 @@ void main() {
   group('cases de calcul', () {
     testWidgets('un calcul se saisit dans la barre d\'édition, la case '
         'affiche le résultat', (tester) async {
-      await openTasks(tester);
+      await openCalcs(tester);
 
       await tester.tap(calcCell(1, 'Budget'));
       await tester.pumpAndSettle();
@@ -254,7 +265,7 @@ void main() {
     });
 
     testWidgets('sans « = », la case contient un simple texte', (tester) async {
-      await openTasks(tester);
+      await openCalcs(tester);
 
       await tester.tap(calcCell(1, 'Tâche'));
       await tester.pumpAndSettle();
@@ -272,7 +283,7 @@ void main() {
         2,
         '=Somme(Budget; Durée)',
       );
-      await openTasks(tester);
+      await openCalcs(tester);
 
       expect(textIn(calcCell(2, 'Budget'), '53,33 %'), findsOneWidget);
       expect(
@@ -284,7 +295,7 @@ void main() {
     testWidgets('un calcul incorrect affiche #ERREUR et un message', (
       tester,
     ) async {
-      await openTasks(tester);
+      await openCalcs(tester);
       await tester.tap(calcCell(1, 'Budget'));
       await tester.pumpAndSettle();
 
@@ -296,7 +307,7 @@ void main() {
 
     testWidgets('la barre d\'édition garde sa hauteur quand le calcul est en '
         'erreur', (tester) async {
-      await openTasks(tester);
+      await openCalcs(tester);
       await tester.tap(cell('A1'));
       await tester.pumpAndSettle();
       final height = tester.getSize(find.byType(EditBar)).height;
@@ -313,7 +324,7 @@ void main() {
 
     testWidgets('un clic sur une case ouvre la saisie, même déjà '
         'sélectionnée', (tester) async {
-      await openTasks(tester);
+      await openCalcs(tester);
       await click(tester, calcCell(1, 'Budget'));
       expect(focusedText(tester), '');
 
@@ -338,7 +349,7 @@ void main() {
     testWidgets('les boutons de fonction écrivent dans la case', (
       tester,
     ) async {
-      await openTasks(tester);
+      await openCalcs(tester);
       await tester.tap(calcCell(1, 'Budget'));
       await tester.pumpAndSettle();
 
@@ -362,7 +373,7 @@ void main() {
     testWidgets('les cases sont alignées sur les colonnes de la table', (
       tester,
     ) async {
-      await openTasks(tester);
+      await openCalcs(tester);
 
       for (final (letter, name) in [
         ('A', 'Tâche'),
@@ -382,6 +393,7 @@ void main() {
       container = await pumpApp(tester, book.store, size: const Size(700, 900));
       await tester.tap(find.text('Tâches'));
       await tester.pumpAndSettle();
+      await unfoldCalcs(tester);
       final before = tester.getRect(cell('B1')).left;
 
       // On fait défiler la table…
@@ -410,7 +422,7 @@ void main() {
         0,
         '=Somme(Budget)',
       );
-      await openTasks(tester);
+      await openCalcs(tester);
 
       view().setFilter(
         (await book.column('Budget')).id,
@@ -421,23 +433,37 @@ void main() {
       expect(textIn(calcCell(1, 'Budget'), '2 650'), findsOneWidget);
     });
 
-    testWidgets('le volet se replie et se déplie', (tester) async {
+    testWidgets('le volet est replié à l\'ouverture, même s\'il contient un '
+        'calcul', (tester) async {
+      await book.service.setCalcCell(
+        await book.column('Budget'),
+        0,
+        '=Somme(Budget)',
+      );
       await openTasks(tester);
+
+      expect(container.read(calcPaneProvider).hidden, isTrue);
+      expect(calcCell(1, 'Budget'), findsNothing);
+      // Sa barre reste là pour le déplier.
+      expect(find.text('Calculs'), findsOneWidget);
+    });
+
+    testWidgets('le volet se déplie et se replie', (tester) async {
+      await openTasks(tester);
+
+      await tester.tap(find.bySemanticsLabel('Déplier les cases de calcul'));
+      await tester.pumpAndSettle();
       expect(calcCell(1, 'Budget'), findsOneWidget);
 
       await tester.tap(find.bySemanticsLabel('Replier les cases de calcul'));
       await tester.pumpAndSettle();
       expect(calcCell(1, 'Budget'), findsNothing);
       expect(find.text('Calculs'), findsOneWidget);
-
-      await tester.tap(find.bySemanticsLabel('Déplier les cases de calcul'));
-      await tester.pumpAndSettle();
-      expect(calcCell(1, 'Budget'), findsOneWidget);
     });
 
     testWidgets('sa hauteur se règle en tirant la barre ; tirée tout en bas, '
         'elle le replie', (tester) async {
-      await openTasks(tester);
+      await openCalcs(tester);
       final handle = find.bySemanticsLabel(
         'Régler la hauteur des cases de calcul',
       );
@@ -457,7 +483,7 @@ void main() {
     });
 
     testWidgets('le volet a son propre défilement vertical', (tester) async {
-      await openTasks(tester);
+      await openCalcs(tester);
       expect(calcCell(12, 'Budget'), findsNothing);
 
       await tester.drag(calcCell(2, 'Budget'), const Offset(0, -300));
