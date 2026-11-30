@@ -1,13 +1,10 @@
 # Excellium
 
-Un tableur à colonnes typées (texte, nombre, pourcentage, date, durée,
-catégories, booléen, référence vers une autre feuille), écrit en Flutter.
+Un tableur à colonnes typées (texte, nombre, pourcentage, date, durée, catégories, booléen, référence vers une autre feuille), écrit en Flutter.
 
 ## Organisation
 
-Le dépôt est un espace de travail Dart composé de cinq paquets. Les
-dépendances ne vont que dans un sens : l'application et le stockage dépendent
-du cœur, jamais l'inverse.
+Le dépôt est un espace de travail Dart composé de cinq paquets. Les dépendances ne vont que dans un sens : l'application et le stockage dépendent du cœur, jamais l'inverse.
 
 | Paquet | Rôle | Dépend de |
 |---|---|---|
@@ -19,28 +16,12 @@ du cœur, jamais l'inverse.
 
 ### Le cœur (`excellium_core`)
 
-- `model/` : `Sheet`, `ColumnDef`, `SheetRow`, `CellValue`, styles
-  (`CellStyle`), critères de tri et de filtre, vues (`ViewSpec`, `SavedView`).
-  Les cellules sont rattachées à l'identifiant de leur colonne, pas à sa lettre
-  ni à sa position.
-- `logic/` : interprétation d'une saisie selon le type de colonne
-  (`parseCellInput`), conversion lors d'un changement de type, tri et filtres
-  (`applyRowQuery`), style effectif d'une cellule (`resolveStyle`), catégories
-  d'une colonne, libellé et recherche des lignes référencées.
-- `logic/workbook_file.dart` : le format de fichier d'un classeur (voir
-  « Fichiers »).
-- `logic/formulas.dart` : `SheetFormulas` relie colonnes et lignes au moteur
-  de formules (colonnes Formule, dépendances entre elles, cases de calcul) ;
-  `logic/grouping.dart` répartit les lignes en groupes.
-- `ports/` : `SheetRepository`, `ColumnRepository`, `RowRepository`,
-  `ViewRepository` et `ExcelliumStore`. Ce sont les seules choses que le reste
-  du code connaît du stockage. `ports/formula.dart` définit de même
-  `FormulaEngine`, la seule chose connue du moteur de formules.
-- `usecases/` : `WorkbookService`, pour les actions qui enchaînent plusieurs
-  écritures ou portent une règle (créer une feuille, changer le type d'une
-  colonne, styler une colonne, déplacer, enregistrer une vue…). Toute
-  modification du classeur passe par lui ; il la note dans son `UndoHistory`
-  (voir « Annuler et rétablir »).
+- `model/` : `Sheet`, `ColumnDef`, `SheetRow`, `CellValue`, styles (`CellStyle`), critères de tri et de filtre, vues (`ViewSpec`, `SavedView`). Les cellules sont rattachées à l'identifiant de leur colonne, pas à sa lettre ni à sa position.
+- `logic/` : interprétation d'une saisie selon le type de colonne (`parseCellInput`), conversion lors d'un changement de type, tri et filtres (`applyRowQuery`), style effectif d'une cellule (`resolveStyle`), catégories d'une colonne, libellé et recherche des lignes référencées.
+- `logic/workbook_file.dart` : le format de fichier d'un classeur (voir « Fichiers »).
+- `logic/formulas.dart` : `SheetFormulas` relie colonnes et lignes au moteur de formules (colonnes Formule, dépendances entre elles, cases de calcul) ; `logic/grouping.dart` répartit les lignes en groupes.
+- `ports/` : `SheetRepository`, `ColumnRepository`, `RowRepository`, `ViewRepository` et `ExcelliumStore`. Ce sont les seules choses que le reste du code connaît du stockage. `ports/formula.dart` définit de même `FormulaEngine`, la seule chose connue du moteur de formules.
+- `usecases/` : `WorkbookService`, pour les actions qui enchaînent plusieurs écritures ou portent une règle (créer une feuille, changer le type d'une colonne, styler une colonne, déplacer, enregistrer une vue…). Toute modification du classeur passe par lui ; il la note dans son `UndoHistory` (voir « Annuler et rétablir »).
 - `memory.dart` : un stockage en mémoire, utilisé par les tests de l'interface.
 
 ### L'application (`app`)
@@ -77,38 +58,20 @@ tool/web_storage.dart  télécharge ces deux fichiers
 
 ### Apparence
 
-L'interface reprend la maquette Claude Design (`Main.dc.html`) : mêmes
-couleurs, tailles et espacements. Ils sont rassemblés dans
-`app/lib/app/theme.dart` (`AppColors`, `AppSizes`, `AppShadows`, `AppText`).
+L'interface reprend la maquette Claude Design (`Main.dc.html`) : mêmes couleurs, tailles et espacements. Ils sont rassemblés dans `app/lib/app/theme.dart` (`AppColors`, `AppSizes`, `AppShadows`, `AppText`).
 
-- **Polices** : Inter pour l'interface, en chiffres à chasse fixe comme dans
-  la maquette. Les cellules peuvent aussi utiliser Liberation Serif ou
-  JetBrains Mono (aussi celle des formules). Toutes sont embarquées dans
-  `app/assets/fonts/`, chacune avec sa licence (SIL Open Font License pour
-  Inter et Liberation Serif, Apache 2.0 pour JetBrains Mono). Les tests de
-  l'interface les chargent aussi, pour mesurer la même mise en page que
-  l'application.
-- **Pictogrammes** : les tracés SVG de la maquette, dessinés par `AppIcon`
-  (`shared/app_icons.dart`) ; aucune icône Material n'est utilisée.
-- Le seul bouton de la maquette absent est « Fusionner les cellules » : dans
-  un tableur aux colonnes typées, deux cellules de colonnes différentes n'ont
-  pas de valeur commune possible.
+- **Polices** : Inter pour l'interface, en chiffres à chasse fixe comme dans la maquette. Les cellules peuvent aussi utiliser Liberation Serif ou JetBrains Mono (aussi celle des formules). Toutes sont embarquées dans `app/assets/fonts/`, chacune avec sa licence (SIL Open Font License pour Inter et Liberation Serif, Apache 2.0 pour JetBrains Mono). Les tests de l'interface les chargent aussi, pour mesurer la même mise en page que l'application.
+- **Pictogrammes** : les tracés SVG de la maquette, dessinés par `AppIcon` (`shared/app_icons.dart`) ; aucune icône Material n'est utilisée.
+- Le seul bouton de la maquette absent est « Fusionner les cellules » : dans un tableur aux colonnes typées, deux cellules de colonnes différentes n'ont pas de valeur commune possible.
 
-Les écrans lisent l'état par des providers Riverpod écrits à la main (sans
-génération de code) et agissent en appelant `WorkbookService`, ou les dépôts à
-travers `storeProvider`. Les principaux :
+Les écrans lisent l'état par des providers Riverpod écrits à la main (sans génération de code) et agissent en appelant `WorkbookService`, ou les dépôts à travers `storeProvider`. Les principaux :
 
-- `sheetsProvider`, `columnsProvider`, `rowsProvider`, `savedViewsProvider` :
-  flux issus du stockage ;
+- `sheetsProvider`, `columnsProvider`, `rowsProvider`, `savedViewsProvider` : flux issus du stockage ;
 - `selectionProvider` : cellule ou colonne sélectionnée ;
-- `viewSpecProvider` : vue en cours d'une feuille (affichage, tri, filtres,
-  colonnes masquées). Elle vit en mémoire ; seules les vues enregistrées vont
-  dans le stockage ;
-- `visibleColumnsProvider`, `visibleRowsProvider` : ce que la vue en cours
-  laisse voir, partagé par la grille, le kanban et le calendrier ;
+- `viewSpecProvider` : vue en cours d'une feuille (affichage, tri, filtres, colonnes masquées). Elle vit en mémoire ; seules les vues enregistrées vont dans le stockage ;
+- `visibleColumnsProvider`, `visibleRowsProvider` : ce que la vue en cours laisse voir, partagé par la grille, le kanban et le calendrier ;
 - `rowGroupsProvider` : les groupes de la grille quand la vue regroupe ;
-- `sheetFormulasProvider` : les calculs d'une feuille (colonnes Formule et
-  cases de calcul), à partir de `formulaEngineProvider`.
+- `sheetFormulasProvider` : les calculs d'une feuille (colonnes Formule et cases de calcul), à partir de `formulaEngineProvider`.
 
 ## Changer de moteur de stockage
 
@@ -123,39 +86,25 @@ travers `storeProvider`. Les principaux :
    }
    ```
 
-3. Remplacer le contenu de `app/lib/bootstrap/storage.dart` pour qu'il renvoie
-   ce nouveau stockage.
+3. Remplacer le contenu de `app/lib/bootstrap/storage.dart` pour qu'il renvoie ce nouveau stockage.
 
-Aucun écran, provider ou cas d'usage n'est à modifier. Le test
-`app/test/architecture_test.dart` échoue si un fichier hors de `lib/bootstrap/`
-importe Drift.
+Aucun écran, provider ou cas d'usage n'est à modifier. Le test `app/test/architecture_test.dart` échoue si un fichier hors de `lib/bootstrap/` importe Drift.
 
 ## Formules
 
-Le langage : nombres (virgule décimale), noms de colonne (entre crochets
-s'ils contiennent des espaces, ou lettre de la colonne), `+ - × /`,
-parenthèses et fonctions. Il sert à trois endroits :
+Le langage : nombres (virgule décimale), noms de colonne (entre crochets s'ils contiennent des espaces, ou lettre de la colonne), `+ - × /`, parenthèses et fonctions. Il sert à trois endroits :
 
-- **colonne Formule** : une formule par colonne, calculée pour chaque ligne
-  (`Quantité × Prix`) ;
-- **cases de calcul** sous la table : un texte, ou un calcul qui commence par
-  `=` (`=Somme(Budget)`), sur toute la table ;
-- **lignes de regroupement** : même convention, mais chaque groupe calcule sur
-  ses propres lignes.
+- **colonne Formule** : une formule par colonne, calculée pour chaque ligne (`Quantité × Prix`) ;
+- **cases de calcul** sous la table : un texte, ou un calcul qui commence par `=` (`=Somme(Budget)`), sur toute la table ;
+- **lignes de regroupement** : même convention, mais chaque groupe calcule sur ses propres lignes.
 
-Fonctions fournies : `Somme`, `Moyenne`, `Min`, `Max`, `Nombre` (sur une
-colonne entière ; avec plusieurs colonnes, un résultat par colonne),
-`Arrondi` et `Abs` (ligne à ligne).
+Fonctions fournies : `Somme`, `Moyenne`, `Min`, `Max`, `Nombre` (sur une colonne entière ; avec plusieurs colonnes, un résultat par colonne), `Arrondi` et `Abs` (ligne à ligne).
 
 ### Ajouter une fonction
 
-Dans `packages/excellium_formula`, écrire une classe et l'ajouter à la liste
-`standardFunctions` (`lib/src/standard_functions.dart`). Rien d'autre n'est à
-modifier : l'analyse, les erreurs et les boutons de la barre d'édition
-s'appuient sur cette description.
+Dans `packages/excellium_formula`, écrire une classe et l'ajouter à la liste `standardFunctions` (`lib/src/standard_functions.dart`). Rien d'autre n'est à modifier : l'analyse, les erreurs et les boutons de la barre d'édition s'appuient sur cette description.
 
 ```dart
-/// Une valeur pour toute une colonne.
 final class MedianFunction extends ColumnFunction {
   const MedianFunction();
 
@@ -177,18 +126,11 @@ final class MedianFunction extends ColumnFunction {
 }
 ```
 
-Une fonction ligne à ligne étend `RowFunction` de la même façon. On peut
-aussi passer sa propre liste au moteur, sans toucher au paquet :
-`ExcelliumFormulaEngine(functions: [...standardFunctions, const MedianFunction()])`
-dans `app/lib/bootstrap/formulas.dart`.
+Une fonction ligne à ligne étend `RowFunction` de la même façon. On peut aussi passer sa propre liste au moteur, sans toucher au paquet : `ExcelliumFormulaEngine(functions: [...standardFunctions, const MedianFunction()])` dans `app/lib/bootstrap/formulas.dart`.
 
 ### Changer de moteur de formules
 
-Écrire une classe qui implémente `FormulaEngine` (`evaluate` et `functions`)
-et la renvoyer depuis `app/lib/bootstrap/formulas.dart`. Le moteur ne connaît
-ni les feuilles ni les cellules : il reçoit un texte et un `FormulaScope` qui
-lui donne des séries de nombres, et rend un `FormulaOutcome`. Le cœur
-(`SheetFormulas`) et l'interface ne changent pas.
+Écrire une classe qui implémente `FormulaEngine` (`evaluate` et `functions`) et la renvoyer depuis `app/lib/bootstrap/formulas.dart`. Le moteur ne connaît ni les feuilles ni les cellules : il reçoit un texte et un `FormulaScope` qui lui donne des séries de nombres, et rend un `FormulaOutcome`. Le cœur (`SheetFormulas`) et l'interface ne changent pas.
 
 ## Commandes
 
@@ -206,8 +148,7 @@ cd app && flutter run -d linux
 
 (`-d macos` ou `-d windows` selon la machine.)
 
-Lancer l'application dans Chrome, ou la compiler pour un serveur web (le
-résultat est dans `app/build/web/`) :
+Lancer l'application dans Chrome, ou la compiler pour un serveur web (le résultat est dans `app/build/web/`) :
 
 ```bash
 cd app && flutter run -d chrome
@@ -235,15 +176,13 @@ cd packages/excellium_formula && dart test
 cd app && flutter test
 ```
 
-Régénérer le code Drift après une modification du schéma
-(`packages/excellium_storage_drift/lib/src/database.dart`) :
+Régénérer le code Drift après une modification du schéma (`packages/excellium_storage_drift/lib/src/database.dart`) :
 
 ```bash
 cd packages/excellium_storage_drift && dart run build_runner build
 ```
 
-Retélécharger les fichiers du stockage web après un changement de version de
-`drift` ou de `sqlite3` (voir « Dans un navigateur ») :
+Retélécharger les fichiers du stockage web après un changement de version de `drift` ou de `sqlite3` (voir « Dans un navigateur ») :
 
 ```bash
 cd app && dart run tool/web_storage.dart
@@ -251,65 +190,33 @@ cd app && dart run tool/web_storage.dart
 
 ## Traits nets et échelle de l'écran
 
-Un trait de la grille fait un nombre entier de pixels de l'écran, d'une seule
-couleur, à 100 %, 125 %, 150 %, 175 % comme à 200 %, zoom de la feuille
-compris. Deux mécanismes y veillent.
+Un trait de la grille fait un nombre entier de pixels de l'écran, d'une seule couleur, à 100 %, 125 %, 150 %, 175 % comme à 200 %, zoom de la feuille compris. Deux mécanismes y veillent.
 
-**Dans l'application** (`app/lib/shared/pixel_lines.dart`) : les traits et les
-fonds sont dessinés par `Lined`, qui cale leurs bords sur les pixels ; les
-tailles de la table et son défilement font un nombre entier de pixels. C'est
-nécessaire avec Impeller, le moteur de rendu de Flutter, qui lisse tout bord
-posé entre deux pixels. `app/test/pixel_lines_test.dart` le vérifie ; il est à
-lancer aussi avec Impeller :
+**Dans l'application** (`app/lib/shared/pixel_lines.dart`) : les traits et les fonds sont dessinés par `Lined`, qui cale leurs bords sur les pixels ; les tailles de la table et son défilement font un nombre entier de pixels. C'est nécessaire avec Impeller, le moteur de rendu de Flutter, qui lisse tout bord posé entre deux pixels. `app/test/pixel_lines_test.dart` le vérifie ; il est à lancer aussi avec Impeller :
 
 ```bash
 cd app && flutter test --enable-impeller test/pixel_lines_test.dart
 ```
 
-L'Impeller des tests n'est pas exactement celui de l'application : un trait
-fin de Flutter (épaisseur 0), par exemple, y sort net alors qu'il est lissé
-dans une vraie fenêtre. Après un changement de rendu, vérifier aussi à
-l'écran.
+L'Impeller des tests n'est pas exactement celui de l'application : un trait fin de Flutter (épaisseur 0), par exemple, y sort net alors qu'il est lissé dans une vraie fenêtre. Après un changement de rendu, vérifier aussi à l'écran.
 
-**Sous Linux avec Wayland** (`app/linux/runner/fractional_scale.cc` et
-`app/lib/bootstrap/fractional_scale.dart`) : GTK 3 ne connaît que les échelles
-entières et annonce 200 % à Flutter sur un écran à 150 % ; le compositeur
-réduit ensuite l'image, ce qui la rend floue. Le lanceur demande donc
-l'échelle réelle au compositeur (`wp_fractional_scale_v1`), l'application
-dessine à cette échelle, et le lanceur fait afficher l'image pixel pour pixel
-(`wp_viewport`).
+**Sous Linux avec Wayland** (`app/linux/runner/fractional_scale.cc` et `app/lib/bootstrap/fractional_scale.dart`) : GTK 3 ne connaît que les échelles entières et annonce 200 % à Flutter sur un écran à 150 % ; le compositeur réduit ensuite l'image, ce qui la rend floue. Le lanceur demande donc l'échelle réelle au compositeur (`wp_fractional_scale_v1`), l'application dessine à cette échelle, et le lanceur fait afficher l'image pixel pour pixel (`wp_viewport`).
 
-- Flutter ne donnant pas accès à sa surface, le lanceur remplace quelques
-  fonctions que Flutter appelle pour la créer et la présenter. Si une version
-  de Flutter s'y prend autrement, rien ne casse : l'application retrouve
-  l'échelle de GTK, donc le flou. Après une mise à jour de Flutter, vérifier à
-  l'écran, à 125 % ou 150 %.
+- Flutter ne donnant pas accès à sa surface, le lanceur remplace quelques fonctions que Flutter appelle pour la créer et la présenter. Si une version de Flutter s'y prend autrement, rien ne casse : l'application retrouve l'échelle de GTK, donc le flou. Après une mise à jour de Flutter, vérifier à l'écran, à 125 % ou 150 %.
 - `EXCELLIUM_FRACTIONAL_SCALE=0` désactive ce mécanisme.
 - Sous X11, ou sans ces deux protocoles, il ne fait rien.
-- La compilation demande `wayland-scanner` et les fichiers de développement de
-  Wayland, d'EGL et d'epoxy (sous Debian et Ubuntu : `libwayland-dev`,
-  `libegl-dev`, `libepoxy-dev`, en plus de `libgtk-3-dev`).
-- À retirer le jour où Flutter gère lui-même les échelles fractionnaires :
-  supprimer les deux fichiers, `linux/runner/protocols/`, leurs lignes dans
-  `linux/runner/CMakeLists.txt` et `my_application.cc`, et revenir à
-  `WidgetsFlutterBinding` dans `main.dart`.
+- La compilation demande `wayland-scanner` et les fichiers de développement de Wayland, d'EGL et d'epoxy (sous Debian et Ubuntu : `libwayland-dev`, `libegl-dev`, `libepoxy-dev`, en plus de `libgtk-3-dev`).
+- À retirer le jour où Flutter gère lui-même les échelles fractionnaires : supprimer les deux fichiers, `linux/runner/protocols/`, leurs lignes dans `linux/runner/CMakeLists.txt` et `my_application.cc`, et revenir à `WidgetsFlutterBinding` dans `main.dart`.
 
 ## Fichiers
 
-Le menu Fichier enregistre une copie du classeur dans un fichier
-`.excellium` (dans un navigateur : le télécharge) et ouvre un tel fichier.
+Le menu Fichier enregistre une copie du classeur dans un fichier `.excellium` (dans un navigateur : le télécharge) et ouvre un tel fichier.
 
-- **Enregistrer une copie** écrit tout le classeur : feuilles, colonnes,
-  lignes, cellules, styles, formules, cases de calcul et vues enregistrées.
-  Le classeur reste dans l'application ; le fichier n'est pas mis à jour par
-  les modifications suivantes.
-- **Ouvrir un fichier** remplace tout le classeur par le contenu du fichier,
-  après confirmation. Ctrl+Z rend l'ancien classeur.
-- Un fichier qui n'est pas un classeur, qui vient d'une version plus récente
-  ou qui n'a aucune feuille lisible est refusé, et le classeur reste tel quel.
+- **Enregistrer une copie** écrit tout le classeur : feuilles, colonnes, lignes, cellules, styles, formules, cases de calcul et vues enregistrées. Le classeur reste dans l'application ; le fichier n'est pas mis à jour par les modifications suivantes.
+- **Ouvrir un fichier** remplace tout le classeur par le contenu du fichier, après confirmation. Ctrl+Z rend l'ancien classeur.
+- Un fichier qui n'est pas un classeur, qui vient d'une version plus récente ou qui n'a aucune feuille lisible est refusé, et le classeur reste tel quel.
 
-Le format (`excellium_core`, `logic/workbook_file.dart`) est du JSON, écrit
-par `encodeWorkbookFile` et relu par `decodeWorkbookFile` :
+Le format (`excellium_core`, `logic/workbook_file.dart`) est du JSON, écrit par `encodeWorkbookFile` et relu par `decodeWorkbookFile` :
 
 ```json
 {
@@ -330,164 +237,90 @@ par `encodeWorkbookFile` et relu par `decodeWorkbookFile` :
 }
 ```
 
-- L'ordre des listes est celui de l'affichage. Le même classeur donne
-  toujours le même fichier.
-- Les identifiants ne servent qu'à l'intérieur du fichier (cellules,
-  références entre feuilles, vues). À l'ouverture, le classeur en reçoit de
-  nouveaux.
-- La lecture est tolérante sur les détails : une valeur, un style ou un
-  filtre illisible est laissé de côté, un type de colonne inconnu devient
-  Texte. Une valeur qui ne convient pas au type de sa colonne n'est pas
-  reprise.
-- Ce format ne dépend pas du moteur de stockage : `WorkbookService`
-  (`exportWorkbook`, `replaceWorkbook`) ne passe que par les dépôts, et la
-  suite de contrat vérifie l'aller-retour pour chaque moteur.
-- Un changement incompatible du format demande d'augmenter
-  `workbookFileVersion` et de continuer à lire les versions précédentes.
+- L'ordre des listes est celui de l'affichage. Le même classeur donne toujours le même fichier.
+- Les identifiants ne servent qu'à l'intérieur du fichier (cellules, références entre feuilles, vues). À l'ouverture, le classeur en reçoit de nouveaux.
+- La lecture est tolérante sur les détails : une valeur, un style ou un filtre illisible est laissé de côté, un type de colonne inconnu devient Texte. Une valeur qui ne convient pas au type de sa colonne n'est pas reprise.
+- Ce format ne dépend pas du moteur de stockage : `WorkbookService` (`exportWorkbook`, `replaceWorkbook`) ne passe que par les dépôts, et la suite de contrat vérifie l'aller-retour pour chaque moteur.
+- Un changement incompatible du format demande d'augmenter `workbookFileVersion` et de continuer à lire les versions précédentes.
 
-Les boîtes « Ouvrir » et « Enregistrer » sont celles du système (paquet
-`file_selector`), derrière l'interface `FileDialogs`
-(`app/lib/features/files/`) ; les tests la remplacent par une fausse.
+Les boîtes « Ouvrir » et « Enregistrer » sont celles du système (paquet `file_selector`), derrière l'interface `FileDialogs` (`app/lib/features/files/`) ; les tests la remplacent par une fausse.
 
 ## Annuler et rétablir
 
-Avant chaque modification, `WorkbookService` demande à son `UndoHistory`
-(`excellium_core`) de garder un instantané du classeur ; annuler remet le
-dernier instantané en place, rétablir refait ce qui a été annulé. Les
-instantanés viennent du stockage (`ExcelliumStore.snapshot` et `restore`) :
-chaque moteur copie et réécrit ses propres données, identifiants compris, ce
-qui rend l'annulation exacte quelle que soit l'action (suppression d'une
-feuille, changement de type, style…).
+Avant chaque modification, `WorkbookService` demande à son `UndoHistory` (`excellium_core`) de garder un instantané du classeur ; annuler remet le dernier instantané en place, rétablir refait ce qui a été annulé. Les instantanés viennent du stockage (`ExcelliumStore.snapshot` et `restore`) : chaque moteur copie et réécrit ses propres données, identifiants compris, ce qui rend l'annulation exacte quelle que soit l'action (suppression d'une feuille, changement de type, style…).
 
-- Une action composée (créer une feuille avec ses colonnes et ses lignes)
-  s'annule d'un coup.
-- Une formule ou une case de calcul tapée lettre par lettre s'annule d'un
-  coup : les enregistrements de même clé, à moins de deux secondes
-  d'intervalle, sont fusionnés.
-- Valider une cellule sans la changer, ou une suppression refusée, ne crée pas
-  d'étape.
+- Une action composée (créer une feuille avec ses colonnes et ses lignes) s'annule d'un coup.
+- Une formule ou une case de calcul tapée lettre par lettre s'annule d'un coup : les enregistrements de même clé, à moins de deux secondes d'intervalle, sont fusionnés.
+- Valider une cellule sans la changer, ou une suppression refusée, ne crée pas d'étape.
 - L'historique garde les 100 dernières modifications, le temps de la session.
-- La vue en cours (tri, filtres, regroupement, colonnes masquées) n'en fait
-  pas partie : c'est un réglage d'affichage.
+- La vue en cours (tri, filtres, regroupement, colonnes masquées) n'en fait pas partie : c'est un réglage d'affichage.
 
-Dans l'application : boutons de la barre de style, menu Édition, Ctrl+Z et
-Ctrl+Y (ou Ctrl+Maj+Z). Dans un champ où une saisie est en cours, Ctrl+Z
-annule la frappe ; sinon il annule la dernière modification du classeur.
+Dans l'application : boutons de la barre de style, menu Édition, Ctrl+Z et Ctrl+Y (ou Ctrl+Maj+Z). Dans un champ où une saisie est en cours, Ctrl+Z annule la frappe ; sinon il annule la dernière modification du classeur.
 
 ## Suppressions
 
-Une confirmation annonce ce qui sera supprimé ; Ctrl+Z annule la suppression.
-Elles passent par `WorkbookService`, qui garde le classeur cohérent :
+Une confirmation annonce ce qui sera supprimé ; Ctrl+Z annule la suppression. Elles passent par `WorkbookService`, qui garde le classeur cohérent :
 
 - supprimer une feuille vide les colonnes Référence qui la visaient ;
-- supprimer une colonne la retire des vues enregistrées et des recherches des
-  colonnes Référence ;
+- supprimer une colonne la retire des vues enregistrées et des recherches des colonnes Référence ;
 - supprimer une ligne la retire des cellules Référence qui la visaient ;
 - il reste toujours au moins une feuille, et au moins une colonne par feuille.
 
 ## Où sont les données
 
-La base SQLite `excellium.sqlite` est créée dans le dossier de données de
-l'application fourni par le système (sous Linux,
-`~/.local/share/dev.excellium.excellium_app/`).
+La base SQLite `excellium.sqlite` est créée dans le dossier de données de l'application fourni par le système (sous Linux, `~/.local/share/dev.excellium.excellium_app/`).
 
-Dans un navigateur, la base est rangée dans le stockage que le navigateur
-réserve au site.
+Dans un navigateur, la base est rangée dans le stockage que le navigateur réserve au site.
 
 ## Dans un navigateur
 
-Le stockage est le même que sur le bureau : Drift et SQLite, ce dernier
-compilé en WebAssembly. Rien n'est envoyé à un serveur.
+Le stockage est le même que sur le bureau : Drift et SQLite, ce dernier compilé en WebAssembly. Rien n'est envoyé à un serveur.
 
 - Chaque navigateur, et chaque adresse de site, a son propre classeur.
-- Effacer les données du site efface le classeur. « Télécharger le classeur »
-  (menu Fichier) en fait une copie à garder ou à ouvrir ailleurs.
-- Deux onglets ouverts sur l'application partagent la même base : une saisie
-  dans l'un apparaît dans l'autre.
+- Effacer les données du site efface le classeur. « Télécharger le classeur » (menu Fichier) en fait une copie à garder ou à ouvrir ailleurs.
+- Deux onglets ouverts sur l'application partagent la même base : une saisie dans l'un apparaît dans l'autre.
 
-Deux fichiers de `app/web/` font tourner SQLite : `sqlite3.wasm` et
-`drift_worker.js`. Ils sont publiés avec chaque version des paquets `sqlite3`
-et `drift`, et `tool/web_storage.dart` les télécharge aux versions de
-`pubspec.lock`. Le test `app/test/web_storage_test.dart` échoue s'ils
-manquent ou si les paquets ont changé de version depuis.
+Deux fichiers de `app/web/` font tourner SQLite : `sqlite3.wasm` et `drift_worker.js`. Ils sont publiés avec chaque version des paquets `sqlite3` et `drift`, et `tool/web_storage.dart` les télécharge aux versions de `pubspec.lock`. Le test `app/test/web_storage_test.dart` échoue s'ils manquent ou si les paquets ont changé de version depuis.
 
-Drift choisit l'endroit où ranger la base selon ce que le navigateur permet.
-Mesuré dans Chrome :
+Drift choisit l'endroit où ranger la base selon ce que le navigateur permet. Mesuré dans Chrome :
 
 | Le serveur envoie | Base rangée dans |
 |---|---|
 | rien de particulier | IndexedDB |
 | `Cross-Origin-Opener-Policy: same-origin` et `Cross-Origin-Embedder-Policy: require-corp` | le système de fichiers privé du site (OPFS) |
 
-Drift préfère le second rangement quand il a le choix. D'après sa
-documentation, c'est aussi le seul qui protège la base quand deux onglets
-sont ouverts dans un navigateur sans « shared workers ». Une base existante
-reste là où elle a été créée : mieux vaut choisir avant d'avoir des
-utilisateurs.
+Drift préfère le second rangement quand il a le choix. D'après sa documentation, c'est aussi le seul qui protège la base quand deux onglets sont ouverts dans un navigateur sans « shared workers ». Une base existante reste là où elle a été créée : mieux vaut choisir avant d'avoir des utilisateurs.
 
-Si le navigateur ne laisse aucun stockage durable, ou si `drift_worker.js` ne
-se charge pas, l'application affiche son écran d'erreur de démarrage plutôt
-que de travailler sur un classeur qu'elle perdrait à la fermeture de la page.
+Si le navigateur ne laisse aucun stockage durable, ou si `drift_worker.js` ne se charge pas, l'application affiche son écran d'erreur de démarrage plutôt que de travailler sur un classeur qu'elle perdrait à la fermeture de la page.
 
 ## État actuel
 
 Fait :
 
-- feuilles en onglets : ajout, déplacement par glisser-déposer, renommage
-  (double-clic ou menu de l'onglet), suppression ;
-- colonnes typées avec changement de type et conversion des valeurs, renommage
-  (double-clic sur l'en-tête), largeur réglable, déplacement par
-  glisser-déposer, suppression (menu de la colonne), hauteur des lignes
-  réglable, suppression d'une ligne (clic sur son numéro) ;
+- feuilles en onglets : ajout, déplacement par glisser-déposer, renommage (double-clic ou menu de l'onglet), suppression ;
+- colonnes typées avec changement de type et conversion des valeurs, renommage (double-clic sur l'en-tête), largeur réglable, déplacement par glisser-déposer, suppression (menu de la colonne), hauteur des lignes réglable, suppression d'une ligne (clic sur son numéro) ;
 - sélection d'une cellule ou d'une colonne entière (clic sur l'en-tête) ;
-- barre de titre avec les menus Fichier, Édition, Affichage, Insertion,
-  Format et Données ;
+- barre de titre avec les menus Fichier, Édition, Affichage, Insertion, Format et Données ;
 - annuler et rétablir (boutons, menu, Ctrl+Z / Ctrl+Y) ;
 - zoom de la feuille de 50 à 200 % (menu, Ctrl++ / Ctrl+- / Ctrl+0) ;
-- barre de style, limitée aux réglages qui ont un sens pour le type : police
-  (Inter, Liberation Serif, JetBrains Mono) et taille, gras, italique,
-  souligné, couleur du texte, couleur de fond, bordure, alignement, retour à
-  la ligne, format des nombres (décimales, €, pourcentage), booléen en case à
-  cocher, interrupteur ou texte, pourcentage en valeur ou en barre de
-  progression ; par colonne ou par cellule ;
+- barre de style, limitée aux réglages qui ont un sens pour le type : police (Inter, Liberation Serif, JetBrains Mono) et taille, gras, italique, souligné, couleur du texte, couleur de fond, bordure, alignement, retour à la ligne, format des nombres (décimales, €, pourcentage), booléen en case à cocher, interrupteur ou texte, pourcentage en valeur ou en barre de progression ; par colonne ou par cellule ;
 - Σ écrit sous la colonne une case de calcul (somme, moyenne…) ;
-- barre d'édition adaptée au type : texte, nombre, pourcentage, date, durée,
-  catégories en pastilles, Vrai / Faux, recherche d'une ligne dans la feuille
-  liée (avec choix des colonnes de recherche et relation 1 – n ou n – n) ;
-- saisie dans la case : un clic sur une cellule de texte, de nombre, de
-  pourcentage, de date ou de durée y fait apparaître son texte et le curseur,
-  comme dans la maquette. Le texte est sélectionné (taper le remplace) et la
-  barre d'édition montre la même saisie. Entrée valide et passe à la ligne
-  suivante ; sélectionner autre chose valide aussi ; Échap abandonne. Une
-  saisie refusée encadre la case en rouge ;
-- pour les autres cases, le clic donne la saisie à la barre d'édition : champ
-  « Nouvelle catégorie », formule (le curseur se place à la fin), case de
-  calcul ;
-- tri et filtres depuis le menu de la colonne, critères rappelés dans la barre
-  de vue ;
+- barre d'édition adaptée au type : texte, nombre, pourcentage, date, durée, catégories en pastilles, Vrai / Faux, recherche d'une ligne dans la feuille liée (avec choix des colonnes de recherche et relation 1 – n ou n – n) ;
+- saisie dans la case : un clic sur une cellule de texte, de nombre, de pourcentage, de date ou de durée y fait apparaître son texte et le curseur, comme dans la maquette. Le texte est sélectionné (taper le remplace) et la barre d'édition montre la même saisie. Entrée valide et passe à la ligne suivante ; sélectionner autre chose valide aussi ; Échap abandonne. Une saisie refusée encadre la case en rouge ;
+- pour les autres cases, le clic donne la saisie à la barre d'édition : champ « Nouvelle catégorie », formule (le curseur se place à la fin), case de calcul ;
+- tri et filtres depuis le menu de la colonne, critères rappelés dans la barre de vue ;
 - colonnes masquées, vues enregistrées (affichage, tri, filtres, colonnes) ;
-- regroupement de la grille selon une colonne Catégorie ou Référence, avec
-  groupes repliables, ajout de ligne dans un groupe et une opération par
-  colonne sur les lignes de groupe ;
-- colonne de type Formule ; cases de calcul sous la table, alignées sur les
-  colonnes, dans un volet réglable, replié à l'ouverture ;
-- affichages Grille, Kanban (à partir d'une colonne Catégorie unique) et
-  Calendrier (à partir d'une colonne Date), avec glisser-déposer des lignes ;
-- dans le kanban, création d'une carte (une ligne) dans une étape et d'une
-  étape (une catégorie de la colonne) ;
-- enregistrer une copie du classeur dans un fichier `.excellium` et ouvrir
-  un tel fichier (menu Fichier) ;
-- persistance SQLite, avec migration du schéma, sur le bureau comme dans un
-  navigateur.
+- regroupement de la grille selon une colonne Catégorie ou Référence, avec groupes repliables, ajout de ligne dans un groupe et une opération par colonne sur les lignes de groupe ;
+- colonne de type Formule ; cases de calcul sous la table, alignées sur les colonnes, dans un volet réglable, replié à l'ouverture ;
+- affichages Grille, Kanban (à partir d'une colonne Catégorie unique) et Calendrier (à partir d'une colonne Date), avec glisser-déposer des lignes ;
+- dans le kanban, création d'une carte (une ligne) dans une étape et d'une étape (une catégorie de la colonne) ;
+- enregistrer une copie du classeur dans un fichier `.excellium` et ouvrir un tel fichier (menu Fichier) ;
+- persistance SQLite, avec migration du schéma, sur le bureau comme dans un navigateur.
 
 Pas encore fait :
 
 - créer une ligne depuis le calendrier ;
-- copier-coller, sélection de plusieurs cellules, navigation au clavier dans la
-  grille, fusion de cellules ;
-- la hauteur d'une ligne ne s'adapte pas à une grande police ou au retour à
-  la ligne : on la règle à la main ;
-- formules : pas de texte, de condition (`Si`) ni de référence d'une case de
-  calcul à une autre ; la hauteur du volet de calcul et les groupes repliés ne
-  sont pas mémorisés d'une session à l'autre ;
+- copier-coller, sélection de plusieurs cellules, navigation au clavier dans la grille, fusion de cellules ;
+- la hauteur d'une ligne ne s'adapte pas à une grande police ou au retour à la ligne : on la règle à la main ;
+- formules : pas de texte, de condition (`Si`) ni de référence d'une case de calcul à une autre ; la hauteur du volet de calcul et les groupes repliés ne sont pas mémorisés d'une session à l'autre ;
 - import et export vers d'autres formats (CSV, tableur).
