@@ -178,18 +178,22 @@ class _SheetTabState extends ConsumerState<_SheetTab> {
               above: true,
               anchorBuilder: (context, toggle, isOpen) => Tooltip(
                 message: 'Options de la feuille ${sheet.name}',
-                child: InkWell(
-                  onTap: toggle,
-                  hoverColor: Colors.transparent,
-                  child: Container(
-                    width: 32,
-                    height: AppSizes.tabsHeight,
-                    alignment: Alignment.centerLeft,
-                    padding: const EdgeInsets.only(left: 8),
-                    child: AppIcon(
-                      AppIcons.chevronDown,
-                      size: 10,
-                      color: color,
+                // Sans ce Material, le survol serait peint sous le fond de
+                // l'onglet.
+                child: Material(
+                  type: MaterialType.transparency,
+                  child: _ArrowInkWell(
+                    onTap: toggle,
+                    child: Container(
+                      width: 32,
+                      height: AppSizes.tabsHeight,
+                      alignment: Alignment.centerLeft,
+                      padding: const EdgeInsets.only(left: 8),
+                      child: AppIcon(
+                        AppIcons.chevronDown,
+                        size: 10,
+                        color: color,
+                      ),
                     ),
                   ),
                 ),
@@ -235,4 +239,23 @@ class _SheetTabState extends ConsumerState<_SheetTab> {
       ),
     );
   }
+}
+
+/// La flèche de l'onglet actif : toute la hauteur de l'onglet est cliquable,
+/// mais le fond du survol est un carré arrondi autour de la flèche, comme
+/// celui des boutons, qui laisse voir les traits de l'onglet.
+class _ArrowInkWell extends InkWell {
+  const _ArrowInkWell({super.onTap, super.child})
+    : super(borderRadius: const BorderRadius.all(Radius.circular(6)));
+
+  /// Milieu de la flèche de 10 px, à 8 px du bord gauche.
+  static const double _arrowCenter = 13;
+
+  @override
+  RectCallback getRectCallback(RenderBox referenceBox) =>
+      () => Rect.fromCenter(
+        center: Offset(_arrowCenter, referenceBox.size.height / 2),
+        width: 20,
+        height: 20,
+      );
 }

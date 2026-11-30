@@ -454,28 +454,35 @@ class _DropButton extends StatelessWidget {
       child: Semantics(
         button: true,
         label: tooltip,
-        child: InkWell(
-          onTap: onPressed,
-          borderRadius: BorderRadius.circular(6),
-          child: Container(
-            width: width,
-            height: AppSizes.control,
-            padding: const EdgeInsets.symmetric(horizontal: 8),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Flexible(
-                  fit: width == null ? FlexFit.loose : FlexFit.tight,
-                  child: Text(
-                    label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 13, color: AppColors.text),
+        // Sans ce Material, le survol serait peint sous le fond de la barre.
+        child: Material(
+          type: MaterialType.transparency,
+          child: InkWell(
+            onTap: onPressed,
+            borderRadius: BorderRadius.circular(6),
+            child: Container(
+              width: width,
+              height: AppSizes.control,
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Flexible(
+                    fit: width == null ? FlexFit.loose : FlexFit.tight,
+                    child: Text(
+                      label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 13,
+                        color: AppColors.text,
+                      ),
+                    ),
                   ),
-                ),
-                const SizedBox(width: 6),
-                const AppIcon(AppIcons.chevronDown, size: 10),
-              ],
+                  const SizedBox(width: 6),
+                  const AppIcon(AppIcons.chevronDown, size: 10),
+                ],
+              ),
             ),
           ),
         ),

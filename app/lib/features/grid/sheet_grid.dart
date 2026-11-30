@@ -377,19 +377,25 @@ class _RowNumberState extends ConsumerState<_RowNumber> {
                 anchorBuilder: (context, toggle, isOpen) => Tooltip(
                   message: 'Options de la ligne ${row.position + 1}',
                   waitDuration: const Duration(milliseconds: 600),
-                  child: InkWell(
-                    onTap: toggle,
-                    child: Center(
-                      child: Text(
-                        '${row.position + 1}',
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: active || isOpen
-                              ? FontWeight.w600
-                              : FontWeight.w500,
-                          color: active || isOpen
-                              ? AppColors.accent
-                              : AppColors.textMuted,
+                  // Sans ce Material, le survol serait peint sous le fond de
+                  // la ligne.
+                  child: Material(
+                    type: MaterialType.transparency,
+                    child: InkWell(
+                      onTap: toggle,
+                      hoverColor: AppColors.hoverOnTint,
+                      child: Center(
+                        child: Text(
+                          '${row.position + 1}',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: active || isOpen
+                                ? FontWeight.w600
+                                : FontWeight.w500,
+                            color: active || isOpen
+                                ? AppColors.accent
+                                : AppColors.textMuted,
+                          ),
                         ),
                       ),
                     ),
