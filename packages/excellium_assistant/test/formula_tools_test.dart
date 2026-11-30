@@ -1,0 +1,266 @@
+import 'package:excellium_core/excellium_core.dart';
+import 'package:test/test.dart';
+
+import 'support.dart';
+
+void main() {
+  late TestWorkbook book;
+
+  setUp(() async => book = await TestWorkbook.create());
+  tearDown(() => book.store.close());
+
+  group('list_formula_functions', () {
+    test('donne les fonctions du moteur avec un exemple', () async {
+      final output = await book.run('list_formula_functions');
+
+      final functions = (output['functions']! as List)
+          .cast<Map<String, Object?>>();
+      expect(functions.map((function) => function['name']), [
+        'Somme',
+        'Moyenne',
+        'Min',
+        'Max',
+        'Nombre',
+        'Arrondi',
+        'Abs',
+      ]);
+      expect(functions.first, {
+        'name': 'Somme',
+        'applies_to': 'a whole column, to one value',
+        'example': 'Somme(Budget)',
+      });
+      expect(functions[5]['applies_to'], 'each row');
+    });
+
+    test('explique la syntaxe : crochets, point-virgule, signe égal des '
+        'cases de calcul', () async {
+      final syntax = (await book.run('list_formula_functions'))['syntax']!;
+
+      expect(
+        syntax,
+        allOf(
+          contains('[Prix unitaire]'),
+          contains('Arrondi(Prix; 2)'),
+          contains('=Somme(Budget)'),
+        ),
+      );
+    });
+  });
+
+  group('set_column_formula', () {
+    test('écrit la formule et compte les lignes calculées', () async {
+      final output = await book.run('set_column_formula', {
+        'column_id': await book.columnId('Double'),
+        'formula': ' Budget × Avancement / 100 ',
+      });
+
+      expect(output['formula'], 'Budget × Avancement / 100');
+      expect(output['computed_row_count'], 3);
+      expect(
+        (await book.column('Double')).formula,
+        'Budget × Avancement / 100',
+      );
+    });
+
+    test('accepte les noms entre crochets et l\'astérisque', () async {
+      await book.service.renameColumn(
+        await book.column('Budget'),
+        'Budget prévu',
+      );
+
+      await book.run('set_column_formula', {
+        'column_id': await book.columnId('Double'),
+        'formula': '[Budget prévu] * 3',
+      });
+
+      expect((await book.column('Double')).formula, '[Budget prévu] * 3');
+    });
+
+    test('une formule vide laisse la colonne sans valeur', () async {
+      final output = await book.run('set_column_formula', {
+        'column_id': await book.columnId('Double'),
+        'formula': '',
+      });
+
+      expect(output['computed_row_count'], 0);
+      expect((await book.column('Double')).formula, '');
+    });
+
+    test('refuse une formule en erreur et dit pourquoi, sans rien '
+        'changer', () async {
+      final column = await book.columnId('Double');
+
+      expect(
+        await book.rejection('set_column_formula', {
+          'column_id': column,
+          'formula': 'Prix × 2',
+        }),
+        allOf(
+          contains('no column of the sheet is called "Prix"'),
+          contains('Nothing was changed'),
+          contains('list_formula_functions'),
+        ),
+      );
+      expect(
+        await book.rejection('set_column_formula', {
+          'column_id': column,
+          'formula': 'Total(Budget)',
+        }),
+        contains('there is no function "Total"'),
+      );
+      expect(
+        await book.rejection('set_column_formula', {
+          'column_id': column,
+          'formula': 'Tâche × 2',
+        }),
+        contains('column "Tâche" is not numeric'),
+      );
+      expect(
+        await book.rejection('set_column_formula', {
+          'column_id': column,
+          'formula': 'Double + 1',
+        }),
+        contains('it depends on itself'),
+      );
+      expect(
+        await book.rejection('set_column_formula', {
+          'column_id': column,
+          'formula': '(Budget',
+        }),
+        contains('a closing parenthesis is missing'),
+      );
+      expect((await book.column('Double')).formula, 'Budget × 2');
+    });
+
+    test('refuse une colonne qui n\'est pas de type Formule', () async {
+      expect(
+        await book.rejection('set_column_formula', {
+          'column_id': await book.columnId('Budget'),
+          'formula': 'Avancement × 2',
+        }),
+        allOf(
+          contains('Column "Budget" is a number column'),
+          contains('change_column_type'),
+        ),
+      );
+    });
+  });
+
+  group('set_calc_cell', () {
+    test('écrit un calcul, rend son résultat et ouvre le volet', () async {
+      final budget = await book.column('Budget');
+
+      final output = await book.run('set_calc_cell', {
+        'column_id': budget.id.value,
+        'line': 1,
+        'content': '=Somme(Budget)',
+      });
+
+      expect(output, {
+        'column_id': budget.id.value,
+        'line': 1,
+        'content': '=Somme(Budget)',
+        'result': 2650.5,
+      });
+      expect((await book.column('Budget')).calcCells, {0: '=Somme(Budget)'});
+      expect(book.calcCellsAreShown, isTrue);
+    });
+
+    test('écrit un libellé sur une autre ligne', () async {
+      final output = await book.run('set_calc_cell', {
+        'column_id': await book.columnId('Tâche'),
+        'line': 2,
+        'content': 'Total',
+      });
+
+      expect(output['result'], 'Total');
+      expect((await book.column('Tâche')).calcCells, {1: 'Total'});
+    });
+
+    test('rend une date ou une durée dans sa forme', () async {
+      expect(
+        (await book.run('set_calc_cell', {
+          'column_id': await book.columnId('Échéance'),
+          'line': 1,
+          'content': '=Max(Échéance)',
+        }))['result'],
+        '2026-12-11',
+      );
+      expect(
+        (await book.run('set_calc_cell', {
+          'column_id': await book.columnId('Durée'),
+          'line': 1,
+          'content': '=Moyenne(Durée)',
+        }))['result'],
+        '4:30',
+      );
+    });
+
+    test('un contenu vide retire la case', () async {
+      final budget = await book.column('Budget');
+      await book.service.setCalcCell(budget, 0, '=Somme(Budget)');
+
+      await book.run('set_calc_cell', {
+        'column_id': budget.id.value,
+        'line': 1,
+        'content': '',
+      });
+
+      expect((await book.column('Budget')).calcCells, isEmpty);
+    });
+
+    test('refuse un calcul en erreur, sans rien changer ni ouvrir le '
+        'volet', () async {
+      expect(
+        await book.rejection('set_calc_cell', {
+          'column_id': await book.columnId('Budget'),
+          'line': 1,
+          'content': '=Somme(Prix)',
+        }),
+        contains('no column of the sheet is called "Prix"'),
+      );
+      expect(
+        await book.rejection('set_calc_cell', {
+          'column_id': await book.columnId('Budget'),
+          'line': 1,
+          'content': '=',
+        }),
+        contains('it ends too early'),
+      );
+      expect((await book.column('Budget')).calcCells, isEmpty);
+      expect(book.calcCellsAreShown, isFalse);
+    });
+
+    test('refuse une ligne avant la première', () async {
+      expect(
+        await book.rejection('set_calc_cell', {
+          'column_id': await book.columnId('Budget'),
+          'line': 0,
+          'content': 'Total',
+        }),
+        '"line" starts at 1.',
+      );
+    });
+
+    test('formule et case de calcul s\'annulent ensemble dans un '
+        'groupe', () async {
+      await book.service.history.group(() async {
+        await book.run('set_column_formula', {
+          'column_id': await book.columnId('Double'),
+          'formula': 'Budget × 3',
+        });
+        await book.run('set_calc_cell', {
+          'column_id': await book.columnId('Double'),
+          'line': 1,
+          'content': '=Somme(Double)',
+        });
+      });
+
+      expect(await book.service.undo(), isTrue);
+      final double = await book.column('Double');
+      expect(double.formula, 'Budget × 2');
+      expect(double.calcCells, isEmpty);
+      expect(double.type, ColumnType.formula);
+    });
+  });
+}

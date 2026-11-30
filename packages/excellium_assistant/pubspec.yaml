@@ -16,4 +16,7 @@ dependencies:
   meta: ^1.19.0
 
 dev_dependencies:
+  excellium_formula:
+    path: ../excellium_formula
   lints: ^6.1.0
+  test: ^1.25.0

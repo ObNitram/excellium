@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:excellium_core/excellium_core.dart';
 import 'package:excellium_core/memory.dart';
 import 'package:test/test.dart';
@@ -163,5 +165,208 @@ void main() {
     await Future<void>.delayed(Duration.zero);
     await subscription.cancel();
     expect(count, 3);
+  });
+
+  group('regroupement', () {
+    Future<List<String>> firstTwoCells() async {
+      final columns = await store.columns.getColumns(sheet.id);
+      final row = await firstRow();
+      return [
+        for (final column in columns.take(2)) cellInputText(row[column.id]),
+      ];
+    }
+
+    test('ce qui change pendant un groupe s\'annule d\'un coup, même après '
+        'une longue attente', () async {
+      final columns = await store.columns.getColumns(sheet.id);
+      await service.history.group(() async {
+        await service.setValue(
+          await firstRow(),
+          columns[0],
+          const TextValue('A'),
+        );
+        now = now.add(const Duration(minutes: 1));
+        await service.setValue(
+          await firstRow(),
+          columns[1],
+          const TextValue('B'),
+        );
+        await service.addColumn(sheet.id);
+      });
+      expect(await firstTwoCells(), ['A', 'B']);
+      expect(
+        await store.columns.getColumns(sheet.id),
+        hasLength(columns.length + 1),
+      );
+
+      expect(await service.undo(), isTrue);
+      expect(await firstTwoCells(), ['', '']);
+      expect(
+        await store.columns.getColumns(sheet.id),
+        hasLength(columns.length),
+      );
+      expect(service.history.canUndo, isFalse);
+
+      expect(await service.redo(), isTrue);
+      expect(await firstTwoCells(), ['A', 'B']);
+    });
+
+    test('un groupe rend le résultat de son action', () async {
+      expect(await service.history.group(() async => 42), 42);
+    });
+
+    test('un groupe qui ne change rien ne crée pas d\'étape et garde ce '
+        'qu\'on pouvait rétablir', () async {
+      await service.setValue(await firstRow(), column, const TextValue('A'));
+      await service.undo();
+
+      await service.history.group(() async {
+        await store.rows.getRows(sheet.id);
+      });
+
+      expect(service.history.canUndo, isFalse);
+      expect(service.history.canRedo, isTrue);
+    });
+
+    test('une modification refusée au début du groupe laisse la suivante '
+        's\'annuler', () async {
+      await service.history.group(() async {
+        // The last sheet cannot be deleted: nothing to undo.
+        expect(await service.deleteSheet(sheet.id), isFalse);
+        await service.setValue(await firstRow(), column, const TextValue('A'));
+      });
+
+      expect(await service.undo(), isTrue);
+      expect(await firstCell(), isNull);
+      expect(service.history.canUndo, isFalse);
+    });
+
+    test('une modification refusée en cours de groupe ne retire pas '
+        'l\'étape', () async {
+      await service.history.group(() async {
+        await service.setValue(await firstRow(), column, const TextValue('A'));
+        expect(await service.deleteSheet(sheet.id), isFalse);
+      });
+
+      expect(await service.undo(), isTrue);
+      expect(await firstCell(), isNull);
+    });
+
+    test('une action qui échoue dans un groupe laisse l\'historique '
+        'utilisable', () async {
+      await expectLater(
+        service.history.group(() async {
+          await service.setValue(
+            await firstRow(),
+            column,
+            const TextValue('A'),
+          );
+          throw StateError('interrompu');
+        }),
+        throwsStateError,
+      );
+      await service.setValue(await firstRow(), column, const TextValue('B'));
+
+      // Two steps: what the group changed before failing, then the new input.
+      expect(await service.undo(), isTrue);
+      expect(await firstCell(), const TextValue('A'));
+      expect(await service.undo(), isTrue);
+      expect(await firstCell(), isNull);
+    });
+
+    test('après un groupe, chaque modification redevient une étape', () async {
+      await service.history.group(
+        () async =>
+            service.setValue(await firstRow(), column, const TextValue('A')),
+      );
+      await service.setValue(await firstRow(), column, const TextValue('B'));
+      await service.setValue(await firstRow(), column, const TextValue('C'));
+
+      await service.undo();
+      expect(await firstCell(), const TextValue('B'));
+      await service.undo();
+      expect(await firstCell(), const TextValue('A'));
+      await service.undo();
+      expect(await firstCell(), isNull);
+    });
+
+    test('une saisie lettre par lettre ne se fond ni dans le groupe qui la '
+        'précède ni dans celui qui la suit', () async {
+      Future<String> formula() async =>
+          (await store.columns.getColumns(sheet.id)).first.formula;
+
+      await service.setFormula(column, 'A');
+      await service.history.group(() => service.setFormula(column, 'AB'));
+      await service.setFormula(column, 'ABC');
+
+      await service.undo();
+      expect(await formula(), 'AB');
+      await service.undo();
+      expect(await formula(), 'A');
+      await service.undo();
+      expect(await formula(), '');
+    });
+
+    test('annuler pendant un groupe : ce qui change ensuite est une nouvelle '
+        'étape', () async {
+      await service.history.group(() async {
+        await service.setValue(await firstRow(), column, const TextValue('A'));
+        await service.undo();
+        await service.setValue(await firstRow(), column, const TextValue('B'));
+      });
+
+      expect(await firstCell(), const TextValue('B'));
+      expect(await service.undo(), isTrue);
+      expect(await firstCell(), isNull);
+    });
+
+    test('des groupes imbriqués ne font qu\'une étape', () async {
+      final columns = await store.columns.getColumns(sheet.id);
+      await service.history.group(() async {
+        await service.setValue(
+          await firstRow(),
+          columns[0],
+          const TextValue('A'),
+        );
+        await service.history.group(
+          () async => service.setValue(
+            await firstRow(),
+            columns[1],
+            const TextValue('B'),
+          ),
+        );
+        await service.addRow(sheet.id);
+      });
+
+      expect(await service.undo(), isTrue);
+      expect(await firstTwoCells(), ['', '']);
+      expect(service.history.canUndo, isFalse);
+    });
+
+    test('une modification faite ailleurs pendant un groupe en fait '
+        'partie', () async {
+      final columns = await store.columns.getColumns(sheet.id);
+      final groupMayEnd = Completer<void>();
+      final group = service.history.group(() async {
+        await service.setValue(
+          await firstRow(),
+          columns[0],
+          const TextValue('A'),
+        );
+        await groupMayEnd.future;
+      });
+      await Future<void>.delayed(Duration.zero);
+      await service.setValue(
+        await firstRow(),
+        columns[1],
+        const TextValue('B'),
+      );
+      groupMayEnd.complete();
+      await group;
+
+      expect(await service.undo(), isTrue);
+      expect(await firstTwoCells(), ['', '']);
+      expect(service.history.canUndo, isFalse);
+    });
   });
 }
