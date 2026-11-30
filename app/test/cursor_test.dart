@@ -1,8 +1,10 @@
 import 'package:excellium_app/app/theme.dart';
+import 'package:excellium_app/features/grid/grid_providers.dart';
 import 'package:excellium_app/shared/controls.dart';
 import 'package:excellium_core/excellium_core.dart';
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/rendering.dart' show RendererBinding;
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -15,6 +17,7 @@ import 'support.dart';
 /// si on ne lui demande rien. Dans un navigateur, il met déjà la main.
 void main() {
   late Workbook book;
+  late ProviderContainer container;
 
   setUp(() async => book = await Workbook.create());
   tearDown(() => book.store.close());
@@ -29,9 +32,15 @@ void main() {
   }
 
   Future<void> open(WidgetTester tester, {String? select}) async {
-    await pumpApp(tester, book.store);
+    container = await pumpApp(tester, book.store);
     await click(tester, find.text('Tâches'));
     if (select != null) await click(tester, cell(select));
+  }
+
+  /// Montre les cases de calcul, que leur volet soit replié ou non au départ.
+  Future<void> showCalcs(WidgetTester tester) async {
+    container.read(calcPaneProvider.notifier).show();
+    await tester.pumpAndSettle();
   }
 
   /// Le curseur demandé quand la souris est sur [target].
@@ -127,7 +136,7 @@ void main() {
       SystemMouseCursors.text,
     );
 
-    await click(tester, find.text('Calculs'));
+    await showCalcs(tester);
     await click(
       tester,
       find.bySemanticsLabel(RegExp(r'^Case de calcul 1, colonne Budget')),
@@ -215,7 +224,7 @@ void main() {
     );
     await expectCursor(tester, cellField('A1'), SystemMouseCursors.text);
 
-    await click(tester, find.text('Calculs'));
+    await showCalcs(tester);
     await expectCursor(
       tester,
       find.bySemanticsLabel(RegExp(r'^Case de calcul 1, colonne Budget')),
