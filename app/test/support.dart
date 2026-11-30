@@ -2,9 +2,11 @@ import 'dart:io';
 
 import 'package:excellium_app/app/excellium_app.dart';
 import 'package:excellium_app/features/assistant/api_key_store.dart';
+import 'package:excellium_app/features/assistant/assistant_chat.dart';
 import 'package:excellium_app/features/editing/edit_bar.dart';
 import 'package:excellium_app/features/files/file_dialogs.dart';
 import 'package:excellium_app/shared/providers.dart';
+import 'package:excellium_assistant/excellium_assistant.dart';
 import 'package:excellium_core/excellium_core.dart';
 import 'package:excellium_core/memory.dart';
 import 'package:excellium_formula/excellium_formula.dart';
@@ -194,6 +196,8 @@ Future<ProviderContainer> pumpApp(
   ExcelliumStore store, {
   Size size = const Size(1600, 1000),
   FileDialogs? fileDialogs,
+  AssistantEngine? assistantEngine,
+  ApiKeyStore? apiKeyStore,
 }) async {
   await tester.runAsync(loadAppFonts);
   tester.view.physicalSize = size;
@@ -204,7 +208,11 @@ Future<ProviderContainer> pumpApp(
       overrides: [
         storeProvider.overrideWithValue(store),
         formulaEngineProvider.overrideWithValue(ExcelliumFormulaEngine()),
-        apiKeyStoreProvider.overrideWithValue(InMemoryApiKeyStore()),
+        apiKeyStoreProvider.overrideWithValue(
+          apiKeyStore ?? InMemoryApiKeyStore(),
+        ),
+        if (assistantEngine != null)
+          assistantEngineProvider.overrideWithValue(assistantEngine),
         if (fileDialogs != null)
           fileDialogsProvider.overrideWithValue(fileDialogs),
       ],
