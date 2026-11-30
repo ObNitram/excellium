@@ -1,4 +1,5 @@
 import 'package:excellium_core/excellium_core.dart';
+import 'package:flutter/foundation.dart' show precisionErrorTolerance;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -63,8 +64,9 @@ final class _TailItem extends _Item {
 class _SheetGridState extends ConsumerState<SheetGrid> {
   // La table et les cases de calcul défilent ensemble à l'horizontale, pour
   // que chaque case reste sous sa colonne.
-  final _gridScroll = ScrollController();
-  late final ScrollController _calcScroll = ScrollController(
+  final _gridScroll = PixelScrollController();
+  final _rowsScroll = PixelScrollController();
+  late final PixelScrollController _calcScroll = PixelScrollController(
     // Quand le volet réapparaît, il se cale sur la table.
     onAttach: (_) => WidgetsBinding.instance.addPostFrameCallback(
       (_) => _follow(_gridScroll, _calcScroll),
@@ -82,6 +84,7 @@ class _SheetGridState extends ConsumerState<SheetGrid> {
   @override
   void dispose() {
     _gridScroll.dispose();
+    _rowsScroll.dispose();
     _calcScroll.dispose();
     super.dispose();
   }
@@ -89,7 +92,7 @@ class _SheetGridState extends ConsumerState<SheetGrid> {
   void _follow(ScrollController from, ScrollController to) {
     if (_syncing || !from.hasClients || !to.hasClients) return;
     final offset = from.offset.clamp(0.0, to.position.maxScrollExtent);
-    if ((to.offset - offset).abs() < 0.5) return;
+    if ((to.offset - offset).abs() < precisionErrorTolerance) return;
     _syncing = true;
     to.jumpTo(offset);
     _syncing = false;
@@ -117,17 +120,27 @@ class _SheetGridState extends ConsumerState<SheetGrid> {
     final collapsed = ref.watch(collapsedGroupsProvider);
     final pane = ref.watch(calcPaneProvider);
 
-    double widthOf(ColumnDef column) => columnPreview?.id == column.id.value
-        ? columnPreview!.size
-        : column.width;
-    double heightOf(SheetRow row) => rowPreview?.id == row.id.value
-        ? rowPreview!.size
-        : (row.height ?? SheetRow.defaultHeight);
+    // Tout ce que contient la table fait un nombre entier de pixels, pour que
+    // ses traits restent nets (voir pixel_lines.dart).
+    final scale = PixelScale.of(context);
+    _gridScroll.scale = scale;
+    _rowsScroll.scale = scale;
+    _calcScroll.scale = scale;
+    double snap(double points) => PixelScale.snapTo(scale, points);
+
+    double widthOf(ColumnDef column) => snap(
+      columnPreview?.id == column.id.value ? columnPreview!.size : column.width,
+    );
+    double heightOf(SheetRow row) => snap(
+      rowPreview?.id == row.id.value
+          ? rowPreview!.size
+          : (row.height ?? SheetRow.defaultHeight),
+    );
 
     final width =
-        AppSizes.rowHeaderWidth +
+        snap(AppSizes.rowHeaderWidth) +
         columns.fold<double>(0, (sum, column) => sum + widthOf(column)) +
-        _AddButton.size;
+        snap(_AddButton.size);
 
     final grouped = groupColumn != null && groups != null;
     final items = <_Item>[
@@ -180,7 +193,8 @@ class _SheetGridState extends ConsumerState<SheetGrid> {
     Widget buildItem(_Item item) {
       switch (item) {
         case _TailItem():
-          return tail();
+          // La fin du défilement tombe elle aussi sur un pixel entier.
+          return PixelHeight(child: tail());
 
         case _GroupItem(:final group, :final first):
           return Align(
@@ -198,7 +212,7 @@ class _SheetGridState extends ConsumerState<SheetGrid> {
           return Align(
             alignment: Alignment.centerLeft,
             child: SizedBox(
-              width: width - _AddButton.size,
+              width: width - snap(_AddButton.size),
               child: GroupAddRow(
                 sheet: sheet,
                 column: groupColumn!,
@@ -271,6 +285,7 @@ class _SheetGridState extends ConsumerState<SheetGrid> {
                     ),
                     Expanded(
                       child: ListView.builder(
+                        controller: _rowsScroll,
                         itemCount: items.length,
                         itemBuilder: (context, index) =>
                             buildItem(items[index]),
@@ -285,7 +300,7 @@ class _SheetGridState extends ConsumerState<SheetGrid> {
         const CalcPaneBar(),
         if (!pane.hidden)
           SizedBox(
-            height: pane.height,
+            height: snap(pane.height),
             child: CalcGrid(
               sheet: sheet,
               columns: columns,
@@ -304,13 +319,11 @@ class _Corner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const Lined(
+    return const LinedBox(
+      width: AppSizes.rowHeaderWidth,
+      height: AppSizes.rowHeight,
       color: AppColors.header,
       edges: [headerEdges],
-      child: SizedBox(
-        width: AppSizes.rowHeaderWidth,
-        height: AppSizes.rowHeight,
-      ),
     );
   }
 }
@@ -353,7 +366,7 @@ class _RowNumberState extends ConsumerState<_RowNumber> {
         ),
       ],
       child: SizedBox(
-        width: AppSizes.rowHeaderWidth,
+        width: PixelScale.snap(context, AppSizes.rowHeaderWidth),
         height: widget.height,
         child: Stack(
           children: [
@@ -462,8 +475,8 @@ class _AddButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return SizedBox(
-      width: width,
-      height: AppSizes.rowHeight,
+      width: PixelScale.snap(context, width),
+      height: PixelScale.snap(context, AppSizes.rowHeight),
       child: Tooltip(
         message: tooltip,
         child: InkWell(

@@ -112,7 +112,7 @@ class _ColumnHeaderState extends ConsumerState<ColumnHeader> {
           ],
           child: SizedBox(
             width: widget.width,
-            height: AppSizes.rowHeight,
+            height: PixelScale.snap(context, AppSizes.rowHeight),
             child: Stack(
               children: [
                 Row(

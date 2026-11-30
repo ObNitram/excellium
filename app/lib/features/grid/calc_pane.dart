@@ -159,7 +159,7 @@ class CalcGrid extends ConsumerStatefulWidget {
 }
 
 class _CalcGridState extends ConsumerState<CalcGrid> {
-  final _vertical = ScrollController();
+  final _vertical = PixelScrollController();
 
   @override
   void dispose() {
@@ -171,6 +171,8 @@ class _CalcGridState extends ConsumerState<CalcGrid> {
   Widget build(BuildContext context) {
     final formulas = ref.watch(sheetFormulasProvider(widget.sheet.id));
     final selection = ref.watch(selectionProvider);
+    final scale = PixelScale.of(context);
+    _vertical.scale = scale;
     return LayoutBuilder(
       builder: (context, constraints) {
         final width = widget.contentWidth < constraints.maxWidth
@@ -194,7 +196,7 @@ class _CalcGridState extends ConsumerState<CalcGrid> {
                   child: ListView.builder(
                     controller: _vertical,
                     itemCount: calcRowCount,
-                    itemExtent: calcRowHeight,
+                    itemExtent: PixelScale.snapTo(scale, calcRowHeight),
                     itemBuilder: (context, index) => Row(
                       children: [
                         LinedBox(
