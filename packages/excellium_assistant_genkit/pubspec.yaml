@@ -1,0 +1,23 @@
+name: excellium_assistant_genkit
+description: >-
+  Moteur de l'assistant d'Excellium : il implémente l'interface
+  `AssistantEngine` d'`excellium_assistant` avec Genkit et les modèles
+  d'Anthropic. C'est le seul paquet qui connaît Genkit ; on peut le remplacer
+  sans toucher au reste.
+version: 0.1.0
+publish_to: none
+resolution: workspace
+
+environment:
+  sdk: ^3.14.0
+
+dependencies:
+  excellium_assistant:
+    path: ../excellium_assistant
+  genkit: ^1.0.3
+  genkit_anthropic: ^1.0.3
+  http: ^1.6.0
+  schemantic: ^1.0.0
+
+dev_dependencies:
+  lints: ^6.1.0
