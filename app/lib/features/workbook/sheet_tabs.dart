@@ -1,11 +1,11 @@
 import 'package:excellium_core/excellium_core.dart';
-import 'package:flutter/gestures.dart' show kDoubleTapTimeout;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/theme.dart';
 import '../../shared/app_icons.dart';
 import '../../shared/controls.dart';
+import '../../shared/double_tap.dart';
 import '../../shared/drag_data.dart';
 import '../../shared/pixel_lines.dart';
 import '../../shared/popover.dart';
@@ -102,19 +102,19 @@ class _SheetTab extends ConsumerStatefulWidget {
 }
 
 class _SheetTabState extends ConsumerState<_SheetTab> {
-  DateTime? _lastTap;
+  final _doubleTap = DoubleTap();
+
+  @override
+  void dispose() {
+    _doubleTap.dispose();
+    super.dispose();
+  }
 
   /// Le double-clic est détecté ici, comme pour les en-têtes de colonne, pour
   /// ne pas retarder le clic simple.
   void _onTap() {
-    final now = DateTime.now();
-    final last = _lastTap;
-    _lastTap = now;
     ref.read(chosenSheetIdProvider.notifier).choose(widget.sheet.id);
-    if (last != null && now.difference(last) < kDoubleTapTimeout) {
-      _lastTap = null;
-      renameSheet(context, ref, widget.sheet);
-    }
+    if (_doubleTap.tap()) renameSheet(context, ref, widget.sheet);
   }
 
   @override
