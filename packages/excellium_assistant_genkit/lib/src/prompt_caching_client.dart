@@ -16,6 +16,10 @@ final class PromptCachingClient extends http.BaseClient {
 
   static const _breakpoint = {'type': 'ephemeral'};
 
+  /// Set by Anthropic for such a breakpoint. Counted from the start of the last
+  /// request that used it: the time taken to answer is part of it.
+  static const cacheLifetime = Duration(minutes: 5);
+
   @override
   Future<http.StreamedResponse> send(http.BaseRequest request) {
     if (request is http.Request && request.url.path.endsWith('/messages')) {

@@ -131,7 +131,9 @@ final class AssistantReply extends ChatEntry {
   const AssistantReply({
     this.parts = const [],
     this.requests = const [],
+    this.effort,
     this.isInProgress = false,
+    this.wasStopped = false,
     this.failure,
   });
 
@@ -140,7 +142,13 @@ final class AssistantReply extends ChatEntry {
   /// What each request of the reply consumed. Empty for a reply saved before
   /// tokens were counted.
   final List<AssistantRequestUsage> requests;
+
+  /// With which the reply was asked for. `null` when the model decided.
+  final AssistantEffort? effort;
   final bool isInProgress;
+
+  /// Whether the user stopped it, in which case the model forgets it.
+  final bool wasStopped;
 
   /// Set when the reply stopped before its end.
   final AssistantFailure? failure;
@@ -153,11 +161,14 @@ final class AssistantReply extends ChatEntry {
   AssistantReply copyWith({
     List<ReplyPart>? parts,
     List<AssistantRequestUsage>? requests,
+    bool? wasStopped,
     AssistantFailure? failure,
   }) => AssistantReply(
     parts: parts ?? this.parts,
     requests: requests ?? this.requests,
+    effort: effort,
     isInProgress: isInProgress,
+    wasStopped: wasStopped ?? this.wasStopped,
     failure: failure ?? this.failure,
   );
 
@@ -172,6 +183,8 @@ final class AssistantReply extends ChatEntry {
           part,
     ],
     requests: requests,
+    effort: effort,
+    wasStopped: wasStopped,
     failure: failure,
   );
 }
@@ -224,6 +237,24 @@ final class AssistantChatState {
   /// What the running tool waits for the user to agree to, if anything. The
   /// reply does not go on until [AssistantChat.answerConfirmation].
   final ToolConfirmation? pendingConfirmation;
+
+  AssistantReply? get lastMeasuredReply => entries
+      .whereType<AssistantReply>()
+      .where((reply) => reply.requests.isNotEmpty)
+      .lastOrNull;
+
+  /// Until when the next message is sure to read the conversation from the
+  /// cache of the provider. `null` when nothing of it is known to be there.
+  DateTime? get cacheExpiresAt {
+    final reply = lastMeasuredReply;
+    if (reply == null) return null;
+    // Of a stopped reply, only the first request read again what the model
+    // still remembers; the others cached what it forgot.
+    final request = reply.wasStopped
+        ? reply.requests.first
+        : reply.requests.last;
+    return request.cacheExpiresAt;
+  }
 
   AssistantTokenUsage get tokens => entries.whereType<AssistantReply>().fold(
     const AssistantTokenUsage(),
@@ -327,7 +358,11 @@ class AssistantChat extends Notifier<AssistantChatState> {
       state = AssistantChatState(
         entries: [
           for (final entry in state.entries)
-            entry is AssistantReply ? entry.ended : entry,
+            entry is AssistantReply
+                ? entry
+                      .copyWith(wasStopped: entry.isInProgress ? true : null)
+                      .ended
+                : entry,
         ],
         conversationId: state.conversationId,
       );
@@ -374,7 +409,12 @@ class AssistantChat extends Notifier<AssistantChatState> {
   void stopReplying() {
     _endReply();
     state = AssistantChatState(
-      entries: state.entries,
+      entries: [
+        for (final entry in state.entries)
+          entry is AssistantReply && entry.isInProgress
+              ? entry.copyWith(wasStopped: true)
+              : entry,
+      ],
       isReplying: state.isReplying,
       conversationId: state.conversationId,
     );
@@ -431,13 +471,14 @@ class AssistantChat extends Notifier<AssistantChatState> {
           tools: ref.read(assistantToolsProvider),
           memory: _memoryOfReopenedConversation,
         );
+    final effort = ref.read(chosenAssistantEffortProvider);
     final resumesPastConversation = _nextMessageResumesPastConversation;
     _nextMessageResumesPastConversation = false;
     state = AssistantChatState(
       entries: [
         ...state.entries,
         UserMessage(message),
-        const AssistantReply(isInProgress: true),
+        AssistantReply(effort: effort, isInProgress: true),
       ],
       isReplying: true,
       conversationId: state.conversationId ?? AssistantConversationId(newId()),
@@ -462,7 +503,7 @@ class AssistantChat extends Notifier<AssistantChatState> {
             ),
             apiKey: apiKey,
             confirm: _askTheUser,
-            effort: ref.read(chosenAssistantEffortProvider),
+            effort: effort,
           )
           .listen(
             _onReplyEvent,

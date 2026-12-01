@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'package:excellium_assistant/excellium_assistant.dart';
 import 'package:http/http.dart' as http;
 
+import 'prompt_caching_client.dart';
+
 /// Reads what each request consumed as its answer goes by: Genkit's plugin
 /// leaves out everything that concerns the cache.
 final class UsageMeteringClient extends http.BaseClient {
@@ -16,13 +18,15 @@ final class UsageMeteringClient extends http.BaseClient {
 
   @override
   Future<http.StreamedResponse> send(http.BaseRequest request) async {
+    final sentAt = DateTime.now();
     final response = await _inner.send(request);
     if (response.statusCode != 200 || !request.url.path.endsWith('/messages')) {
       return response;
     }
     final requestIndex = _answeredRequestCount++;
     final reader = _UsageReader(
-      (usage) => onUsage(AssistantUsageUpdated(requestIndex, usage)),
+      cacheExpiresAt: sentAt.add(PromptCachingClient.cacheLifetime),
+      onUsage: (usage) => onUsage(AssistantUsageUpdated(requestIndex, usage)),
     );
     return http.StreamedResponse(
       // `map` hands the cancellation over to the answer, which a generator
@@ -48,9 +52,11 @@ final class UsageMeteringClient extends http.BaseClient {
 /// Follows a streamed answer of the Messages API: its first event tells the
 /// input, its last one the output.
 final class _UsageReader {
-  _UsageReader(this._onUsage);
+  _UsageReader({required this.cacheExpiresAt, required this.onUsage});
 
-  final void Function(AssistantRequestUsage usage) _onUsage;
+  /// If the request turns out to use the cache.
+  final DateTime cacheExpiresAt;
+  final void Function(AssistantRequestUsage usage) onUsage;
 
   late final ByteConversionSink _bytes = const Utf8Decoder(allowMalformed: true)
       .startChunkedConversion(
@@ -86,19 +92,22 @@ final class _UsageReader {
       ..._usage,
       for (final MapEntry(:key, :value) in usage.entries) key: ?value,
     };
-    _onUsage(
+    final tokens = AssistantTokenUsage(
+      uncachedInputTokens: _count('input_tokens'),
+      cacheWriteTokens: _count('cache_creation_input_tokens'),
+      cacheReadTokens: _count('cache_read_input_tokens'),
+      outputTokens: _count('output_tokens'),
+      thinkingTokens: switch (_usage['output_tokens_details']) {
+        {'thinking_tokens': final int thinkingTokens} => thinkingTokens,
+        _ => null,
+      },
+    );
+    final usedTheCache = tokens.cacheWriteTokens + tokens.cacheReadTokens > 0;
+    onUsage(
       AssistantRequestUsage(
-        AssistantTokenUsage(
-          uncachedInputTokens: _count('input_tokens'),
-          cacheWriteTokens: _count('cache_creation_input_tokens'),
-          cacheReadTokens: _count('cache_read_input_tokens'),
-          outputTokens: _count('output_tokens'),
-          thinkingTokens: switch (_usage['output_tokens_details']) {
-            {'thinking_tokens': final int thinkingTokens} => thinkingTokens,
-            _ => null,
-          },
-        ),
+        tokens,
         isComplete: isComplete,
+        cacheExpiresAt: usedTheCache ? cacheExpiresAt : null,
       ),
     );
   }

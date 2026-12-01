@@ -64,7 +64,11 @@ final class AssistantTokenUsage {
 /// tools and reads their results.
 @immutable
 final class AssistantRequestUsage {
-  const AssistantRequestUsage(this.tokens, {required this.isComplete});
+  const AssistantRequestUsage(
+    this.tokens, {
+    required this.isComplete,
+    this.cacheExpiresAt,
+  });
 
   final AssistantTokenUsage tokens;
 
@@ -72,12 +76,18 @@ final class AssistantRequestUsage {
   /// is exact, but its output is only what was known when it started.
   final bool isComplete;
 
+  /// The provider keeps what this request wrote to its cache, or read from it,
+  /// at least until then, and longer if another request reads it meanwhile.
+  /// `null` when the request did not use the cache.
+  final DateTime? cacheExpiresAt;
+
   @override
   bool operator ==(Object other) =>
       other is AssistantRequestUsage &&
       other.tokens == tokens &&
-      other.isComplete == isComplete;
+      other.isComplete == isComplete &&
+      other.cacheExpiresAt == cacheExpiresAt;
 
   @override
-  int get hashCode => Object.hash(tokens, isComplete);
+  int get hashCode => Object.hash(tokens, isComplete, cacheExpiresAt);
 }
