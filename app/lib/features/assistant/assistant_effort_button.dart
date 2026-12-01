@@ -12,6 +12,10 @@ import 'assistant_chat.dart';
 class AssistantEffortButton extends ConsumerWidget {
   const AssistantEffortButton({super.key});
 
+  /// Below it, the name of the effort would be cut, and "Effort : m…" could be
+  /// two of them.
+  static const double _narrowestWithPrefix = 144;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final model = ref.watch(chosenAssistantModelProvider);
@@ -23,11 +27,15 @@ class AssistantEffortButton extends ConsumerWidget {
     return Popover(
       width: 260,
       above: true,
-      anchorBuilder: (context, toggle, isOpen) => DropButton(
-        tooltip: 'Effort',
-        label: 'Effort : ${_effortLabel(chosenEffort).toLowerCase()}',
-        color: AppColors.textSubtle,
-        onPressed: toggle,
+      anchorBuilder: (context, toggle, isOpen) => LayoutBuilder(
+        builder: (context, constraints) => DropButton(
+          tooltip: 'Effort',
+          label: constraints.maxWidth < _narrowestWithPrefix
+              ? _effortLabel(chosenEffort)
+              : 'Effort : ${_effortLabel(chosenEffort).toLowerCase()}',
+          color: AppColors.textSubtle,
+          onPressed: toggle,
+        ),
       ),
       panelBuilder: (context, close) => Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,

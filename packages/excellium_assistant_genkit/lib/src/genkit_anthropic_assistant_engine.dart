@@ -18,6 +18,7 @@ final class GenkitAnthropicAssistantEngine implements AssistantEngine {
   const GenkitAnthropicAssistantEngine({
     this.runsInBrowser = false,
     this.createHttpClient = http.Client.new,
+    this.clock = DateTime.now,
   });
 
   /// Anthropic's API refuses the requests of a web page unless they carry a
@@ -27,6 +28,9 @@ final class GenkitAnthropicAssistantEngine implements AssistantEngine {
   /// One client per reply, closed with it. Replaced in tests by a client that
   /// answers in place of Anthropic.
   final http.Client Function() createHttpClient;
+
+  /// Replaced in tests, which decide what time it is.
+  final DateTime Function() clock;
 
   @override
   List<AssistantModel> get models => const [
@@ -166,7 +170,7 @@ final class _GenkitAnthropicConversation implements AssistantConversation {
     CancellationController cancellation,
   ) async {
     void emit(AssistantEvent event) {
-      if (!cancellation.isCancelled && !events.isClosed) events.add(event);
+      if (!cancellation.isCancelled) events.add(event);
     }
 
     // Created inside the `try`: a client that cannot be made is a failure of
@@ -177,6 +181,7 @@ final class _GenkitAnthropicConversation implements AssistantConversation {
       httpClient = UsageMeteringClient(
         PromptCachingClient(engine.createHttpClient()),
         onUsage: emit,
+        clock: engine.clock,
       );
       genkit = engine._createGenkit(apiKey: apiKey, httpClient: httpClient);
       final reply = genkit.generateStream<String, AnthropicOptions>(

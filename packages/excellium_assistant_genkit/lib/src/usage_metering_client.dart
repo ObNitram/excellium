@@ -8,17 +8,22 @@ import 'prompt_caching_client.dart';
 /// Reads what each request consumed as its answer goes by: Genkit's plugin
 /// leaves out everything that concerns the cache.
 final class UsageMeteringClient extends http.BaseClient {
-  UsageMeteringClient(this._inner, {required this.onUsage});
+  UsageMeteringClient(
+    this._inner, {
+    required this.onUsage,
+    this.clock = DateTime.now,
+  });
 
   final http.Client _inner;
   final void Function(AssistantUsageUpdated event) onUsage;
+  final DateTime Function() clock;
 
   /// Refused requests are not counted: they consume nothing.
   int _answeredRequestCount = 0;
 
   @override
   Future<http.StreamedResponse> send(http.BaseRequest request) async {
-    final sentAt = DateTime.now();
+    final sentAt = clock();
     final response = await _inner.send(request);
     if (response.statusCode != 200 || !request.url.path.endsWith('/messages')) {
       return response;
@@ -32,7 +37,7 @@ final class UsageMeteringClient extends http.BaseClient {
       // `map` hands the cancellation over to the answer, which a generator
       // would only do at the next piece.
       response.stream.map((bytes) {
-        reader.read(bytes);
+        reader.bytes.add(bytes);
         return bytes;
       }),
       response.statusCode,
@@ -58,24 +63,24 @@ final class _UsageReader {
   final DateTime cacheExpiresAt;
   final void Function(AssistantRequestUsage usage) onUsage;
 
-  late final ByteConversionSink _bytes = const Utf8Decoder(allowMalformed: true)
+  late final ByteConversionSink bytes = const Utf8Decoder(allowMalformed: true)
       .startChunkedConversion(
         const LineSplitter().startChunkedConversion(_LineSink(_readLine)),
       );
 
   Map<String, Object?> _usage = const {};
 
-  /// What cannot be read is not counted: the reply goes on regardless.
-  void read(List<int> bytes) {
-    try {
-      _bytes.add(bytes);
-    } catch (_) {}
-  }
-
   void _readLine(String line) {
     const prefix = 'data:';
     if (!line.startsWith(prefix) || !line.contains('"usage"')) return;
-    switch (jsonDecode(line.substring(prefix.length))) {
+    final Object? event;
+    try {
+      event = jsonDecode(line.substring(prefix.length));
+    } on FormatException {
+      // Not counted: the reply goes on, and so do the next lines.
+      return;
+    }
+    switch (event) {
       case {
         'type': 'message_start',
         'message': {'usage': final Map<String, Object?> usage},

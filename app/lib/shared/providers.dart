@@ -9,6 +9,9 @@ final storeProvider = Provider<ExcelliumStore>(
   ),
 );
 
+/// Replaced in tests, which decide what time it is.
+final clockProvider = Provider<DateTime Function()>((ref) => DateTime.now);
+
 /// Provided at startup, like the store.
 final formulaEngineProvider = Provider<FormulaEngine>(
   (ref) => throw UnimplementedError(

@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../app/theme.dart';
 import '../../shared/app_icons.dart';
+import '../../shared/providers.dart';
 import 'assistant_chat.dart';
 
 /// How many minutes the next message can still read the conversation from the
@@ -33,14 +34,15 @@ class AssistantCacheTimer extends ConsumerWidget {
             'hors cache.',
       );
     }
-    return _RemainingMinutes(expiresAt);
+    return _RemainingMinutes(expiresAt, clock: ref.watch(clockProvider));
   }
 }
 
 class _RemainingMinutes extends StatefulWidget {
-  const _RemainingMinutes(this.expiresAt);
+  const _RemainingMinutes(this.expiresAt, {required this.clock});
 
   final DateTime expiresAt;
+  final DateTime Function() clock;
 
   @override
   State<_RemainingMinutes> createState() => _RemainingMinutesState();
@@ -86,7 +88,7 @@ class _RemainingMinutesState extends State<_RemainingMinutes> {
   }
 
   int? _readClock() {
-    final remaining = widget.expiresAt.difference(DateTime.now());
+    final remaining = widget.expiresAt.difference(widget.clock());
     return remaining > Duration.zero ? remaining.inMinutes : null;
   }
 
