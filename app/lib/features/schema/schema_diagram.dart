@@ -8,21 +8,24 @@ import 'package:material_ui/material_ui.dart';
 import '../../app/theme.dart';
 import '../../shared/app_icons.dart';
 import '../../shared/controls.dart';
+import '../../shared/double_tap.dart';
 import '../../shared/pixel_lines.dart';
 import '../../shared/popover.dart';
-import '../grid/column_type_ui.dart';
 import 'schema_layout.dart';
+import 'schema_links.dart';
 import 'schema_model.dart';
 import 'schema_providers.dart';
+import 'schema_table_box.dart';
 
 /// The workbook drawn as a UML class diagram, in place of the sheets: one box
 /// per sheet with its columns and their types, and one line per Reference
 /// column, from the column to the sheet it is linked to.
 ///
-/// The workbook cannot be changed from here, but the diagram can be arranged:
-/// a table is moved by dragging it, the whole diagram by dragging its
+/// A table is moved by dragging it, the whole diagram by dragging its
 /// background, and the zoom follows the wheel, a pinch, the buttons, the
-/// Affichage menu and its shortcuts.
+/// Affichage menu and its shortcuts. The simplest changes are made right
+/// here: a double-click on the name of a sheet or of a column renames it, and
+/// a click on a type opens the choice of types.
 class SchemaDiagram extends ConsumerStatefulWidget {
   const SchemaDiagram({super.key});
 
@@ -48,6 +51,12 @@ class _SchemaDiagramState extends ConsumerState<SchemaDiagram> {
 
   final _view = TransformationController();
 
+  /// The second of two close clicks on the same name starts renaming it. A
+  /// single click does nothing: it may be the start of a drag.
+  final _doubleTap = DoubleTap();
+  _Name? _lastNameTapped;
+  _Name? _renamedName;
+
   /// True until the diagram has been fitted to the window once: after that,
   /// the user is the one who moves it.
   bool _awaitsFirstFit = true;
@@ -59,7 +68,18 @@ class _SchemaDiagramState extends ConsumerState<SchemaDiagram> {
   @override
   void dispose() {
     _view.dispose();
+    _doubleTap.dispose();
     super.dispose();
+  }
+
+  void _onNameTap(_Name name) {
+    final completesADoubleTap = _doubleTap.tap() && _lastNameTapped == name;
+    _lastNameTapped = name;
+    if (completesADoubleTap) setState(() => _renamedName = name);
+  }
+
+  void _stopRenaming() {
+    if (mounted) setState(() => _renamedName = null);
   }
 
   /// Every table in view, centered, never larger than life.
@@ -230,6 +250,40 @@ class _SchemaDiagramState extends ConsumerState<SchemaDiagram> {
         );
   }
 
+  /// A drag that starts on a table moves the table; one that starts on the
+  /// background moves the diagram.
+  Widget _buildTable(
+    WorkbookSchema schema,
+    SchemaTable table,
+    Map<SheetId, Rect> frames,
+  ) {
+    final sheetId = table.sheet.id;
+    final renamedHere = _renamedName?.sheetId == sheetId ? _renamedName : null;
+    return MouseRegion(
+      cursor: SystemMouseCursors.grab,
+      child: GestureDetector(
+        // The table follows the pointer from where it was pressed, not from
+        // where the drag was recognized.
+        dragStartBehavior: DragStartBehavior.down,
+        // While one of its names is typed, a drag selects text in the field.
+        onPanStart: renamedHere == null ? (_) => _startMoving(frames) : null,
+        onPanUpdate: renamedHere == null
+            ? (drag) => _move(sheetId, frames[sheetId]!.size, drag.delta)
+            : null,
+        child: SchemaTableBox(
+          schema: schema,
+          table: table,
+          renamesSheet: renamedHere != null && renamedHere.columnId == null,
+          renamedColumnId: renamedHere?.columnId,
+          onSheetNameTap: () => _onNameTap((sheetId: sheetId, columnId: null)),
+          onColumnNameTap: (column) =>
+              _onNameTap((sheetId: sheetId, columnId: column.id)),
+          onRenamingDone: _stopRenaming,
+        ),
+      ),
+    );
+  }
+
   Widget _buildDiagram(
     BuildContext context,
     WorkbookSchema schema,
@@ -237,7 +291,7 @@ class _SchemaDiagramState extends ConsumerState<SchemaDiagram> {
   ) {
     final frames = _frames(schema, {
       for (final table in schema.tables)
-        table.sheet.id: _TableBox.sizeOf(context, schema, table),
+        table.sheet.id: SchemaTableBox.sizeOf(context, schema, table),
     });
     _viewport = viewport;
     _tablesBounds = frames.isEmpty ? Rect.zero : _boundsOf(frames.values);
@@ -261,7 +315,7 @@ class _SchemaDiagramState extends ConsumerState<SchemaDiagram> {
                 children: [
                   Positioned.fill(
                     child: CustomPaint(
-                      painter: _LinksPainter(
+                      painter: SchemaLinksPainter(
                         schema: schema,
                         frames: frames,
                         multiplicityStyle: DefaultTextStyle.of(context).style
@@ -275,20 +329,7 @@ class _SchemaDiagramState extends ConsumerState<SchemaDiagram> {
                     if (frames[table.sheet.id] case final frame?)
                       Positioned.fromRect(
                         rect: frame,
-                        // A drag that starts on a table moves the table; one
-                        // that starts on the background moves the diagram.
-                        child: MouseRegion(
-                          cursor: SystemMouseCursors.grab,
-                          child: GestureDetector(
-                            // The table follows the pointer from where it was
-                            // pressed, not from where the drag was recognized.
-                            dragStartBehavior: DragStartBehavior.down,
-                            onPanStart: (_) => _startMoving(frames),
-                            onPanUpdate: (drag) =>
-                                _move(table.sheet.id, frame.size, drag.delta),
-                            child: _TableBox(schema: schema, table: table),
-                          ),
-                        ),
+                        child: _buildTable(schema, table, frames),
                       ),
                 ],
               ),
@@ -304,6 +345,9 @@ class _SchemaDiagramState extends ConsumerState<SchemaDiagram> {
     );
   }
 }
+
+/// The name of a sheet, or of one of its columns.
+typedef _Name = ({SheetId sheetId, ColumnId? columnId});
 
 class _SchemaBar extends ConsumerWidget {
   const _SchemaBar({required this.schema});
@@ -335,7 +379,8 @@ class _SchemaBar extends ConsumerWidget {
           Expanded(
             child: Text(
               '$tableCount ${tableCount > 1 ? 'feuilles' : 'feuille'} · '
-              '$linkCount ${linkCount > 1 ? 'liens' : 'lien'} · lecture seule',
+              '$linkCount ${linkCount > 1 ? 'liens' : 'lien'} — double-clic '
+              'sur un nom pour le renommer, clic sur un type pour le changer',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
@@ -366,392 +411,11 @@ class _SchemaBar extends ConsumerWidget {
   }
 }
 
-/// The sizes the box of a table is drawn with, which the links need to start
-/// from the middle of an attribute.
-abstract final class _TableMetrics {
-  static const double nameHeight = 34;
-  static const double lineUnderName = 1;
-  static const double spaceAboveAttributes = 4;
-  static const double attributeHeight = 26;
-  static const double spaceBelowAttributes = 6;
-
-  static const double sidePadding = 12;
-  static const double iconSize = 14;
-  static const double spaceAfterIcon = 8;
-
-  static const double narrowestWidth = 180;
-  static const double widestWidth = 360;
-
-  static double heightFor(int attributeCount) =>
-      nameHeight +
-      lineUnderName +
-      spaceAboveAttributes +
-      attributeCount * attributeHeight +
-      spaceBelowAttributes;
-
-  /// From the top of the box.
-  static double middleOfAttribute(int index) =>
-      nameHeight +
-      lineUnderName +
-      spaceAboveAttributes +
-      index * attributeHeight +
-      attributeHeight / 2;
-}
-
-const _tableNameStyle = TextStyle(
-  fontSize: 13,
-  fontWeight: FontWeight.w600,
-  color: AppColors.text,
-);
-
-const _attributeStyle = TextStyle(fontSize: 13, color: AppColors.text);
-
 const _multiplicityStyle = TextStyle(
   fontSize: 11,
   fontWeight: FontWeight.w500,
   color: AppColors.textMuted,
 );
-
-/// A UML class: the name of the sheet, then one attribute per column, written
-/// "name : type".
-class _TableBox extends StatelessWidget {
-  const _TableBox({required this.schema, required this.table});
-
-  final WorkbookSchema schema;
-  final SchemaTable table;
-
-  static String _attributeText(WorkbookSchema schema, ColumnDef column) =>
-      '${column.label} : ${schema.typeLabel(column)}';
-
-  /// Wide enough for its longest line, within limits; a longer line is cut.
-  static Size sizeOf(
-    BuildContext context,
-    WorkbookSchema schema,
-    SchemaTable table,
-  ) {
-    final defaultStyle = DefaultTextStyle.of(context).style;
-    double widthOf(String text, TextStyle style) {
-      final painter = TextPainter(
-        text: TextSpan(text: text, style: defaultStyle.merge(style)),
-        textDirection: Directionality.of(context),
-        textScaler: MediaQuery.textScalerOf(context),
-        maxLines: 1,
-      )..layout();
-      final width = painter.width;
-      painter.dispose();
-      return width;
-    }
-
-    var width = widthOf(table.sheet.name, _tableNameStyle);
-    for (final column in table.columns) {
-      width = math.max(
-        width,
-        _TableMetrics.iconSize +
-            _TableMetrics.spaceAfterIcon +
-            widthOf(_attributeText(schema, column), _attributeStyle),
-      );
-    }
-    return Size(
-      (width + 2 * _TableMetrics.sidePadding)
-          .clamp(_TableMetrics.narrowestWidth, _TableMetrics.widestWidth)
-          .ceilToDouble(),
-      _TableMetrics.heightFor(table.columns.length),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Semantics(
-      container: true,
-      label: 'Table ${table.sheet.name}',
-      child: Container(
-        clipBehavior: Clip.antiAlias,
-        decoration: BoxDecoration(
-          color: AppColors.surface,
-          borderRadius: BorderRadius.circular(8),
-          boxShadow: AppShadows.card,
-        ),
-        // Drawn on top, so that the frame takes no room from the lines.
-        foregroundDecoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: AppColors.headerLine),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Container(
-              height: _TableMetrics.nameHeight,
-              color: AppColors.accentTint8,
-              alignment: Alignment.centerLeft,
-              padding: const EdgeInsets.symmetric(
-                horizontal: _TableMetrics.sidePadding,
-              ),
-              child: Text(
-                table.sheet.name,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: _tableNameStyle,
-              ),
-            ),
-            const SizedBox(
-              height: _TableMetrics.lineUnderName,
-              child: ColoredBox(color: AppColors.headerLine),
-            ),
-            const SizedBox(height: _TableMetrics.spaceAboveAttributes),
-            for (final column in table.columns)
-              SizedBox(
-                height: _TableMetrics.attributeHeight,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: _TableMetrics.sidePadding,
-                  ),
-                  child: Row(
-                    children: [
-                      AppIcon(
-                        column.type.icon,
-                        size: _TableMetrics.iconSize,
-                        color: AppColors.textMuted,
-                      ),
-                      const SizedBox(width: _TableMetrics.spaceAfterIcon),
-                      Expanded(
-                        child: Text.rich(
-                          TextSpan(
-                            children: [
-                              TextSpan(text: column.label),
-                              TextSpan(
-                                text: ' : ${schema.typeLabel(column)}',
-                                style: const TextStyle(
-                                  color: AppColors.textMuted,
-                                ),
-                              ),
-                            ],
-                          ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: _attributeStyle,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-/// One UML association per Reference column: a line from the attribute to the
-/// name of the linked table, with an open arrow on that side and the
-/// multiplicity at each end.
-class _LinksPainter extends CustomPainter {
-  _LinksPainter({
-    required this.schema,
-    required this.frames,
-    required this.multiplicityStyle,
-    required this.textDirection,
-    required this.textScaler,
-  });
-
-  final WorkbookSchema schema;
-
-  /// Where each table is drawn.
-  final Map<SheetId, Rect> frames;
-  final TextStyle multiplicityStyle;
-  final TextDirection textDirection;
-  final TextScaler textScaler;
-
-  static const double _arrowLength = 9;
-  static const double _arrowHalfWidth = 4.5;
-
-  /// A link runs straight next to each table, long enough for the
-  /// multiplicity written above it, and curves in between.
-  static const double _straightOutOfAttribute = 18;
-  static const double _straightIntoTable = 42;
-  static const double _shortestBend = 36;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final line = Paint()
-      ..color = AppColors.fieldBorder
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.25
-      ..strokeCap = StrokeCap.round
-      ..strokeJoin = StrokeJoin.round;
-
-    final routes = [
-      for (final link in schema.links)
-        if ((frames[link.from], frames[link.to]) case (final from?, final to?))
-          _route(link, from, to),
-    ];
-    // Links that reach a table by the same side end at the same point. When
-    // both multiplicities meet there, one goes above the line and the other
-    // below; alike, they are written once.
-    final multiplicitiesAtEnd = <Offset, Set<String>>{};
-    for (final route in routes) {
-      multiplicitiesAtEnd
-          .putIfAbsent(route.end, () => {})
-          .add(route.multiplicityOfLinkedRows);
-    }
-    final written = <(Offset, String)>{};
-
-    for (final route in routes) {
-      final curveStart = route.start.translate(
-        route.leaving * _straightOutOfAttribute,
-        0,
-      );
-      final curveEnd = route.end.translate(
-        -route.arriving * _straightIntoTable,
-        0,
-      );
-      final bend = math.max(
-        _shortestBend,
-        (curveEnd.dx - curveStart.dx).abs() / 2,
-      );
-      canvas.drawPath(
-        Path()
-          ..moveTo(route.start.dx, route.start.dy)
-          ..lineTo(curveStart.dx, curveStart.dy)
-          ..cubicTo(
-            curveStart.dx + route.leaving * bend,
-            curveStart.dy,
-            curveEnd.dx - route.arriving * bend,
-            curveEnd.dy,
-            curveEnd.dx,
-            curveEnd.dy,
-          )
-          ..lineTo(route.end.dx, route.end.dy),
-        line,
-      );
-      canvas.drawPath(
-        Path()
-          ..moveTo(
-            route.end.dx - route.arriving * _arrowLength,
-            route.end.dy - _arrowHalfWidth,
-          )
-          ..lineTo(route.end.dx, route.end.dy)
-          ..lineTo(
-            route.end.dx - route.arriving * _arrowLength,
-            route.end.dy + _arrowHalfWidth,
-          ),
-        line,
-      );
-
-      _paintMultiplicity(
-        canvas,
-        multiplicityOfReferringRows,
-        besideTable: route.start,
-        awayFromTable: route.leaving,
-        above: true,
-      );
-      final multiplicity = route.multiplicityOfLinkedRows;
-      if (written.add((route.end, multiplicity))) {
-        _paintMultiplicity(
-          canvas,
-          multiplicity,
-          // Past the arrow, on the side the link comes from.
-          besideTable: route.end.translate(-route.arriving * _arrowLength, 0),
-          awayFromTable: -route.arriving,
-          above:
-              multiplicitiesAtEnd[route.end]!.length == 1 ||
-              multiplicity == multiplicityOfLinkedRows(Cardinality.one),
-        );
-      }
-    }
-  }
-
-  /// From the middle of the attribute to the middle of the name of the linked
-  /// table, by the sides that face each other.
-  _LinkRoute _route(SchemaLink link, Rect from, Rect to) {
-    final startHeight =
-        from.top + _TableMetrics.middleOfAttribute(link.attributeIndex);
-    final endHeight = to.top + _TableMetrics.nameHeight / 2;
-    final multiplicity = multiplicityOfLinkedRows(link.cardinality);
-    if (to.left >= from.right) {
-      return (
-        start: Offset(from.right, startHeight),
-        end: Offset(to.left, endHeight),
-        leaving: 1,
-        arriving: 1,
-        multiplicityOfLinkedRows: multiplicity,
-      );
-    }
-    if (to.right <= from.left) {
-      return (
-        start: Offset(from.left, startHeight),
-        end: Offset(to.right, endHeight),
-        leaving: -1,
-        arriving: -1,
-        multiplicityOfLinkedRows: multiplicity,
-      );
-    }
-    // One above the other: the link goes around them, by the side the linked
-    // table leans to.
-    if (to.center.dx >= from.center.dx) {
-      return (
-        start: Offset(from.right, startHeight),
-        end: Offset(to.right, endHeight),
-        leaving: 1,
-        arriving: -1,
-        multiplicityOfLinkedRows: multiplicity,
-      );
-    }
-    return (
-      start: Offset(from.left, startHeight),
-      end: Offset(to.left, endHeight),
-      leaving: -1,
-      arriving: 1,
-      multiplicityOfLinkedRows: multiplicity,
-    );
-  }
-
-  /// Next to the table the link touches, just above or below the link.
-  void _paintMultiplicity(
-    Canvas canvas,
-    String text, {
-    required Offset besideTable,
-    required double awayFromTable,
-    required bool above,
-  }) {
-    final painter = TextPainter(
-      text: TextSpan(text: text, style: multiplicityStyle),
-      textDirection: textDirection,
-      textScaler: textScaler,
-    )..layout();
-    const gapBesideTable = 5.0;
-    const gapAlongLink = 2.0;
-    painter.paint(
-      canvas,
-      Offset(
-        awayFromTable > 0
-            ? besideTable.dx + gapBesideTable
-            : besideTable.dx - gapBesideTable - painter.width,
-        above
-            ? besideTable.dy - painter.height - gapAlongLink
-            : besideTable.dy + gapAlongLink,
-      ),
-    );
-    painter.dispose();
-  }
-
-  @override
-  bool shouldRepaint(_LinksPainter old) =>
-      old.schema != schema ||
-      old.frames != frames ||
-      old.multiplicityStyle != multiplicityStyle ||
-      old.textScaler != textScaler;
-}
-
-/// [leaving] and [arriving] are +1 when the link leaves its attribute, or
-/// reaches the linked table, heading right, and -1 heading left.
-typedef _LinkRoute = ({
-  Offset start,
-  Offset end,
-  double leaving,
-  double arriving,
-  String multiplicityOfLinkedRows,
-});
 
 class _ZoomButtons extends StatelessWidget {
   const _ZoomButtons({required this.view, required this.onCommand});

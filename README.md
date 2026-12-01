@@ -147,10 +147,13 @@ Le bouton « Schéma » de la barre de titre, ou Affichage → Schéma du classe
 - chaque colonne Référence liée à une feuille est une association : un trait part de la colonne et arrive, par une flèche, sur le nom de la table liée. Les multiplicités sont écrites aux deux bouts : `*` du côté de la colonne (plusieurs lignes peuvent viser la même), `0..1` ou `*` du côté de la table liée, selon que la relation est 1 – n ou n – n. Le type de la colonne reprend la table liée et cette multiplicité : « Responsable : Équipe [0..1] » ;
 - une colonne Référence qui n'est pas encore liée reste un simple attribut, « Référence (non liée) ».
 
-Le classeur ne se modifie pas depuis le diagramme, qui le suit : il se redessine quand une feuille ou une colonne change, y compris quand c'est l'assistant qui la modifie. Un clic sur un onglet ramène à la feuille.
+Le diagramme suit le classeur : il se redessine quand une feuille ou une colonne change, y compris quand c'est l'assistant qui la modifie. Un clic sur un onglet ramène à la feuille.
 
+- **Modifier** : les changements les plus simples se font sur place. Un double-clic sur le nom d'une table ou d'une colonne le remplace par un champ, comme dans la grille (Entrée ou un clic ailleurs enregistre, Échap abandonne). Un clic sur un type ouvre le choix des types de la grille ; choisir Référence y laisse choisir la feuille liée et la relation, et le lien apparaît aussitôt. Ces modifications passent par `WorkbookService` : Ctrl+Z les annule. Le reste (ajouter ou supprimer, écrire une formule) se fait dans les feuilles.
 - **Déplacer** : on fait glisser une table pour la placer où l'on veut, et le fond pour déplacer tout le diagramme.
 - **Zoomer** : à la molette, par pincement, avec les boutons en bas à droite (qui affichent le zoom, et dont l'un recadre le diagramme dans la fenêtre), ou avec les commandes habituelles, qui s'appliquent au diagramme tant qu'il est affiché : Affichage → Zoom avant, Zoom arrière, Taille réelle, et Ctrl++, Ctrl+-, Ctrl+0.
+
+Les pièces sans interface du diagramme sont à part, et testées seules : ce qu'il montre (`schema_model.dart`), où il place les tables (`schema_layout.dart`), par où passe un lien (`schema_links.dart`).
 
 Tant qu'aucune table n'a été déplacée, le placement est calculé (`app/lib/features/schema/schema_layout.dart`) : les tables liées entre elles forment un groupe, disposé en colonnes de gauche à droite, chaque table à gauche de celles qu'elle référence ; les groupes se suivent dans l'ordre des onglets et passent à la ligne comme des mots. Dès qu'une table est déplacée, toutes gardent leur place, pour qu'aucune ne bouge toute seule ; une feuille ajoutée ensuite se range à droite des autres. « Disposition automatique » revient au placement calculé. La disposition choisie est gardée le temps de la session : elle n'est pas enregistrée dans le classeur.
 
@@ -435,7 +438,7 @@ Fait :
 - dans le kanban, création d'une carte (une ligne) dans une étape et d'une étape (une catégorie de la colonne) ;
 - enregistrer une copie du classeur dans un fichier `.excellium` et ouvrir un tel fichier (menu Fichier) ;
 - persistance SQLite, avec migration du schéma, sur le bureau comme dans un navigateur ;
-- schéma du classeur : diagramme UML des feuilles, de leurs colonnes et des liens entre feuilles, dont on déplace les tables et que l'on zoome, sans pouvoir y modifier le classeur (voir « Schéma du classeur ») ;
+- schéma du classeur : diagramme UML des feuilles, de leurs colonnes et des liens entre feuilles, dont on déplace les tables, que l'on zoome, et où l'on renomme une table ou une colonne et change le type d'une colonne (voir « Schéma du classeur ») ;
 - assistant : conversation avec un modèle d'Anthropic qui décrit le classeur, crée, renomme et supprime feuilles, colonnes et lignes, lie une colonne à une autre feuille et remplit ses cellules, modifie et met en forme des cellules, écrit des formules et des cases de calcul, trie, filtre et regroupe la vue ; il tient compte de la sélection et demande confirmation avant de supprimer (voir « Assistant »).
 
 Pas encore fait :
@@ -446,4 +449,4 @@ Pas encore fait :
 - formules : pas de texte, de condition (`Si`) ni de référence d'une case de calcul à une autre ; la hauteur du volet de calcul et les groupes repliés ne sont pas mémorisés d'une session à l'autre ;
 - import et export vers d'autres formats (CSV, tableur) ;
 - assistant : pas d'outil pour déplacer ou masquer des colonnes, changer d'affichage (kanban, calendrier) ni écrire le calcul des lignes de regroupement ; les réponses s'affichent en texte brut ;
-- schéma du classeur : la disposition des tables n'est pas enregistrée d'une session à l'autre, et le diagramme ne s'exporte pas en image.
+- schéma du classeur : on n'y ajoute ni ne supprime de table ou de colonne ; la disposition des tables n'est pas enregistrée d'une session à l'autre, et le diagramme ne s'exporte pas en image.

@@ -150,14 +150,14 @@ SchemaLayout _layOutGroup(
   final columnNumbers = columns.keys.toList()..sort();
   for (final number in columnNumbers) {
     final tables = columns[number]!;
+    // Never empty: a table is in a column past the first because one of its
+    // referrers is in the column just before, which is already placed.
     double averageRowOfReferrers(SheetId sheetId) {
       final rows = [
         for (final referrer in referringTo[sheetId] ?? const <SheetId>{})
           ?rowOf[referrer],
       ];
-      return rows.isEmpty
-          ? tabOrder[sheetId]!.toDouble()
-          : rows.reduce((a, b) => a + b) / rows.length;
+      return rows.reduce((a, b) => a + b) / rows.length;
     }
 
     if (number > columnNumbers.first) {
