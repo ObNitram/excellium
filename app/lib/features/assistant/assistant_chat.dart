@@ -100,7 +100,8 @@ class ChosenAssistantModel extends Notifier<AssistantModel> {
   void choose(AssistantModel model) => state = model;
 }
 
-/// Only kept for the session. Each model starts on its own default.
+/// Only kept for the session. Each model starts on its own default, and a
+/// reopened conversation on the effort of its last message.
 final chosenAssistantEffortProvider =
     NotifierProvider<ChosenAssistantEffort, AssistantEffort?>(
       ChosenAssistantEffort.new,
@@ -314,6 +315,7 @@ class AssistantChat extends Notifier<AssistantChatState> {
     if (saved == null || !ref.mounted) return;
 
     _leaveShownConversation();
+    final entries = decodeChatTranscript(saved.transcript);
     final model = ref
         .read(assistantEngineProvider)
         .models
@@ -327,11 +329,14 @@ class AssistantChat extends Notifier<AssistantChatState> {
       _memoryOfReopenedConversation = saved.modelMemory;
       _nextMessageResumesPastConversation = true;
       ref.read(chosenAssistantModelProvider.notifier).choose(model);
+      // After the model, whose choice brings its default effort back. With
+      // another effort, what the provider cached would be lost.
+      final effort = entries.whereType<AssistantReply>().lastOrNull?.effort;
+      if (effort != null && model.efforts.contains(effort)) {
+        ref.read(chosenAssistantEffortProvider.notifier).choose(effort);
+      }
     }
-    state = AssistantChatState(
-      entries: decodeChatTranscript(saved.transcript),
-      conversationId: id,
-    );
+    state = AssistantChatState(entries: entries, conversationId: id);
   }
 
   /// Removes a conversation from the history for good. The one on screen goes

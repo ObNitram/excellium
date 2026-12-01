@@ -216,7 +216,7 @@ Le plugin ne rend pas non plus ce qui vient du cache : `UsageMeteringClient` lit
 Le bouton « Historique des conversations » du panneau liste les conversations passées, la plus récemment utilisée en premier, sous leur première demande, avec leur date et leur modèle. En choisir une la réaffiche, et le message suivant la continue.
 
 - Une conversation entre dans l'historique à la fin de chaque réponse, y compris une réponse arrêtée ou en échec, et quand on la quitte pendant qu'une réponse s'écrit.
-- Elle se reprend avec le modèle qui l'a produite, que la réouverture rétablit, et ce modèle retrouve tout ce dont il se souvenait, appels d'outils compris. Si ce modèle n'est plus proposé, la conversation se relit et continue avec le modèle choisi, qui n'en sait rien.
+- Elle se reprend avec le modèle qui l'a produite et l'effort de son dernier message, que la réouverture rétablit, et ce modèle retrouve tout ce dont il se souvenait, appels d'outils compris. Si ce modèle n'est plus proposé, la conversation se relit et continue avec le modèle choisi, qui n'en sait rien.
 - Le classeur a pu changer entre-temps : le premier message après une réouverture part précédé d'un bloc `<conversation_resumed>`, que les consignes expliquent au modèle, pour qu'il relise le classeur avant de s'y fier.
 - Une réponse interrompue reste affichée telle qu'elle était, mais le modèle ne se souvient que des échanges menés à leur terme.
 - La corbeille de chaque ligne supprime la conversation, après une confirmation qui annonce que c'est définitif : contrairement aux suppressions du classeur, Ctrl+Z ne la fait pas revenir. Supprimer la conversation affichée arrête sa réponse en cours et repart sur une nouvelle conversation.

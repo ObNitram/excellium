@@ -4,8 +4,10 @@ import 'package:excellium_app/app/theme.dart';
 import 'package:excellium_app/features/assistant/api_key_store.dart';
 import 'package:excellium_app/features/assistant/assistant_cache_timer.dart';
 import 'package:excellium_app/features/assistant/assistant_chat.dart';
+import 'package:excellium_app/features/assistant/chat_transcript.dart';
 import 'package:excellium_app/shared/app_icons.dart';
 import 'package:excellium_assistant/excellium_assistant.dart';
+import 'package:excellium_core/excellium_core.dart';
 import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -243,6 +245,179 @@ void main() {
       await askAndWait(tester, 'Deux');
 
       expect(engine.turns.last.effort, AssistantEffort.low);
+    });
+
+    group('rouvrir une conversation', () {
+      String shownEffort(WidgetTester tester) =>
+          shownOn(tester, find.byTooltip('Effort'));
+
+      /// As saved by a past session.
+      Future<void> save(
+        String title, {
+        required AssistantReply reply,
+        String modelId = 'opus',
+      }) => book.store.assistantConversations.saveConversation(
+        SavedAssistantConversation(
+          summary: AssistantConversationSummary(
+            id: AssistantConversationId(title),
+            title: title,
+            lastMessageAt: noon,
+            modelId: modelId,
+          ),
+          transcript: encodeChatTranscript([UserMessage(title), reply]),
+          modelMemory: '[]',
+        ),
+      );
+
+      testWidgets('rétablit l\'effort de son dernier message, et le suivant '
+          'part avec', (tester) async {
+        await open(tester);
+        await chooseEffort(tester, 'Faible');
+        await askAndWait(tester, 'Un');
+        await chooseEffort(tester, 'Maximal');
+        await askAndWait(tester, 'Deux');
+        await startNewConversation(tester);
+        await chooseEffort(tester, 'Élevé');
+        await askAndWait(tester, 'Ailleurs');
+
+        await reopen(tester, 'Un');
+        expect(shownEffort(tester), 'Effort : maximal');
+        await askAndWait(tester, 'Trois');
+        expect(engine.turns.last.effort, AssistantEffort.maximum);
+
+        await reopen(tester, 'Ailleurs');
+        expect(shownEffort(tester), 'Effort : élevé');
+      });
+
+      testWidgets('dans une nouvelle session aussi, ce qui garde son cache', (
+        tester,
+      ) async {
+        engine.reply = (turn) => Stream.value(
+          usage(
+            0,
+            written: 7000,
+            cacheExpiresAt: noon.add(const Duration(minutes: 4, seconds: 30)),
+          ),
+        );
+        await open(tester);
+        await chooseEffort(tester, 'Maximal');
+        await askAndWait(tester, 'Un');
+
+        await openInANewSession(tester);
+        expect(shownEffort(tester), 'Effort : moyen');
+        await reopen(tester, 'Un');
+
+        expect(shownEffort(tester), 'Effort : maximal');
+        expect(
+          find.descendant(
+            of: find.byType(AssistantCacheTimer),
+            matching: find.text('4m'),
+          ),
+          findsOneWidget,
+        );
+      });
+
+      testWidgets('rétablit l\'effort avec le modèle, même différents tous les '
+          'deux de ce qui est choisi', (tester) async {
+        await open(tester);
+        await chooseModel(tester, ScriptedAssistantEngine.sonnet);
+        await chooseEffort(tester, 'Faible');
+        await askAndWait(tester, 'Avec Sonnet');
+        await chooseModel(tester, ScriptedAssistantEngine.opus);
+        await chooseEffort(tester, 'Très élevé');
+
+        await reopen(tester, 'Avec Sonnet');
+        expect(shownEffort(tester), 'Effort : faible');
+        await askAndWait(tester, 'Suite');
+
+        expect(engine.turns.last.model, ScriptedAssistantEngine.sonnet);
+        expect(engine.turns.last.effort, AssistantEffort.low);
+      });
+
+      testWidgets('une réponse en échec compte : c\'est le dernier effort '
+          'choisi', (tester) async {
+        engine.reply = (turn) => turn.userText == 'Un'
+            ? const Stream.empty()
+            : Stream.error(
+                const AssistantFailure(AssistantFailureKind.unreachable),
+              );
+        await open(tester);
+        await askAndWait(tester, 'Un');
+        await chooseEffort(tester, 'Faible');
+        await askAndWait(tester, 'Deux');
+        await startNewConversation(tester);
+        await chooseEffort(tester, 'Maximal');
+
+        await reopen(tester, 'Un');
+
+        expect(shownEffort(tester), 'Effort : faible');
+      });
+
+      testWidgets('sans effort enregistré, celui qui est choisi reste', (
+        tester,
+      ) async {
+        await save(
+          'Ancienne',
+          reply: const AssistantReply(parts: [ReplyText('Bonjour.')]),
+        );
+        await open(tester);
+        await chooseEffort(tester, 'Faible');
+
+        await reopen(tester, 'Ancienne');
+
+        expect(shownEffort(tester), 'Effort : faible');
+      });
+
+      testWidgets('un effort que le modèle ne propose plus laisse celui qui '
+          'est choisi', (tester) async {
+        engine.models = const [
+          AssistantModel(
+            id: 'opus',
+            label: 'Claude Opus 5.5',
+            efforts: [AssistantEffort.low, AssistantEffort.medium],
+            defaultEffort: AssistantEffort.medium,
+          ),
+        ];
+        await save(
+          'Ancienne',
+          reply: const AssistantReply(effort: AssistantEffort.maximum),
+        );
+        await open(tester);
+
+        await reopen(tester, 'Ancienne');
+
+        expect(shownEffort(tester), 'Effort : moyen');
+      });
+
+      testWidgets('un modèle qui n\'est plus proposé laisse le modèle et '
+          'l\'effort choisis', (tester) async {
+        await save(
+          'Ancienne',
+          modelId: 'claude-ancien',
+          reply: const AssistantReply(effort: AssistantEffort.maximum),
+        );
+        await open(tester);
+        await chooseEffort(tester, 'Faible');
+
+        await reopen(tester, 'Ancienne');
+
+        expect(shownEffort(tester), 'Effort : faible');
+      });
+
+      testWidgets('choisir celle déjà à l\'écran ne touche pas à l\'effort', (
+        tester,
+      ) async {
+        await open(tester);
+        await askAndWait(tester, 'Un');
+        await chooseEffort(tester, 'Maximal');
+
+        await tester.tap(find.byTooltip('Historique des conversations'));
+        await tester.pumpAndSettle();
+        await tester.tap(inPanel('Un'));
+        await tester.pumpAndSettle();
+
+        expect(shownEffort(tester), 'Effort : maximal');
+      });
     });
 
     testWidgets('un modèle dont l\'effort ne se règle pas n\'a pas de bouton, '
