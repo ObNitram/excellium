@@ -134,20 +134,31 @@ class _WorkbookScreenState extends ConsumerState<WorkbookScreen> {
       return KeyEventResult.ignored;
     }
     final key = event.logicalKey;
-    final zoom = ref.read(zoomProvider.notifier);
-    if (key == LogicalKeyboardKey.equal ||
-        key == LogicalKeyboardKey.add ||
-        key == LogicalKeyboardKey.numpadAdd) {
-      zoom.zoomIn();
-      return KeyEventResult.handled;
-    }
-    if (key == LogicalKeyboardKey.minus ||
-        key == LogicalKeyboardKey.numpadSubtract) {
-      zoom.zoomOut();
-      return KeyEventResult.handled;
-    }
-    if (key == LogicalKeyboardKey.digit0 || key == LogicalKeyboardKey.numpad0) {
-      zoom.reset();
+    final zoomCommand = switch (key) {
+      LogicalKeyboardKey.equal ||
+      LogicalKeyboardKey.add ||
+      LogicalKeyboardKey.numpadAdd => SchemaZoomCommand.zoomIn,
+      LogicalKeyboardKey.minus ||
+      LogicalKeyboardKey.numpadSubtract => SchemaZoomCommand.zoomOut,
+      LogicalKeyboardKey.digit0 ||
+      LogicalKeyboardKey.numpad0 => SchemaZoomCommand.actualSize,
+      _ => null,
+    };
+    if (zoomCommand != null) {
+      // The shortcuts zoom what is on screen: the diagram, or the sheet.
+      if (ref.read(schemaDiagramOpenProvider)) {
+        ref.read(schemaZoomRequestProvider.notifier).request(zoomCommand);
+      } else {
+        final zoom = ref.read(zoomProvider.notifier);
+        switch (zoomCommand) {
+          case SchemaZoomCommand.zoomIn:
+            zoom.zoomIn();
+          case SchemaZoomCommand.zoomOut:
+            zoom.zoomOut();
+          case SchemaZoomCommand.actualSize || SchemaZoomCommand.fitToWindow:
+            zoom.reset();
+        }
+      }
       return KeyEventResult.handled;
     }
     final undo = key == LogicalKeyboardKey.keyZ && !keyboard.isShiftPressed;

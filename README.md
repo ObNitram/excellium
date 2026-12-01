@@ -147,9 +147,12 @@ Le bouton « Schéma » de la barre de titre, ou Affichage → Schéma du classe
 - chaque colonne Référence liée à une feuille est une association : un trait part de la colonne et arrive, par une flèche, sur le nom de la table liée. Les multiplicités sont écrites aux deux bouts : `*` du côté de la colonne (plusieurs lignes peuvent viser la même), `0..1` ou `*` du côté de la table liée, selon que la relation est 1 – n ou n – n. Le type de la colonne reprend la table liée et cette multiplicité : « Responsable : Équipe [0..1] » ;
 - une colonne Référence qui n'est pas encore liée reste un simple attribut, « Référence (non liée) ».
 
-Le diagramme est en lecture seule et suit le classeur : il se redessine quand une feuille ou une colonne change, y compris quand c'est l'assistant qui la modifie. On le déplace en le faisant glisser, on le zoome à la molette, par pincement ou avec ses boutons, dont l'un le recadre dans la fenêtre. Un clic sur un onglet ramène à la feuille.
+Le classeur ne se modifie pas depuis le diagramme, qui le suit : il se redessine quand une feuille ou une colonne change, y compris quand c'est l'assistant qui la modifie. Un clic sur un onglet ramène à la feuille.
 
-Le placement est calculé (`app/lib/features/schema/schema_layout.dart`) : les tables liées entre elles forment un groupe, disposé en colonnes de gauche à droite, chaque table à gauche de celles qu'elle référence ; les groupes se suivent dans l'ordre des onglets et passent à la ligne comme des mots. La position des tables ne se règle pas à la main et n'est pas enregistrée.
+- **Déplacer** : on fait glisser une table pour la placer où l'on veut, et le fond pour déplacer tout le diagramme.
+- **Zoomer** : à la molette, par pincement, avec les boutons en bas à droite (qui affichent le zoom, et dont l'un recadre le diagramme dans la fenêtre), ou avec les commandes habituelles, qui s'appliquent au diagramme tant qu'il est affiché : Affichage → Zoom avant, Zoom arrière, Taille réelle, et Ctrl++, Ctrl+-, Ctrl+0.
+
+Tant qu'aucune table n'a été déplacée, le placement est calculé (`app/lib/features/schema/schema_layout.dart`) : les tables liées entre elles forment un groupe, disposé en colonnes de gauche à droite, chaque table à gauche de celles qu'elle référence ; les groupes se suivent dans l'ordre des onglets et passent à la ligne comme des mots. Dès qu'une table est déplacée, toutes gardent leur place, pour qu'aucune ne bouge toute seule ; une feuille ajoutée ensuite se range à droite des autres. « Disposition automatique » revient au placement calculé. La disposition choisie est gardée le temps de la session : elle n'est pas enregistrée dans le classeur.
 
 ## Assistant
 
@@ -432,7 +435,7 @@ Fait :
 - dans le kanban, création d'une carte (une ligne) dans une étape et d'une étape (une catégorie de la colonne) ;
 - enregistrer une copie du classeur dans un fichier `.excellium` et ouvrir un tel fichier (menu Fichier) ;
 - persistance SQLite, avec migration du schéma, sur le bureau comme dans un navigateur ;
-- schéma du classeur : diagramme UML en lecture seule des feuilles, de leurs colonnes et des liens entre feuilles (voir « Schéma du classeur ») ;
+- schéma du classeur : diagramme UML des feuilles, de leurs colonnes et des liens entre feuilles, dont on déplace les tables et que l'on zoome, sans pouvoir y modifier le classeur (voir « Schéma du classeur ») ;
 - assistant : conversation avec un modèle d'Anthropic qui décrit le classeur, crée, renomme et supprime feuilles, colonnes et lignes, lie une colonne à une autre feuille et remplit ses cellules, modifie et met en forme des cellules, écrit des formules et des cases de calcul, trie, filtre et regroupe la vue ; il tient compte de la sélection et demande confirmation avant de supprimer (voir « Assistant »).
 
 Pas encore fait :
@@ -443,4 +446,4 @@ Pas encore fait :
 - formules : pas de texte, de condition (`Si`) ni de référence d'une case de calcul à une autre ; la hauteur du volet de calcul et les groupes repliés ne sont pas mémorisés d'une session à l'autre ;
 - import et export vers d'autres formats (CSV, tableur) ;
 - assistant : pas d'outil pour déplacer ou masquer des colonnes, changer d'affichage (kanban, calendrier) ni écrire le calcul des lignes de regroupement ; les réponses s'affichent en texte brut ;
-- schéma du classeur : les tables ne se déplacent pas à la main, et le diagramme ne s'exporte pas en image.
+- schéma du classeur : la disposition des tables n'est pas enregistrée d'une session à l'autre, et le diagramme ne s'exporte pas en image.

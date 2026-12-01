@@ -261,6 +261,9 @@ List<Widget> _display(
       : watch.watch(viewSpecProvider(sheet.id)).layout.kind;
   final schemaIsShown = watch.watch(schemaDiagramOpenProvider);
   final schema = act.read(schemaDiagramOpenProvider.notifier);
+  // The zoom commands apply to what is on screen: the diagram, or the sheet.
+  void zoomSchema(SchemaZoomCommand command) =>
+      act.read(schemaZoomRequestProvider.notifier).request(command);
   void layout(LayoutKind next) {
     if (sheet == null) return;
     act.read(viewSpecProvider(sheet.id).notifier).setLayout(ViewLayout(next));
@@ -303,19 +306,25 @@ List<Widget> _display(
       label: 'Zoom avant',
       shortcut: 'Ctrl++',
       close: close,
-      onTap: zoom.zoomIn,
+      onTap: schemaIsShown
+          ? () => zoomSchema(SchemaZoomCommand.zoomIn)
+          : zoom.zoomIn,
     ),
     _item(
       label: 'Zoom arrière',
       shortcut: 'Ctrl+-',
       close: close,
-      onTap: zoom.zoomOut,
+      onTap: schemaIsShown
+          ? () => zoomSchema(SchemaZoomCommand.zoomOut)
+          : zoom.zoomOut,
     ),
     _item(
       label: 'Taille réelle',
       shortcut: 'Ctrl+0',
       close: close,
-      onTap: zoom.reset,
+      onTap: schemaIsShown
+          ? () => zoomSchema(SchemaZoomCommand.actualSize)
+          : zoom.reset,
     ),
     _divider,
     _item(
