@@ -18,11 +18,11 @@ class AssistantTokenUsageButton extends ConsumerWidget {
       assistantChatProvider.select((chat) => chat.tokens.totalTokens),
     );
     return Popover(
-      width: 440,
+      width: 480,
       above: true,
       anchorBuilder: (context, toggle, isOpen) => DropButton(
         tooltip: 'Tokens utilisés par la conversation',
-        label: '${_count(total)} ${total < 2 ? 'token' : 'tokens'}',
+        label: '${_shortCount(total)} ${total < 2 ? 'token' : 'tokens'}',
         color: AppColors.textSubtle,
         onPressed: toggle,
       ),
@@ -224,8 +224,7 @@ class _ExchangeDetail extends StatelessWidget {
             style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
           ),
           Table(
-            columnWidths: const {0: FlexColumnWidth()},
-            defaultColumnWidth: const FixedColumnWidth(68),
+            columnWidths: const {0: FlexColumnWidth(0.7)},
             children: [
               _row(const [
                 'Requête',
@@ -274,12 +273,18 @@ class _ExchangeDetail extends StatelessWidget {
     children: [
       for (final (index, cell) in cells.indexed)
         Padding(
-          padding: const EdgeInsets.symmetric(vertical: 2),
-          child: Text(
-            cell,
-            maxLines: 1,
-            textAlign: index == 0 ? TextAlign.left : TextAlign.right,
-            style: _figureStyle.copyWith(color: color, fontWeight: weight),
+          padding: EdgeInsets.fromLTRB(index == 0 ? 0 : 6, 2, 0, 2),
+          // A cut number would read as another one.
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: index == 0
+                ? Alignment.centerLeft
+                : Alignment.centerRight,
+            child: Text(
+              cell,
+              maxLines: 1,
+              style: _figureStyle.copyWith(color: color, fontWeight: weight),
+            ),
           ),
         ),
     ],
@@ -290,6 +295,14 @@ const _figureStyle = TextStyle(
   fontSize: 12,
   fontFeatures: [FontFeature.tabularFigures()],
 );
+
+/// "9 876", "642 k", "1,13 M": rounded down, so that it fits in the narrowest
+/// panel. The exact figures are in the detail.
+String _shortCount(int tokens) => switch (tokens) {
+  < 10000 => _count(tokens),
+  < 1000000 => '${_count(tokens ~/ 1000)} k',
+  _ => '${formatAmount((tokens ~/ 10000) / 100, decimals: 2)} M',
+};
 
 String _count(int tokens, {bool isComplete = true}) =>
     '${isComplete ? '' : '≥ '}${formatAmount(tokens.toDouble())}';

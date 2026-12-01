@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -72,6 +74,17 @@ class PopoverController {
 }
 
 class _PopoverState extends State<Popover> {
+  static const double _largestHeight = 520;
+
+  /// Between the panel and its button.
+  static const double _gap = 4;
+
+  /// Between the panel and the edge of the window.
+  static const double _windowMargin = 8;
+
+  /// Both sides of the border of the panel.
+  static const double _frame = 2;
+
   final _controller = OverlayPortalController();
   final _link = LayerLink();
 
@@ -177,7 +190,7 @@ class _PopoverState extends State<Popover> {
 
   /// Nothing covers the rest of the screen: a click outside the panel and its
   /// button closes it, and still reaches its target.
-  Widget _buildPanel() => _insideEnclosingPopovers(
+  Widget _buildPanel(Size largestSize) => _insideEnclosingPopovers(
     TapRegion(
       groupId: this,
       onTapOutside: (_) => _close(),
@@ -201,9 +214,9 @@ class _PopoverState extends State<Popover> {
               type: MaterialType.transparency,
               child: ConstrainedBox(
                 constraints: BoxConstraints(
-                  minWidth: widget.width,
-                  maxWidth: widget.width,
-                  maxHeight: 520,
+                  minWidth: largestSize.width,
+                  maxWidth: largestSize.width,
+                  maxHeight: largestSize.height,
                 ),
                 child: SingleChildScrollView(
                   padding: const EdgeInsets.all(Popover.padding),
@@ -261,7 +274,7 @@ class _PopoverState extends State<Popover> {
                 Positioned(
                   left: corner.dx,
                   top: corner.dy,
-                  child: _buildPanel(),
+                  child: _buildPanel(Size(widget.width, _largestHeight)),
                 ),
               ],
             );
@@ -274,9 +287,22 @@ class _PopoverState extends State<Popover> {
                   ? box.localToGlobal(Offset.zero).dx
                   : 0.0) +
               widget.dx;
-          final toLeft =
-              left + widget.width > MediaQuery.sizeOf(overlayContext).width - 8;
+          final windowWidth = MediaQuery.sizeOf(overlayContext).width;
+          final width = math.min(
+            widget.width,
+            math.max(0.0, windowWidth - 2 * _windowMargin - _frame),
+          );
+          final toLeft = left + width > windowWidth - _windowMargin;
           final above = widget.above || _lacksRoomBelow(overlayContext, box);
+          final roomAbove = box is RenderBox && box.hasSize
+              ? box.localToGlobal(Offset.zero).dy -
+                    _gap -
+                    _windowMargin -
+                    _frame
+              : _largestHeight;
+          final height = above
+              ? math.min(_largestHeight, math.max(0.0, roomAbove))
+              : _largestHeight;
           final vertical = above ? 1.0 : -1.0;
           final horizontal = toLeft ? 1.0 : -1.0;
           return Stack(
@@ -289,10 +315,10 @@ class _PopoverState extends State<Popover> {
                 followerAnchor: Alignment(horizontal, vertical),
                 // The mockup opens its panels 4 px below the button (34 px
                 // below the top of a 28 px button).
-                offset: Offset(toLeft ? 0 : widget.dx, above ? -4 : 4),
+                offset: Offset(toLeft ? 0 : widget.dx, above ? -_gap : _gap),
                 child: Align(
                   alignment: Alignment(horizontal, vertical),
-                  child: _buildPanel(),
+                  child: _buildPanel(Size(width, height)),
                 ),
               ),
             ],
