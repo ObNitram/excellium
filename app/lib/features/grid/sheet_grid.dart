@@ -16,6 +16,7 @@ import '../views/view_providers.dart';
 import 'calc_pane.dart';
 import 'cell_view.dart';
 import 'grid_providers.dart';
+import 'grid_scrollbar.dart';
 import 'group_rows.dart';
 
 /// Column headers, row numbers, cells, and below the table the calc pane.
@@ -249,66 +250,93 @@ class _SheetGridState extends ConsumerState<SheetGrid> {
       }
     }
 
-    return Column(
-      children: [
-        Expanded(
-          child: LayoutBuilder(
-            builder: (context, constraints) => SingleChildScrollView(
-              controller: _gridScroll,
-              scrollDirection: Axis.horizontal,
-              child: SizedBox(
-                width: width < constraints.maxWidth
-                    ? constraints.maxWidth
-                    : width,
-                height: constraints.maxHeight,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
+    // The horizontal bar runs below the calc cells too: they scroll with the
+    // table.
+    return GridScrollbar(
+      axis: Axis.horizontal,
+      controller: _gridScroll,
+      // The corner below the vertical bars: the track is as wide as what it
+      // scrolls.
+      afterTrack: SizedBox(width: snap(GridScrollbar.thickness)),
+      child: Column(
+        children: [
+          Expanded(
+            child: GridScrollbar(
+              axis: Axis.vertical,
+              controller: _rowsScroll,
+              // The rows scroll below the column headers.
+              beforeTrack: const LinedBox(
+                height: AppSizes.rowHeight,
+                edges: [Edges(bottom: Line(AppColors.headerLine))],
+              ),
+              child: LayoutBuilder(
+                builder: (context, constraints) => SingleChildScrollView(
+                  controller: _gridScroll,
+                  scrollDirection: Axis.horizontal,
+                  child: SizedBox(
+                    width: width < constraints.maxWidth
+                        ? constraints.maxWidth
+                        : width,
+                    height: constraints.maxHeight,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const _Corner(),
-                        for (final column in columns)
-                          ColumnHeader(
-                            key: ValueKey(column.id),
-                            column: column,
-                            width: widthOf(column),
-                            allColumns: allColumns,
+                        Row(
+                          children: [
+                            const _Corner(),
+                            for (final column in columns)
+                              ColumnHeader(
+                                key: ValueKey(column.id),
+                                column: column,
+                                width: widthOf(column),
+                                allColumns: allColumns,
+                              ),
+                            _AddButton(
+                              tooltip: 'Ajouter une colonne',
+                              onPressed: () => ref
+                                  .read(workbookServiceProvider)
+                                  .addColumn(sheet.id),
+                            ),
+                          ],
+                        ),
+                        Expanded(
+                          child: CustomScrollView(
+                            controller: _rowsScroll,
+                            scrollBehavior:
+                                GridScrollbar.withoutAutomaticScrollbar(
+                                  context,
+                                ),
+                            semanticChildCount: items.length,
+                            slivers: [
+                              SliverList.builder(
+                                itemCount: items.length,
+                                itemBuilder: (context, index) =>
+                                    buildItem(items[index]),
+                              ),
+                            ],
                           ),
-                        _AddButton(
-                          tooltip: 'Ajouter une colonne',
-                          onPressed: () => ref
-                              .read(workbookServiceProvider)
-                              .addColumn(sheet.id),
                         ),
                       ],
                     ),
-                    Expanded(
-                      child: ListView.builder(
-                        controller: _rowsScroll,
-                        itemCount: items.length,
-                        itemBuilder: (context, index) =>
-                            buildItem(items[index]),
-                      ),
-                    ),
-                  ],
+                  ),
                 ),
               ),
             ),
           ),
-        ),
-        const CalcPaneBar(),
-        if (!pane.hidden)
-          SizedBox(
-            height: snap(pane.height),
-            child: CalcGrid(
-              sheet: sheet,
-              columns: columns,
-              widthOf: widthOf,
-              contentWidth: width,
-              horizontal: _calcScroll,
+          const CalcPaneBar(),
+          if (!pane.hidden)
+            SizedBox(
+              height: snap(pane.height),
+              child: CalcGrid(
+                sheet: sheet,
+                columns: columns,
+                widthOf: widthOf,
+                contentWidth: width,
+                horizontal: _calcScroll,
+              ),
             ),
-          ),
-      ],
+        ],
+      ),
     );
   }
 }

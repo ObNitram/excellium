@@ -200,7 +200,7 @@ void main() {
 
       await doubleClick(tester, 'Un');
       await tester.enterText(field, 'Deux');
-      await tester.tapAt(const Offset(1590, 600));
+      await tester.tapAt(const Offset(1500, 600));
       await tester.pumpAndSettle();
       expect(field, findsNothing);
       expect(await sheetNames(), ['Équipe', 'Deux']);

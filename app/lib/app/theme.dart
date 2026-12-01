@@ -46,6 +46,10 @@ abstract final class AppColors {
   static const danger = Color(0xFFB3261E);
 
   static const disabled = Color(0xFFA9AFB8);
+
+  /// Thumb of the scrollbars of the table at rest; it takes [fieldBorder] while
+  /// hovered or dragged.
+  static const scrollbarThumb = Color(0xFFCCD0D7);
 }
 
 abstract final class AppSizes {
