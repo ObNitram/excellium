@@ -1,6 +1,8 @@
 import 'package:excellium_app/features/calendar/calendar_view.dart';
+import 'package:excellium_app/features/grid/grid_providers.dart';
 import 'package:excellium_app/features/views/view_providers.dart';
 import 'package:excellium_core/excellium_core.dart';
+import 'package:flutter/gestures.dart' show PointerDeviceKind, kSecondaryButton;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -291,6 +293,286 @@ void main() {
         'En cours',
         'Terminé',
       ]);
+    });
+  });
+
+  group('menu d\'une carte du kanban', () {
+    final menu = find.byKey(const Key('popover-panel'));
+
+    Finder card(String title) => find.bySemanticsLabel(RegExp('^Carte $title'));
+
+    Future<void> openKanban(
+      WidgetTester tester, {
+      Size size = const Size(1600, 1000),
+    }) async {
+      container = await pumpApp(tester, book.store, size: size);
+      await tester.tap(find.text('Tâches'));
+      await tester.pumpAndSettle();
+      await chooseLayout(tester, 'Kanban');
+    }
+
+    Future<void> rightClickAt(WidgetTester tester, Offset at) async {
+      await tester.tapAt(
+        at,
+        buttons: kSecondaryButton,
+        kind: PointerDeviceKind.mouse,
+      );
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> chooseInMenuOf(
+      WidgetTester tester,
+      String title,
+      String entry,
+    ) async {
+      await rightClickAt(tester, tester.getCenter(card(title)));
+      await tester.tap(inPanel(entry));
+      await tester.pumpAndSettle();
+    }
+
+    /// Where the rows of the grid scroll.
+    Rect rowsWindow(WidgetTester tester) =>
+        tester.getRect(find.byType(CustomScrollView).first);
+
+    testWidgets('un clic droit sur une carte ouvre son menu, là où est le '
+        'pointeur', (tester) async {
+      await openKanban(tester);
+      final pointer = tester.getCenter(card('Import CSV'));
+
+      await rightClickAt(tester, pointer);
+
+      expect(tester.getTopLeft(menu), pointer);
+      expect(inPanel('Afficher dans la grille'), findsOneWidget);
+      expect(inPanel('Supprimer la carte'), findsOneWidget);
+      // The card is neither selected nor moved by it.
+      expect(container.read(selectionProvider), isNull);
+    });
+
+    testWidgets('près du bord droit de la fenêtre, le menu s\'ouvre à gauche '
+        'du pointeur', (tester) async {
+      await openKanban(tester, size: const Size(900, 700));
+      final pointer = tester
+          .getRect(card('Atelier client'))
+          .centerRight
+          .translate(-6, 0);
+
+      await rightClickAt(tester, pointer);
+
+      final panel = tester.getRect(menu);
+      expect(panel.right, lessThanOrEqualTo(900));
+      expect(panel.right, closeTo(pointer.dx, 3));
+      expect(panel.top, pointer.dy);
+    });
+
+    testWidgets('un clic droit sur une autre carte déplace le menu vers '
+        'elle', (tester) async {
+      await openKanban(tester);
+      await rightClickAt(tester, tester.getCenter(card('Import CSV')));
+      final other = tester.getCenter(card('Maquette'));
+
+      await rightClickAt(tester, other);
+
+      expect(menu, findsOneWidget);
+      expect(tester.getTopLeft(menu), other);
+    });
+
+    testWidgets('un clic gauche sur la carte referme le menu et la '
+        'sélectionne', (tester) async {
+      await openKanban(tester);
+      await rightClickAt(tester, tester.getCenter(card('Import CSV')));
+
+      await tester.tap(card('Import CSV'));
+      await tester.pumpAndSettle();
+
+      expect(menu, findsNothing);
+      expect(
+        container.read(selectionProvider),
+        CellSelected(
+          (await book.rows())[1].id,
+          (await book.column('Tâche')).id,
+        ),
+      );
+    });
+
+    testWidgets('« Supprimer la carte » demande la même confirmation que '
+        'dans la grille ; « Annuler » garde la carte', (tester) async {
+      await openKanban(tester);
+
+      await chooseInMenuOf(tester, 'Import CSV', 'Supprimer la carte');
+
+      expect(menu, findsNothing);
+      expect(find.text('Supprimer la ligne 2 ?'), findsOneWidget);
+      expect(
+        find.textContaining('Ctrl+Z annule la suppression.'),
+        findsOneWidget,
+      );
+      await tester.tap(find.widgetWithText(TextButton, 'Annuler'));
+      await tester.pumpAndSettle();
+      expect(card('Import CSV'), findsOneWidget);
+      expect(await book.rows(), hasLength(3));
+    });
+
+    testWidgets('confirmée, la suppression retire la carte et sa ligne ; '
+        'annuler les rend', (tester) async {
+      await openKanban(tester);
+      await chooseInMenuOf(tester, 'Import CSV', 'Supprimer la carte');
+
+      await tester.tap(find.widgetWithText(FilledButton, 'Supprimer'));
+      await tester.pumpAndSettle();
+
+      expect(card('Import CSV'), findsNothing);
+      expect(await book.rows(), hasLength(2));
+      expect(card('Maquette'), findsOneWidget);
+
+      await tester.tap(find.byTooltip('Annuler (Ctrl+Z)'));
+      await tester.pumpAndSettle();
+      expect(card('Import CSV'), findsOneWidget);
+      expect(await book.rows(), hasLength(3));
+    });
+
+    testWidgets('« Afficher dans la grille » repasse en grille et y '
+        'sélectionne la ligne de la carte', (tester) async {
+      await openKanban(tester);
+
+      await chooseInMenuOf(tester, 'Import CSV', 'Afficher dans la grille');
+
+      expect(find.text('Affichage : Grille'), findsOneWidget);
+      expect(editReference('Tâche:2'), findsOneWidget);
+      expect(
+        container.read(selectionProvider),
+        CellSelected(
+          (await book.rows())[1].id,
+          (await book.column('Tâche')).id,
+        ),
+      );
+      expect(container.read(rowToRevealProvider), isNull);
+    });
+
+    testWidgets('la grille défile jusqu\'à une ligne qui était hors de la '
+        'fenêtre', (tester) async {
+      for (var index = 0; index < 60; index++) {
+        await book.service.addRow(book.tasks.id);
+      }
+      final far = (await book.rows())[50];
+      await book.service.setValue(
+        far,
+        await book.column('Tâche'),
+        const TextValue('Livraison'),
+      );
+      await book.service.setValue(
+        far,
+        await book.column('Statut'),
+        CategoryValue.single('Terminé'),
+      );
+      await openKanban(tester);
+
+      await chooseInMenuOf(tester, 'Livraison', 'Afficher dans la grille');
+
+      expect(editReference('Tâche:51'), findsOneWidget);
+      final shown = tester.getRect(cell('A51'));
+      final window = rowsWindow(tester);
+      expect(shown.top, greaterThanOrEqualTo(window.top));
+      expect(shown.bottom, lessThanOrEqualTo(window.bottom));
+    });
+
+    testWidgets('une ligne dans un groupe replié : son groupe est déplié', (
+      tester,
+    ) async {
+      await openTasks(tester);
+      final status = await book.column('Statut');
+      container
+          .read(viewSpecProvider(book.tasks.id).notifier)
+          .setGroupBy(status.id);
+      await tester.pumpAndSettle();
+      final done = container
+          .read(rowGroupsProvider(book.tasks.id))!
+          .firstWhere((group) => group.category == 'Terminé');
+      container.read(collapsedGroupsProvider.notifier).toggle(status, done);
+      await tester.pumpAndSettle();
+      expect(cell('A3'), findsNothing);
+      await chooseLayout(tester, 'Kanban');
+
+      await chooseInMenuOf(tester, 'Atelier client', 'Afficher dans la grille');
+
+      expect(cell('A3'), findsOneWidget);
+      expect(container.read(collapsedGroupsProvider), isEmpty);
+      expect(container.read(rowToRevealProvider), isNull);
+    });
+  });
+
+  group('amener une ligne dans la fenêtre de la grille', () {
+    ScrollPosition rowsPosition(WidgetTester tester) => tester
+        .widget<CustomScrollView>(find.byType(CustomScrollView).first)
+        .controller!
+        .position;
+
+    Future<void> openLongTable(WidgetTester tester) async {
+      for (var index = 0; index < 60; index++) {
+        await book.service.addRow(book.tasks.id);
+      }
+      await openTasks(tester);
+    }
+
+    Future<void> reveal(WidgetTester tester, int rowIndex) async {
+      container
+          .read(rowToRevealProvider.notifier)
+          .reveal((await book.rows())[rowIndex].id);
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('une ligne plus bas arrive en bas de la fenêtre', (
+      tester,
+    ) async {
+      await openLongTable(tester);
+
+      await reveal(tester, 50);
+
+      final position = rowsPosition(tester);
+      expect(position.pixels, greaterThan(0));
+      final row = tester.getRect(cell('A51'));
+      final window = tester.getRect(find.byType(CustomScrollView).first);
+      expect(row.bottom, closeTo(window.bottom, 1));
+      expect(container.read(rowToRevealProvider), isNull);
+    });
+
+    testWidgets('une ligne plus haut arrive en haut de la fenêtre', (
+      tester,
+    ) async {
+      await openLongTable(tester);
+      rowsPosition(tester).jumpTo(rowsPosition(tester).maxScrollExtent);
+      await tester.pumpAndSettle();
+
+      await reveal(tester, 4);
+
+      final row = tester.getRect(cell('A5'));
+      final window = tester.getRect(find.byType(CustomScrollView).first);
+      expect(row.top, closeTo(window.top, 1));
+    });
+
+    testWidgets('une ligne déjà visible ne fait rien défiler', (tester) async {
+      await openLongTable(tester);
+      rowsPosition(tester).jumpTo(100);
+      await tester.pumpAndSettle();
+      final before = rowsPosition(tester).pixels;
+
+      await reveal(tester, 8);
+
+      expect(rowsPosition(tester).pixels, before);
+      expect(container.read(rowToRevealProvider), isNull);
+    });
+
+    testWidgets('une ligne qui n\'est pas affichée ne bloque rien', (
+      tester,
+    ) async {
+      await openLongTable(tester);
+
+      container
+          .read(rowToRevealProvider.notifier)
+          .reveal(const RowId('inconnue'));
+      await tester.pumpAndSettle();
+
+      expect(rowsPosition(tester).pixels, 0);
+      expect(container.read(rowToRevealProvider), isNull);
     });
   });
 

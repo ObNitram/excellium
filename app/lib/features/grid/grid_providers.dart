@@ -23,6 +23,21 @@ final rowLabelsProvider = Provider.family<Map<RowId, String>, SheetId>((
   return {for (final row in rows) row.id: rowLabel(row, columns)};
 });
 
+/// The row the grid must bring into view once it shows it: that of a kanban
+/// card the user asked to see in the grid, for example. `null` once done.
+final rowToRevealProvider = NotifierProvider<RowToReveal, RowId?>(
+  RowToReveal.new,
+);
+
+class RowToReveal extends Notifier<RowId?> {
+  @override
+  RowId? build() => null;
+
+  void reveal(RowId rowId) => state = rowId;
+
+  void done() => state = null;
+}
+
 sealed class GridSelection {
   const GridSelection(this.columnId);
 
