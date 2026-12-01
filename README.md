@@ -459,6 +459,8 @@ Fait :
 - regroupement de la grille selon une colonne Catégorie ou Référence, avec groupes repliables, ajout de ligne dans un groupe et une opération par colonne sur les lignes de groupe ;
 - colonne de type Formule ; cases de calcul sous la table, alignées sur les colonnes, dans un volet réglable, replié à l'ouverture ;
 - affichages Grille, Kanban (à partir d'une colonne Catégorie unique) et Calendrier (à partir d'une colonne Date), avec glisser-déposer des lignes ;
+- une carte du kanban montre la valeur de chaque colonne affichée, les vides aussi (« Échéance : — ») ; un clic sur une valeur sélectionne sa cellule et donne la saisie à la barre d'édition, qui la modifie ; les colonnes masquées dans la vue n'y sont pas ;
+- le tableau du kanban défile dans les deux sens, avec les barres de défilement de la grille ;
 - dans le kanban, création d'une carte (une ligne) dans une étape, création et suppression d'une étape (une catégorie de la colonne) ;
 - un clic droit sur une carte du kanban ouvre son menu, sous le pointeur : afficher sa ligne dans la grille, qui défile jusqu'à elle et déplie son groupe au besoin, ou supprimer la carte, c'est-à-dire la ligne, avec la même confirmation que dans la grille ;
 - enregistrer une copie du classeur dans un fichier `.excellium` et ouvrir un tel fichier (menu Fichier) ;
