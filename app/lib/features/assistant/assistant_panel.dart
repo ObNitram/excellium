@@ -14,6 +14,7 @@ import '../../shared/pixel_lines.dart';
 import '../../shared/popover.dart';
 import 'api_key_dialog.dart';
 import 'api_key_store.dart';
+import 'assistant_cache_timer.dart';
 import 'assistant_chat.dart';
 import 'assistant_effort_button.dart';
 import 'assistant_failure_text.dart';
@@ -722,8 +723,8 @@ class _MessageFieldState extends ConsumerState<_MessageField> {
       edges: const [Edges(top: Line(AppColors.gridLine))],
       child: Column(
         mainAxisSize: MainAxisSize.min,
-        spacing: 4,
         children: [
+          const AssistantCacheTimer(),
           Row(
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
@@ -762,6 +763,7 @@ class _MessageFieldState extends ConsumerState<_MessageField> {
                 ),
             ],
           ),
+          const SizedBox(height: 4),
           const Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [

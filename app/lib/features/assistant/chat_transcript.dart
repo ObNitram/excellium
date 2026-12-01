@@ -9,32 +9,47 @@ String encodeChatTranscript(List<ChatEntry> entries) => jsonEncode([
   for (final entry in entries)
     switch (entry) {
       UserMessage(:final text) => {'user': text},
-      AssistantReply(:final parts, :final requests, :final failure) => {
-        'reply': [
-          for (final part in parts)
-            switch (part) {
-              ReplyText(:final text) => {'text': text},
-              ReplyToolCall(:final activityLabel, :final status) => {
-                'tool': activityLabel,
-                'status': status.name,
-              },
-            },
-        ],
-        if (requests.isNotEmpty)
-          'requests': [
-            for (final AssistantRequestUsage(:tokens, :isComplete) in requests)
-              {
-                'uncached_input': tokens.uncachedInputTokens,
-                'cache_write': tokens.cacheWriteTokens,
-                'cache_read': tokens.cacheReadTokens,
-                'output': tokens.outputTokens,
-                'thinking': ?tokens.thinkingTokens,
-                'complete': isComplete,
+      AssistantReply(
+        :final parts,
+        :final requests,
+        :final effort,
+        :final wasStopped,
+        :final failure,
+      ) =>
+        {
+          'reply': [
+            for (final part in parts)
+              switch (part) {
+                ReplyText(:final text) => {'text': text},
+                ReplyToolCall(:final activityLabel, :final status) => {
+                  'tool': activityLabel,
+                  'status': status.name,
+                },
               },
           ],
-        if (failure != null)
-          'failure': {'kind': failure.kind.name, 'detail': failure.detail},
-      },
+          if (requests.isNotEmpty)
+            'requests': [
+              for (final AssistantRequestUsage(
+                    :tokens,
+                    :isComplete,
+                    :cacheExpiresAt,
+                  )
+                  in requests)
+                {
+                  'uncached_input': tokens.uncachedInputTokens,
+                  'cache_write': tokens.cacheWriteTokens,
+                  'cache_read': tokens.cacheReadTokens,
+                  'output': tokens.outputTokens,
+                  'thinking': ?tokens.thinkingTokens,
+                  'complete': isComplete,
+                  'cache_expires_at': ?cacheExpiresAt?.millisecondsSinceEpoch,
+                },
+            ],
+          'effort': ?effort?.name,
+          if (wasStopped) 'stopped': true,
+          if (failure != null)
+            'failure': {'kind': failure.kind.name, 'detail': failure.detail},
+        },
     },
 ]);
 
@@ -91,8 +106,15 @@ List<ChatEntry> decodeChatTranscript(String transcript) {
                       },
                     ),
                     isComplete: isComplete,
+                    cacheExpiresAt: switch (request) {
+                      {'cache_expires_at': final int milliseconds} =>
+                        DateTime.fromMillisecondsSinceEpoch(milliseconds),
+                      _ => null,
+                    },
                   ),
           ],
+          effort: AssistantEffort.values.asNameMap()[entry['effort']],
+          wasStopped: entry['stopped'] == true,
           failure: switch (entry) {
             {
               'failure': {
