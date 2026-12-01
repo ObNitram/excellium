@@ -1,6 +1,5 @@
 import 'assistant_tool.dart';
 import 'tools/add_column.dart';
-import 'tools/add_reference_column.dart';
 import 'tools/add_rows.dart';
 import 'tools/change_column_type.dart';
 import 'tools/clear_view.dart';
@@ -19,6 +18,7 @@ import 'tools/save_view.dart';
 import 'tools/set_calc_cell.dart';
 import 'tools/set_cells.dart';
 import 'tools/set_column_formula.dart';
+import 'tools/set_column_reference.dart';
 import 'tools/set_style.dart';
 import 'tools/sort_rows.dart';
 import 'workbook_tool_context.dart';
@@ -34,9 +34,9 @@ List<AssistantTool> workbookTools(WorkbookToolContext context) => [
   renameSheet(context),
   deleteSheet(context),
   addColumn(context),
-  addReferenceColumn(context),
   renameColumn(context),
   changeColumnType(context),
+  setColumnReference(context),
   deleteColumn(context),
   addRows(context),
   setCells(context),

@@ -18,6 +18,7 @@ void main() {
           {'name': 'Chiffre d\'affaires', 'type': 'number'},
           {'name': 'Actif', 'type': 'boolean'},
           {'name': 'Marge', 'type': 'formula'},
+          {'name': 'Commercial', 'type': 'reference'},
         ],
       });
 
@@ -32,7 +33,10 @@ void main() {
         ('Chiffre d\'affaires', ColumnType.number),
         ('Actif', ColumnType.boolean),
         ('Marge', ColumnType.formula),
+        ('Commercial', ColumnType.reference),
       ]);
+      // Not linked yet: set_column_reference does that.
+      expect(columns.last.reference, const ReferenceConfig());
       expect(
         (output['columns']! as List).map((c) => (c as Map)['id']),
         columns.map((c) => c.id.value),
@@ -54,17 +58,18 @@ void main() {
       );
     });
 
-    test('refuse un type que le modèle ne peut pas choisir, sans rien '
+    test('refuse un type inconnu en listant ceux qui existent, sans rien '
         'créer', () async {
       final message = await book.rejection('create_sheet', {
         'name': 'Clients',
         'columns': [
-          {'name': 'Société', 'type': 'reference'},
+          {'name': 'Société', 'type': 'couleur'},
         ],
       });
 
-      expect(message, contains('"reference" is not a column type'));
+      expect(message, contains('"couleur" is not a column type'));
       expect(message, contains('single_category'));
+      expect(message, contains('reference'));
       expect(await book.sheets(), hasLength(2));
     });
 
@@ -134,6 +139,19 @@ void main() {
       expect(output['type'], 'text');
     });
 
+    test('une colonne Référence est ajoutée sans lien', () async {
+      final output = await book.run('add_column', {
+        'sheet_id': book.team.id.value,
+        'name': 'Tâche principale',
+        'type': 'reference',
+      });
+
+      final added = (await book.columns(book.team)).last;
+      expect(output['type'], 'reference');
+      expect(added.type, ColumnType.reference);
+      expect(added.reference, const ReferenceConfig());
+    });
+
     test('refuse un type inconnu sans ajouter de colonne', () async {
       await book.rejection('add_column', {
         'sheet_id': book.team.id.value,
@@ -141,149 +159,6 @@ void main() {
       });
 
       expect(await book.columns(book.team), hasLength(2));
-    });
-  });
-
-  group('add_reference_column', () {
-    test('ajoute à droite une colonne liée à une autre feuille, une ligne '
-        'par cellule', () async {
-      final output = await book.run('add_reference_column', {
-        'sheet_id': book.team.id.value,
-        'linked_sheet_id': book.tasks.id.value,
-        'name': 'Tâche principale',
-      });
-
-      final added = (await book.columns(book.team)).last;
-      expect(added.label, 'Tâche principale');
-      expect(added.type, ColumnType.reference);
-      expect(added.reference, ReferenceConfig(targetSheetId: book.tasks.id));
-      expect(output, {
-        'column_id': added.id.value,
-        'letter': 'C',
-        'name': 'Tâche principale',
-        'type': 'reference',
-        'linked_sheet_id': book.tasks.id.value,
-        'several_rows_per_cell': false,
-      });
-      expect(await book.columnTexts('Tâche principale', book.team), [
-        '',
-        '',
-        '',
-      ]);
-    });
-
-    test('peut autoriser plusieurs lignes par cellule et choisir les '
-        'colonnes de recherche', () async {
-      final nom = await book.column('Nom', book.team);
-      final pole = await book.column('Pôle', book.team);
-
-      final output = await book.run('add_reference_column', {
-        'sheet_id': book.tasks.id.value,
-        'linked_sheet_id': book.team.id.value,
-        'name': 'Participants',
-        'several_rows_per_cell': true,
-        'search_column_ids': [pole.id.value, nom.id.value],
-      });
-
-      expect(output['several_rows_per_cell'], isTrue);
-      expect(
-        (await book.column('Participants')).reference,
-        ReferenceConfig(
-          targetSheetId: book.team.id,
-          cardinality: Cardinality.many,
-          searchColumnIds: [pole.id, nom.id],
-        ),
-      );
-    });
-
-    test('sans nom, la colonne porte sa lettre', () async {
-      final output = await book.run('add_reference_column', {
-        'sheet_id': book.team.id.value,
-        'linked_sheet_id': book.tasks.id.value,
-      });
-
-      expect(output['name'], 'C');
-    });
-
-    test('la structure du classeur décrit ensuite le lien', () async {
-      await book.run('add_reference_column', {
-        'sheet_id': book.team.id.value,
-        'linked_sheet_id': book.tasks.id.value,
-        'name': 'Tâches suivies',
-        'several_rows_per_cell': true,
-      });
-
-      final structure = await book.run('get_workbook_structure');
-      final teamColumns =
-          ((structure['sheets']! as List).first as Map)['columns']! as List;
-      expect(teamColumns.last, {
-        'id': await book.columnId('Tâches suivies', book.team),
-        'letter': 'C',
-        'name': 'Tâches suivies',
-        'type': 'reference',
-        'linked_sheet_id': book.tasks.id.value,
-        'several_rows_per_cell': true,
-      });
-    });
-
-    test('refuse de lier une feuille à elle-même, sans ajouter de '
-        'colonne', () async {
-      expect(
-        await book.rejection('add_reference_column', {
-          'sheet_id': book.team.id.value,
-          'linked_sheet_id': book.team.id.value,
-        }),
-        'A reference column points to the rows of another sheet: sheet '
-        '"Équipe" cannot be linked to itself.',
-      );
-      expect(await book.columns(book.team), hasLength(2));
-    });
-
-    test('refuse une feuille liée inconnue', () async {
-      expect(
-        await book.rejection('add_reference_column', {
-          'sheet_id': book.team.id.value,
-          'linked_sheet_id': 'nope',
-        }),
-        contains('No sheet has the identifier "nope"'),
-      );
-      expect(await book.columns(book.team), hasLength(2));
-    });
-
-    test('refuse une colonne de recherche qui n\'est pas dans la feuille '
-        'liée', () async {
-      expect(
-        await book.rejection('add_reference_column', {
-          'sheet_id': book.tasks.id.value,
-          'linked_sheet_id': book.team.id.value,
-          'search_column_ids': [await book.columnId('Budget')],
-        }),
-        contains('Sheet "Équipe" has no column with the identifier'),
-      );
-      expect(await book.columns(), hasLength(10));
-    });
-
-    test('refuse un appel sans feuille liée', () async {
-      expect(
-        await book.rejection('add_reference_column', {
-          'sheet_id': book.team.id.value,
-        }),
-        '"linked_sheet_id" is required.',
-      );
-    });
-
-    test('s\'annule d\'un coup dans un groupe', () async {
-      await book.service.history.group(
-        () => book.run('add_reference_column', {
-          'sheet_id': book.team.id.value,
-          'linked_sheet_id': book.tasks.id.value,
-          'name': 'Tâche principale',
-        }),
-      );
-
-      expect(await book.service.undo(), isTrue);
-      expect(await book.columns(book.team), hasLength(2));
-      expect(book.service.history.canUndo, isFalse);
     });
   });
 
@@ -348,16 +223,26 @@ void main() {
       expect((await book.column('Budget')).type, ColumnType.formula);
     });
 
-    test('refuse le type Référence en renvoyant vers son outil', () async {
+    test('une colonne devenue Référence perd ses valeurs et attend son '
+        'lien', () async {
+      final output = await book.run('change_column_type', {
+        'column_id': await book.columnId('Pôle', book.team),
+        'type': 'reference',
+      });
+
+      final pole = await book.column('Pôle', book.team);
+      expect(output['erased_cell_count'], 3);
+      expect(pole.type, ColumnType.reference);
+      expect(pole.reference, const ReferenceConfig());
+    });
+
+    test('refuse un type inconnu', () async {
       expect(
         await book.rejection('change_column_type', {
           'column_id': await book.columnId('Budget'),
-          'type': 'reference',
+          'type': 'couleur',
         }),
-        allOf(
-          contains('"reference" is not a column type this tool can set'),
-          contains('use add_reference_column'),
-        ),
+        contains('"couleur" is not a column type'),
       );
       expect((await book.column('Budget')).type, ColumnType.number);
     });
@@ -462,19 +347,18 @@ void main() {
       ]);
     });
 
-    test('refuse d\'écrire dans une colonne Référence ou Formule', () async {
-      for (final name in ['Responsable', 'Double']) {
-        expect(
-          await book.rejection('add_rows', {
-            'sheet_id': book.tasks.id.value,
-            'column_ids': [await book.columnId(name)],
-            'rows': [
-              ['x'],
-            ],
-          }),
-          contains('its cells cannot be set'),
-        );
-      }
+    test('refuse d\'écrire dans une colonne Formule', () async {
+      expect(
+        await book.rejection('add_rows', {
+          'sheet_id': book.tasks.id.value,
+          'column_ids': [await book.columnId('Double')],
+          'rows': [
+            [12],
+          ],
+        }),
+        'Column "Double" is a formula column: its cells are computed and '
+        'cannot be set. set_column_formula changes its formula.',
+      );
     });
 
     test('refuse une ligne qui n\'a pas une valeur par colonne', () async {

@@ -59,7 +59,11 @@ AssistantTool setCells(WorkbookToolContext context) => AssistantTool(
       changes.add((
         row: row,
         column: column,
-        value: cellValueFromJson(cell['value'], column),
+        value: cellValueFromJson(
+          cell['value'],
+          column,
+          linkedSheet: await context.linkedSheetOf(column),
+        ),
       ));
     }
     if (changes.isEmpty) throw const ToolRejection('"cells" is empty.');
