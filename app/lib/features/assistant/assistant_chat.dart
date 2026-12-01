@@ -73,6 +73,20 @@ class AssistantPanelOpen extends Notifier<bool> {
   void close() => state = false;
 }
 
+/// Only kept for the session. `null` until the user drags the edge of the
+/// panel, which then has its default width.
+final assistantPanelWidthProvider =
+    NotifierProvider<AssistantPanelWidth, double?>(AssistantPanelWidth.new);
+
+class AssistantPanelWidth extends Notifier<double?> {
+  @override
+  double? build() => null;
+
+  void choose(double width) => state = width;
+
+  void backToDefault() => state = null;
+}
+
 /// Only kept for the session. Starts on the default model of the engine.
 final chosenAssistantModelProvider =
     NotifierProvider<ChosenAssistantModel, AssistantModel>(

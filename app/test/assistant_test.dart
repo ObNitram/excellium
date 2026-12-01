@@ -10,6 +10,8 @@ import 'package:excellium_app/features/workbook/workbook_providers.dart';
 import 'package:excellium_app/shared/providers.dart';
 import 'package:excellium_assistant/excellium_assistant.dart';
 import 'package:excellium_core/excellium_core.dart';
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
+import 'package:flutter/rendering.dart' show RendererBinding;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -107,6 +109,151 @@ void main() {
           matching: find.text('Assistant'),
         ),
         findsNothing,
+      );
+    });
+  });
+
+  group('largeur du panneau', () {
+    final linux = TargetPlatformVariant.only(TargetPlatform.linux);
+
+    Rect panel(WidgetTester tester) =>
+        tester.getRect(find.byType(AssistantPanel));
+
+    /// Where the left edge of the panel is grabbed.
+    Offset edge(WidgetTester tester) =>
+        panel(tester).centerLeft.translate(2, 0);
+
+    /// Negative to the left, which widens the panel.
+    Future<void> dragEdge(WidgetTester tester, double dx) async {
+      final mouse = await tester.startGesture(
+        edge(tester),
+        kind: PointerDeviceKind.mouse,
+      );
+      await mouse.moveBy(Offset(dx, 0));
+      await mouse.up();
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('glisser son bord gauche vers la gauche l\'élargit, vers la '
+        'droite le rétrécit ; le classeur prend le reste', (tester) async {
+      await open(tester);
+      expect(panel(tester).width, 380);
+
+      await dragEdge(tester, -200);
+      expect(panel(tester).width, 580);
+      expect(panel(tester).right, 1600);
+      expect(tester.getRect(cell('A1')).right, lessThan(panel(tester).left));
+
+      await dragEdge(tester, 100);
+      expect(panel(tester).width, 480);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('pas plus de 70 % de la fenêtre, pas moins de 280 px, et rien '
+        'ne déborde à ces largeurs', (tester) async {
+      await open(tester);
+
+      await dragEdge(tester, -5000);
+      expect(panel(tester).width, 1120);
+      expect(tester.takeException(), isNull);
+
+      await dragEdge(tester, 5000);
+      expect(panel(tester).width, 280);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('le bord suit le pointeur, même revenu d\'au-delà d\'une '
+        'limite', (tester) async {
+      await open(tester);
+      final mouse = await tester.startGesture(
+        edge(tester),
+        kind: PointerDeviceKind.mouse,
+      );
+
+      await mouse.moveBy(const Offset(-2000, 0));
+      await tester.pump();
+      expect(panel(tester).width, 1120);
+
+      await mouse.moveBy(const Offset(1900, 0));
+      await tester.pump();
+      expect(panel(tester).width, 480);
+
+      await mouse.up();
+      await tester.pumpAndSettle();
+      expect(panel(tester).width, 480);
+    });
+
+    testWidgets('un double-clic sur le bord rétablit la largeur par défaut', (
+      tester,
+    ) async {
+      await open(tester);
+      await dragEdge(tester, -200);
+
+      await tester.tapAt(edge(tester), kind: PointerDeviceKind.mouse);
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.tapAt(edge(tester), kind: PointerDeviceKind.mouse);
+      await tester.pumpAndSettle();
+
+      expect(panel(tester).width, 380);
+    });
+
+    testWidgets('la largeur choisie est gardée quand le panneau se referme '
+        'puis se rouvre', (tester) async {
+      await open(tester);
+      await dragEdge(tester, -200);
+
+      await tester.tap(find.byTooltip('Fermer l\'assistant'));
+      await tester.pumpAndSettle();
+      await openAssistant(tester);
+
+      expect(panel(tester).width, 580);
+    });
+
+    testWidgets('dans une fenêtre qui rétrécit, elle se limite à ce que la '
+        'fenêtre permet, et revient quand la fenêtre s\'agrandit', (
+      tester,
+    ) async {
+      await open(tester);
+      await dragEdge(tester, -600);
+      expect(panel(tester).width, 980);
+
+      tester.view.physicalSize = const Size(1000, 900);
+      await tester.pumpAndSettle();
+      expect(panel(tester).width, 700);
+      expect(tester.takeException(), isNull);
+
+      tester.view.physicalSize = const Size(1600, 1000);
+      await tester.pumpAndSettle();
+      expect(panel(tester).width, 980);
+    });
+
+    testWidgets('régler la largeur laisse en place le message en cours de '
+        'frappe', (tester) async {
+      await open(tester);
+      await tester.enterText(messageField(), 'Bonjour');
+      await tester.pump();
+
+      await dragEdge(tester, -100);
+
+      final field = tester.widget<TextField>(messageField());
+      expect(field.focusNode?.hasFocus, isTrue);
+      expect(field.controller?.text, 'Bonjour');
+      expect(panel(tester).width, 480);
+    }, variant: linux);
+
+    testWidgets('au survol du bord, le curseur annonce le '
+        'redimensionnement', (tester) async {
+      await open(tester);
+
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: edge(tester));
+      addTearDown(mouse.removePointer);
+      await tester.pump();
+
+      expect(
+        // Device 1 is the mouse.
+        RendererBinding.instance.mouseTracker.debugDeviceActiveCursor(1),
+        SystemMouseCursors.resizeColumn,
       );
     });
   });
