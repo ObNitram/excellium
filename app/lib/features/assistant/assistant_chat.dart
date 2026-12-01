@@ -68,8 +68,6 @@ class AssistantPanelOpen extends Notifier<bool> {
 
   void toggle() => state = !state;
 
-  void open() => state = true;
-
   void close() => state = false;
 }
 

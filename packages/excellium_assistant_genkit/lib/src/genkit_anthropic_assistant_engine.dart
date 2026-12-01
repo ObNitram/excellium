@@ -113,14 +113,17 @@ final class _GenkitAnthropicConversation implements AssistantConversation {
     StreamController<AssistantEvent> events,
     CancellationController cancellation,
   ) async {
-    final httpClient = engine.createHttpClient();
-    final genkit = engine._createGenkit(apiKey: apiKey, httpClient: httpClient);
-
     void emit(AssistantEvent event) {
       if (!cancellation.isCancelled) events.add(event);
     }
 
+    // Created inside the `try`: a client that cannot be made is a failure of
+    // the reply like another, not an error nobody hears about.
+    http.Client? httpClient;
+    Genkit? genkit;
     try {
+      httpClient = engine.createHttpClient();
+      genkit = engine._createGenkit(apiKey: apiKey, httpClient: httpClient);
       final reply = genkit.generateStream<String, AnthropicOptions>(
         model: anthropic.model(model.id),
         config: AnthropicOptions(maxTokens: _highestReplyTokenCount),
@@ -156,8 +159,8 @@ final class _GenkitAnthropicConversation implements AssistantConversation {
     } catch (error) {
       if (!cancellation.isCancelled) events.addError(_failureFrom(error));
     } finally {
-      await genkit.shutdown();
-      httpClient.close();
+      await genkit?.shutdown();
+      httpClient?.close();
       await events.close();
     }
   }
