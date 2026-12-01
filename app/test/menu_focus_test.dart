@@ -100,7 +100,7 @@ void main() {
       await typeAt(tester, 'Maquettes', 4);
       await click(tester, find.byTooltip('Zoom'));
       await tester.tapAt(
-        const Offset(1590, 600),
+        const Offset(1500, 600),
         kind: PointerDeviceKind.mouse,
       );
       await tester.pumpAndSettle();
@@ -312,7 +312,7 @@ void main() {
       await rename('Coût');
       await tester.enterText(field, 'Prix');
       await tester.tapAt(
-        const Offset(1590, 600),
+        const Offset(1500, 600),
         kind: PointerDeviceKind.mouse,
       );
       await tester.pumpAndSettle();

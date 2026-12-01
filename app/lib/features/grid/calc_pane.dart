@@ -9,6 +9,7 @@ import '../../shared/app_ink_well.dart';
 import '../formulas/formula_text.dart';
 import 'calc_cell_view.dart';
 import 'grid_providers.dart';
+import 'grid_scrollbar.dart';
 
 const int calcRowCount = 12;
 
@@ -132,7 +133,7 @@ class _CalcPaneBarState extends ConsumerState<CalcPaneBar> {
 
 /// A free grid below the table, aligned on its columns. It scrolls vertically
 /// with its own scrollbar; horizontally, it follows the table through
-/// [horizontal].
+/// [horizontal], and the scrollbar of the table moves both.
 class CalcGrid extends ConsumerStatefulWidget {
   const CalcGrid({
     super.key,
@@ -172,77 +173,81 @@ class _CalcGridState extends ConsumerState<CalcGrid> {
     final selection = ref.watch(selectionProvider);
     final scale = PixelScale.of(context);
     _vertical.scale = scale;
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final width = widget.contentWidth < constraints.maxWidth
-            ? constraints.maxWidth
-            : widget.contentWidth;
-        return ColoredBox(
-          color: AppColors.surface,
-          child: Scrollbar(
-            controller: _vertical,
-            thumbVisibility: true,
-            // The vertical list is inside the horizontal scroll view.
-            notificationPredicate: (notification) => notification.depth == 1,
-            child: Scrollbar(
+    return GridScrollbar(
+      axis: Axis.vertical,
+      controller: _vertical,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final width = widget.contentWidth < constraints.maxWidth
+              ? constraints.maxWidth
+              : widget.contentWidth;
+          return ColoredBox(
+            color: AppColors.surface,
+            child: SingleChildScrollView(
               controller: widget.horizontal,
-              thumbVisibility: true,
-              child: SingleChildScrollView(
-                controller: widget.horizontal,
-                scrollDirection: Axis.horizontal,
-                child: SizedBox(
-                  width: width,
-                  child: ListView.builder(
-                    controller: _vertical,
-                    itemCount: calcRowCount,
-                    itemExtent: PixelScale.snapTo(scale, calcRowHeight),
-                    itemBuilder: (context, index) => Row(
-                      children: [
-                        LinedBox(
-                          width: AppSizes.rowHeaderWidth,
-                          height: calcRowHeight,
-                          alignment: Alignment.center,
-                          color: AppColors.header,
-                          edges: const [headerEdges],
-                          child: ExcludeSemantics(
-                            child: Text(
-                              '${index + 1}',
-                              style: const TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w500,
-                                color: AppColors.textMuted,
+              scrollDirection: Axis.horizontal,
+              child: SizedBox(
+                width: width,
+                child: CustomScrollView(
+                  controller: _vertical,
+                  scrollBehavior: GridScrollbar.withoutAutomaticScrollbar(
+                    context,
+                  ),
+                  semanticChildCount: calcRowCount,
+                  slivers: [
+                    SliverFixedExtentList.builder(
+                      itemCount: calcRowCount,
+                      itemExtent: PixelScale.snapTo(scale, calcRowHeight),
+                      itemBuilder: (context, index) => Row(
+                        children: [
+                          LinedBox(
+                            width: AppSizes.rowHeaderWidth,
+                            height: calcRowHeight,
+                            alignment: Alignment.center,
+                            color: AppColors.header,
+                            edges: const [headerEdges],
+                            child: ExcludeSemantics(
+                              child: Text(
+                                '${index + 1}',
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w500,
+                                  color: AppColors.textMuted,
+                                ),
                               ),
                             ),
                           ),
-                        ),
-                        for (final column in widget.columns)
-                          CalcCellView(
-                            label:
-                                'Case de calcul ${index + 1}, colonne '
-                                '${column.label}',
-                            display: calcDisplay(
-                              formulas.calcCell(column.calcCells[index] ?? ''),
+                          for (final column in widget.columns)
+                            CalcCellView(
+                              label:
+                                  'Case de calcul ${index + 1}, colonne '
+                                  '${column.label}',
+                              display: calcDisplay(
+                                formulas.calcCell(
+                                  column.calcCells[index] ?? '',
+                                ),
+                              ),
+                              width: widget.widthOf(column),
+                              height: calcRowHeight,
+                              background: AppColors.calcSurface,
+                              selected:
+                                  selection is CalcCellSelected &&
+                                  selection.index == index &&
+                                  selection.columnId == column.id,
+                              onTap: () => ref
+                                  .read(selectionProvider.notifier)
+                                  .selectCalcCell(index, column.id, edit: true),
                             ),
-                            width: widget.widthOf(column),
-                            height: calcRowHeight,
-                            background: AppColors.calcSurface,
-                            selected:
-                                selection is CalcCellSelected &&
-                                selection.index == index &&
-                                selection.columnId == column.id,
-                            onTap: () => ref
-                                .read(selectionProvider.notifier)
-                                .selectCalcCell(index, column.id, edit: true),
-                          ),
-                      ],
+                        ],
+                      ),
                     ),
-                  ),
+                  ],
                 ),
               ),
             ),
-          ),
-        );
-      },
+          );
+        },
+      ),
     );
   }
 }

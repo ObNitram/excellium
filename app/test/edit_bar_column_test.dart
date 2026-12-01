@@ -41,7 +41,7 @@ void main() {
   }
 
   Future<void> clickVoid(WidgetTester tester) async {
-    await tester.tapAt(const Offset(1590, 600), kind: PointerDeviceKind.mouse);
+    await tester.tapAt(const Offset(1500, 600), kind: PointerDeviceKind.mouse);
     await tester.pumpAndSettle();
   }
 

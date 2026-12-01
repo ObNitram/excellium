@@ -184,7 +184,7 @@ void main() {
       await openTasks(tester);
       await startRename(tester, 'Budget');
       await tester.enterText(field, 'Coût');
-      await tester.tapAt(const Offset(1590, 600));
+      await tester.tapAt(const Offset(1500, 600));
       await tester.pumpAndSettle();
 
       expect(field, findsNothing);
