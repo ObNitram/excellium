@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:excellium_core/excellium_core.dart';
+import 'package:flutter/gestures.dart' show DragStartBehavior;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -18,8 +19,10 @@ import 'schema_providers.dart';
 /// per sheet with its columns and their types, and one line per Reference
 /// column, from the column to the sheet it is linked to.
 ///
-/// Nothing can be changed from here. The diagram is moved by dragging it and
-/// zoomed with the wheel, a pinch or its buttons.
+/// The workbook cannot be changed from here, but the diagram can be arranged:
+/// a table is moved by dragging it, the whole diagram by dragging its
+/// background, and the zoom follows the wheel, a pinch, the buttons, the
+/// Affichage menu and its shortcuts.
 class SchemaDiagram extends ConsumerStatefulWidget {
   const SchemaDiagram({super.key});
 
@@ -32,13 +35,26 @@ class _SchemaDiagramState extends ConsumerState<SchemaDiagram> {
   static const double _largestScale = 2.5;
   static const double _zoomStep = 1.25;
 
+  /// The viewer multiplies the zoom by e^(distance / this) when the wheel
+  /// turns. With its default of 200, one notch of a mouse wheel, about 100
+  /// points, nearly doubles the zoom; with this value it zooms by a step close
+  /// to that of the buttons.
+  static const double _wheelDistanceForZoomByE = 500;
+
+  /// The surface the tables can be moved on. The automatic layout starts well
+  /// inside it, so that there is room on every side.
+  static const Size _surface = Size(20000, 20000);
+  static const Offset _automaticLayoutCorner = Offset(8000, 8000);
+
   final _view = TransformationController();
 
   /// True until the diagram has been fitted to the window once: after that,
   /// the user is the one who moves it.
   bool _awaitsFirstFit = true;
   Size _viewport = Size.zero;
-  Size _diagram = Size.zero;
+
+  /// Frame of all the tables, without margin.
+  Rect _tablesBounds = Rect.zero;
 
   @override
   void dispose() {
@@ -46,44 +62,78 @@ class _SchemaDiagramState extends ConsumerState<SchemaDiagram> {
     super.dispose();
   }
 
-  /// Whole and centered, never larger than life.
+  /// Every table in view, centered, never larger than life.
   void _fitToWindow() {
-    if (_viewport.isEmpty || _diagram.isEmpty) return;
+    if (_viewport.isEmpty || _tablesBounds.isEmpty) return;
+    final framed = _tablesBounds.inflate(SchemaSpacing.margin);
     final scale = math
         .min(
           1.0,
           math.min(
-            _viewport.width / _diagram.width,
-            _viewport.height / _diagram.height,
+            _viewport.width / framed.width,
+            _viewport.height / framed.height,
           ),
         )
         .clamp(_smallestScale, _largestScale);
+    final middle = _viewport.center(Offset.zero);
     _view.value = Matrix4.identity()
       ..translateByDouble(
-        (_viewport.width - _diagram.width * scale) / 2,
-        (_viewport.height - _diagram.height * scale) / 2,
+        middle.dx - framed.center.dx * scale,
+        middle.dy - framed.center.dy * scale,
         0,
         1,
       )
-      ..scaleByDouble(scale, scale, 1, 1);
+      ..scaleByDouble(scale, scale, scale, 1);
   }
 
   /// Around the middle of the window, which stays where it is.
-  void _zoom(double factor) {
-    final scale = _view.value.getMaxScaleOnAxis();
-    final change =
-        (scale * factor).clamp(_smallestScale, _largestScale) / scale;
+  ///
+  /// The depth is scaled like the width and the height: the viewer reads the
+  /// zoom as the largest of the three scales.
+  void _zoomTo(double scale) {
+    final current = _view.value.getMaxScaleOnAxis();
+    final change = scale.clamp(_smallestScale, _largestScale) / current;
     final middle = _viewport.center(Offset.zero);
     _view.value =
         (Matrix4.identity()
               ..translateByDouble(middle.dx, middle.dy, 0, 1)
-              ..scaleByDouble(change, change, 1, 1)
+              ..scaleByDouble(change, change, change, 1)
               ..translateByDouble(-middle.dx, -middle.dy, 0, 1))
             .multiplied(_view.value);
   }
 
+  void _run(SchemaZoomCommand command) {
+    final scale = _view.value.getMaxScaleOnAxis();
+    switch (command) {
+      case SchemaZoomCommand.zoomIn:
+        _zoomTo(scale * _zoomStep);
+      case SchemaZoomCommand.zoomOut:
+        _zoomTo(scale / _zoomStep);
+      case SchemaZoomCommand.actualSize:
+        _zoomTo(1);
+      case SchemaZoomCommand.fitToWindow:
+        _fitToWindow();
+    }
+  }
+
+  void _fitAfterThisFrame() =>
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _fitToWindow();
+      });
+
   @override
   Widget build(BuildContext context) {
+    ref.listen(schemaZoomRequestProvider, (_, request) {
+      if (request != null) _run(request.command);
+    });
+    // The automatic layout puts the tables back where the diagram started:
+    // the view follows them there.
+    ref.listen(schemaTablePositionsProvider, (previous, positions) {
+      if (positions.isEmpty && (previous?.isNotEmpty ?? false)) {
+        _fitAfterThisFrame();
+      }
+    });
+
     final schema = ref.watch(workbookSchemaProvider);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -104,22 +154,96 @@ class _SchemaDiagramState extends ConsumerState<SchemaDiagram> {
     );
   }
 
+  /// Where each table is drawn: where the user put it, or where the automatic
+  /// layout puts it as long as no table was moved.
+  Map<SheetId, Rect> _frames(WorkbookSchema schema, Map<SheetId, Size> sizes) {
+    final kept = ref.watch(schemaTablePositionsProvider);
+    if (kept.isEmpty) {
+      return {
+        for (final MapEntry(key: sheetId, value: frame) in layOutSchema(
+          schema,
+          sizes,
+        ).tables.entries)
+          sheetId: frame.shift(_automaticLayoutCorner),
+      };
+    }
+
+    final frames = <SheetId, Rect>{
+      for (final table in schema.tables)
+        if (kept[table.sheet.id] case final position?)
+          table.sheet.id: position & sizes[table.sheet.id]!,
+    };
+    // A sheet added since the tables were arranged goes to the right of them,
+    // and stays there in turn.
+    final added = <SheetId, Offset>{};
+    var corner = frames.isEmpty
+        ? _automaticLayoutCorner
+        : _boundsOf(frames.values).topRight
+              .translate(SchemaSpacing.betweenGroups, 0);
+    for (final table in schema.tables) {
+      final sheetId = table.sheet.id;
+      if (frames.containsKey(sheetId)) continue;
+      frames[sheetId] = corner & sizes[sheetId]!;
+      added[sheetId] = corner;
+      corner = corner.translate(
+        0,
+        sizes[sheetId]!.height + SchemaSpacing.betweenRows,
+      );
+    }
+    if (added.isNotEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          ref.read(schemaTablePositionsProvider.notifier).keep(added);
+        }
+      });
+    }
+    return frames;
+  }
+
+  static Rect _boundsOf(Iterable<Rect> frames) =>
+      frames.reduce((bounds, frame) => bounds.expandToInclude(frame));
+
+  /// The first table moved freezes all the others where they are.
+  void _startMoving(Map<SheetId, Rect> frames) {
+    if (ref.read(schemaTablePositionsProvider).isNotEmpty) return;
+    ref.read(schemaTablePositionsProvider.notifier).keep({
+      for (final MapEntry(key: sheetId, value: frame) in frames.entries)
+        sheetId: frame.topLeft,
+    });
+  }
+
+  /// Several moves of the pointer may come between two frames: each one
+  /// starts from where the previous one left the table, not from where the
+  /// table was last drawn.
+  void _move(SheetId sheetId, Size size, Offset delta) {
+    final position = ref.read(schemaTablePositionsProvider)[sheetId];
+    if (position == null) return;
+    final moved = position + delta;
+    ref
+        .read(schemaTablePositionsProvider.notifier)
+        .moveTo(
+          sheetId,
+          Offset(
+            moved.dx.clamp(0, _surface.width - size.width),
+            moved.dy.clamp(0, _surface.height - size.height),
+          ),
+        );
+  }
+
   Widget _buildDiagram(
     BuildContext context,
     WorkbookSchema schema,
     Size viewport,
   ) {
-    final layout = layOutSchema(schema, {
+    final frames = _frames(schema, {
       for (final table in schema.tables)
         table.sheet.id: _TableBox.sizeOf(context, schema, table),
     });
     _viewport = viewport;
-    _diagram = layout.size;
-    if (_awaitsFirstFit) {
+    _tablesBounds = frames.isEmpty ? Rect.zero : _boundsOf(frames.values);
+    if (_awaitsFirstFit && frames.isNotEmpty) {
       _awaitsFirstFit = false;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _fitToWindow();
-      });
+      _fitAfterThisFrame();
     }
 
     return Stack(
@@ -128,18 +252,18 @@ class _SchemaDiagramState extends ConsumerState<SchemaDiagram> {
           child: InteractiveViewer(
             transformationController: _view,
             constrained: false,
-            boundaryMargin: const EdgeInsets.all(400),
             minScale: _smallestScale,
             maxScale: _largestScale,
+            scaleFactor: _wheelDistanceForZoomByE,
             child: SizedBox.fromSize(
-              size: layout.size,
+              size: _surface,
               child: Stack(
                 children: [
                   Positioned.fill(
                     child: CustomPaint(
                       painter: _LinksPainter(
                         schema: schema,
-                        layout: layout,
+                        frames: frames,
                         multiplicityStyle: DefaultTextStyle.of(context).style
                             .merge(_multiplicityStyle),
                         textDirection: Directionality.of(context),
@@ -148,10 +272,24 @@ class _SchemaDiagramState extends ConsumerState<SchemaDiagram> {
                     ),
                   ),
                   for (final table in schema.tables)
-                    Positioned.fromRect(
-                      rect: layout.tables[table.sheet.id]!,
-                      child: _TableBox(schema: schema, table: table),
-                    ),
+                    if (frames[table.sheet.id] case final frame?)
+                      Positioned.fromRect(
+                        rect: frame,
+                        // A drag that starts on a table moves the table; one
+                        // that starts on the background moves the diagram.
+                        child: MouseRegion(
+                          cursor: SystemMouseCursors.grab,
+                          child: GestureDetector(
+                            // The table follows the pointer from where it was
+                            // pressed, not from where the drag was recognized.
+                            dragStartBehavior: DragStartBehavior.down,
+                            onPanStart: (_) => _startMoving(frames),
+                            onPanUpdate: (drag) =>
+                                _move(table.sheet.id, frame.size, drag.delta),
+                            child: _TableBox(schema: schema, table: table),
+                          ),
+                        ),
+                      ),
                 ],
               ),
             ),
@@ -160,11 +298,7 @@ class _SchemaDiagramState extends ConsumerState<SchemaDiagram> {
         Positioned(
           right: 12,
           bottom: 12,
-          child: _ZoomButtons(
-            onZoomOut: () => _zoom(1 / _zoomStep),
-            onZoomIn: () => _zoom(_zoomStep),
-            onFit: _fitToWindow,
-          ),
+          child: _ZoomButtons(view: _view, onCommand: _run),
         ),
       ],
     );
@@ -208,6 +342,19 @@ class _SchemaBar extends ConsumerWidget {
             ),
           ),
           const SizedBox(width: 12),
+          if (ref.watch(schemaTablePositionsProvider).isNotEmpty) ...[
+            Tooltip(
+              message: 'Replacer toutes les tables automatiquement',
+              child: BarButton(
+                label: 'Disposition automatique',
+                dropdown: false,
+                onPressed: ref
+                    .read(schemaTablePositionsProvider.notifier)
+                    .reset,
+              ),
+            ),
+            const SizedBox(width: 6),
+          ],
           BarButton(
             label: 'Revenir aux feuilles',
             dropdown: false,
@@ -401,14 +548,16 @@ class _TableBox extends StatelessWidget {
 class _LinksPainter extends CustomPainter {
   _LinksPainter({
     required this.schema,
-    required this.layout,
+    required this.frames,
     required this.multiplicityStyle,
     required this.textDirection,
     required this.textScaler,
   });
 
   final WorkbookSchema schema;
-  final SchemaLayout layout;
+
+  /// Where each table is drawn.
+  final Map<SheetId, Rect> frames;
   final TextStyle multiplicityStyle;
   final TextDirection textDirection;
   final TextScaler textScaler;
@@ -433,10 +582,7 @@ class _LinksPainter extends CustomPainter {
 
     final routes = [
       for (final link in schema.links)
-        if ((layout.tables[link.from], layout.tables[link.to]) case (
-          final from?,
-          final to?,
-        ))
+        if ((frames[link.from], frames[link.to]) case (final from?, final to?))
           _route(link, from, to),
     ];
     // Links that reach a table by the same side end at the same point. When
@@ -540,12 +686,22 @@ class _LinksPainter extends CustomPainter {
         multiplicityOfLinkedRows: multiplicity,
       );
     }
-    // One above the other: the link goes around by the right.
+    // One above the other: the link goes around them, by the side the linked
+    // table leans to.
+    if (to.center.dx >= from.center.dx) {
+      return (
+        start: Offset(from.right, startHeight),
+        end: Offset(to.right, endHeight),
+        leaving: 1,
+        arriving: -1,
+        multiplicityOfLinkedRows: multiplicity,
+      );
+    }
     return (
-      start: Offset(from.right, startHeight),
-      end: Offset(to.right, endHeight),
-      leaving: 1,
-      arriving: -1,
+      start: Offset(from.left, startHeight),
+      end: Offset(to.left, endHeight),
+      leaving: -1,
+      arriving: 1,
       multiplicityOfLinkedRows: multiplicity,
     );
   }
@@ -582,7 +738,7 @@ class _LinksPainter extends CustomPainter {
   @override
   bool shouldRepaint(_LinksPainter old) =>
       old.schema != schema ||
-      old.layout != layout ||
+      old.frames != frames ||
       old.multiplicityStyle != multiplicityStyle ||
       old.textScaler != textScaler;
 }
@@ -598,15 +754,11 @@ typedef _LinkRoute = ({
 });
 
 class _ZoomButtons extends StatelessWidget {
-  const _ZoomButtons({
-    required this.onZoomOut,
-    required this.onZoomIn,
-    required this.onFit,
-  });
+  const _ZoomButtons({required this.view, required this.onCommand});
 
-  final VoidCallback onZoomOut;
-  final VoidCallback onZoomIn;
-  final VoidCallback onFit;
+  /// Read to show the current zoom.
+  final TransformationController view;
+  final void Function(SchemaZoomCommand command) onCommand;
 
   @override
   Widget build(BuildContext context) {
@@ -625,19 +777,33 @@ class _ZoomButtons extends StatelessWidget {
             tooltip: 'Réduire le schéma',
             icon: AppIcons.minus,
             size: AppSizes.smallControl,
-            onPressed: onZoomOut,
+            onPressed: () => onCommand(SchemaZoomCommand.zoomOut),
+          ),
+          SizedBox(
+            width: 48,
+            child: ValueListenableBuilder(
+              valueListenable: view,
+              builder: (context, transform, _) => Text(
+                '${(transform.getMaxScaleOnAxis() * 100).round()} %',
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  fontSize: 12,
+                  color: AppColors.textSubtle,
+                ),
+              ),
+            ),
           ),
           IconBtn(
             tooltip: 'Agrandir le schéma',
             icon: AppIcons.plus,
             size: AppSizes.smallControl,
-            onPressed: onZoomIn,
+            onPressed: () => onCommand(SchemaZoomCommand.zoomIn),
           ),
           IconBtn(
             tooltip: 'Ajuster le schéma à la fenêtre',
             icon: AppIcons.fitToWindow,
             size: AppSizes.smallControl,
-            onPressed: onFit,
+            onPressed: () => onCommand(SchemaZoomCommand.fitToWindow),
           ),
         ],
       ),
