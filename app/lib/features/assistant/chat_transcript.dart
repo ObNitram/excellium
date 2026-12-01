@@ -9,7 +9,7 @@ String encodeChatTranscript(List<ChatEntry> entries) => jsonEncode([
   for (final entry in entries)
     switch (entry) {
       UserMessage(:final text) => {'user': text},
-      AssistantReply(:final parts, :final failure) => {
+      AssistantReply(:final parts, :final requests, :final failure) => {
         'reply': [
           for (final part in parts)
             switch (part) {
@@ -20,6 +20,18 @@ String encodeChatTranscript(List<ChatEntry> entries) => jsonEncode([
               },
             },
         ],
+        if (requests.isNotEmpty)
+          'requests': [
+            for (final AssistantRequestUsage(:tokens, :isComplete) in requests)
+              {
+                'uncached_input': tokens.uncachedInputTokens,
+                'cache_write': tokens.cacheWriteTokens,
+                'cache_read': tokens.cacheReadTokens,
+                'output': tokens.outputTokens,
+                'thinking': ?tokens.thinkingTokens,
+                'complete': isComplete,
+              },
+          ],
         if (failure != null)
           'failure': {'kind': failure.kind.name, 'detail': failure.detail},
       },
@@ -55,6 +67,31 @@ List<ChatEntry> decodeChatTranscript(String transcript) {
                   ToolCallStatus.values.asNameMap()[status] ??
                       ToolCallStatus.failed,
                 ),
+          ],
+          requests: [
+            if (entry case {'requests': final List<Object?> requests})
+              for (final request in requests)
+                if (request case {
+                  'uncached_input': final int uncachedInputTokens,
+                  'cache_write': final int cacheWriteTokens,
+                  'cache_read': final int cacheReadTokens,
+                  'output': final int outputTokens,
+                  'complete': final bool isComplete,
+                })
+                  AssistantRequestUsage(
+                    AssistantTokenUsage(
+                      uncachedInputTokens: uncachedInputTokens,
+                      cacheWriteTokens: cacheWriteTokens,
+                      cacheReadTokens: cacheReadTokens,
+                      outputTokens: outputTokens,
+                      thinkingTokens: switch (request) {
+                        {'thinking': final int thinkingTokens} =>
+                          thinkingTokens,
+                        _ => null,
+                      },
+                    ),
+                    isComplete: isComplete,
+                  ),
           ],
           failure: switch (entry) {
             {

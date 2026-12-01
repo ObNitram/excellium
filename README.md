@@ -169,6 +169,8 @@ Le bord gauche du panneau se fait glisser pour régler sa largeur, entre 280 px 
 - Les outils passent par `WorkbookService`, comme l'interface : les règles du classeur s'appliquent au modèle, et tout ce qu'il change pendant une réponse s'annule d'un seul Ctrl+Z.
 - Un outil ne fait jamais échouer la réponse : une valeur refusée ou un identifiant inconnu est expliqué au modèle, qui corrige son appel.
 - Changer de modèle (menu du panneau) commence une nouvelle conversation.
+- L'effort du modèle se règle sous le champ de saisie, de « Faible » à « Maximal » : plus il est élevé, plus le modèle réfléchit et consomme de tokens. Il vaut pour les messages suivants ; chaque modèle démarre sur son effort par défaut, et le choix est gardé le temps de la session.
+- Le nombre de tokens utilisés par la conversation s'affiche au même endroit, avec le détail de chaque requête (voir « Tokens et cache »).
 - Les conversations sont gardées d'une session à l'autre et se reprennent là où elles s'étaient arrêtées (voir « Historique des conversations »).
 
 ### Les outils
@@ -177,7 +179,7 @@ Le modèle désigne les feuilles et les colonnes par leur identifiant, et les li
 
 | Pour | Outils |
 |---|---|
-| Lire | `get_workbook_structure` (feuilles et colonnes), `read_rows` (cellules, valeurs des formules, libellés des références, cases de calcul ; au choix toutes les lignes ou seulement celles que la vue affiche) |
+| Lire | `get_workbook_structure` (feuilles et colonnes), `read_rows` (cellules, valeurs des formules, libellés des références, cases de calcul ; au choix toutes les lignes ou seulement celles que la vue affiche ; 50 lignes par lecture, 500 si le modèle le demande) |
 | Feuilles | `create_sheet`, `rename_sheet`, `delete_sheet` |
 | Colonnes | `add_column`, `rename_column`, `change_column_type`, `set_column_reference` (la feuille liée d'une colonne Référence, la relation 1 – n ou n – n et les colonnes de recherche), `delete_column`, `set_style` (toute la colonne ou certaines de ses cellules) |
 | Lignes et cellules | `add_rows`, `set_cells`, `delete_rows` |
@@ -199,6 +201,12 @@ Un outil demande cet accord en renseignant `confirmation` ; `callAssistantTool` 
 ### Ce que l'utilisateur a sous les yeux
 
 Chaque message part précédé d'un bloc `<user_view>` que l'application ajoute (`describeUserView`) : la feuille affichée, la sélection (cellule, colonne ou case de calcul) et la vue (tri, filtres, regroupement, colonnes masquées, affichage). Le modèle sait ainsi ce que désignent « cette colonne » ou « les lignes que je vois ». Le panneau n'affiche que ce que l'utilisateur a tapé.
+
+### Tokens et cache
+
+Chaque étape d'une réponse (le modèle appelle des outils, puis lit leurs résultats) est une requête, qui renvoie les outils, les consignes et toute la conversation. Anthropic ne les garde en cache que si la requête le demande, ce que le plugin Genkit ne sait pas faire : `PromptCachingClient` (dans `excellium_assistant_genkit`) complète la requête au moment de l'envoi, avec un point de cache après les consignes, commun à toutes les conversations, et un autre qui avance avec la conversation. Le cache dure cinq minutes après sa dernière lecture. Changer d'effort en cours de conversation fait relire l'historique hors cache une fois.
+
+Le plugin ne rend pas non plus ce qui vient du cache : `UsageMeteringClient` lit la consommation au passage de la réponse, et le moteur la signale par `AssistantUsageUpdated`. Le bouton des tokens, sous le champ de saisie, en ouvre le détail : le total de la conversation (entrée hors cache, écrite dans le cache, lue dans le cache, sortie, dont la réflexion quand Anthropic l'indique), puis les mêmes chiffres pour chaque requête de chaque réponse. Le décompte est rangé avec la conversation dans l'historique ; une réponse antérieure à ce suivi n'en a pas. Une requête interrompue ne dit jamais toute sa sortie : elle est marquée « ≥ ».
 
 ### Historique des conversations
 
@@ -246,7 +254,7 @@ AssistantTool renameSheet(WorkbookToolContext context) => AssistantTool(
 
 ### Changer de moteur
 
-Écrire une classe qui implémente `AssistantEngine` (la liste des modèles proposés et `startConversation`) et la renvoyer depuis `app/lib/bootstrap/assistant.dart`. Le moteur reçoit les consignes, les outils et, à chaque message, la clé et de quoi demander une confirmation ; il rend le texte de la réponse au fil de l'eau et signale le début et la fin de chaque appel d'outil. Il rend aussi sa mémoire d'une conversation, dans le format de son choix, et sait repartir de celle qu'on lui rend. Les outils et le panneau ne changent pas. Le test `app/test/architecture_test.dart` échoue si un fichier hors de `lib/bootstrap/` importe Genkit.
+Écrire une classe qui implémente `AssistantEngine` (la liste des modèles proposés et `startConversation`) et la renvoyer depuis `app/lib/bootstrap/assistant.dart`. Le moteur reçoit les consignes, les outils et, à chaque message, la clé, l'effort et de quoi demander une confirmation ; il rend le texte de la réponse au fil de l'eau, signale le début et la fin de chaque appel d'outil, et ce que consomme chaque requête. Il rend aussi sa mémoire d'une conversation, dans le format de son choix, et sait repartir de celle qu'on lui rend. Les outils et le panneau ne changent pas. Le test `app/test/architecture_test.dart` échoue si un fichier hors de `lib/bootstrap/` importe Genkit.
 
 ### La clé API
 
