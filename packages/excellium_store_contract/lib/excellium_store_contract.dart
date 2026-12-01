@@ -857,5 +857,168 @@ void runStoreContractTests(
         expect((await other.sheets.getSheets()).single.name, 'À remplacer');
       });
     });
+
+    group('conversations avec l\'assistant', () {
+      SavedAssistantConversation conversation(
+        String id, {
+        String? title,
+        DateTime? lastMessageAt,
+        String modelId = 'modele-a',
+        String transcript = '[]',
+        String modelMemory = '[]',
+      }) => SavedAssistantConversation(
+        summary: AssistantConversationSummary(
+          id: AssistantConversationId(id),
+          title: title ?? 'Conversation $id',
+          lastMessageAt: lastMessageAt ?? DateTime(2026, 12, 2, 10, 30),
+          modelId: modelId,
+        ),
+        transcript: transcript,
+        modelMemory: modelMemory,
+      );
+
+      Future<List<String>> listedIds() async => [
+        for (final summary
+            in await store.assistantConversations.getConversations())
+          summary.id.value,
+      ];
+
+      test('aucune au départ', () async {
+        expect(await store.assistantConversations.getConversations(), isEmpty);
+        expect(
+          await store.assistantConversations.getConversation(
+            const AssistantConversationId('inconnue'),
+          ),
+          isNull,
+        );
+      });
+
+      test('une conversation enregistrée se relit entière, date à la '
+          'milliseconde', () async {
+        final saved = conversation(
+          'a',
+          title: 'Combien de tâches ?',
+          lastMessageAt: DateTime(2026, 12, 2, 10, 30, 15, 123),
+          modelId: 'claude-opus-5-5',
+          transcript: '[{"user":"Combien de tâches ?"}]',
+          modelMemory: '[{"role":"user"}]',
+        );
+        await store.assistantConversations.saveConversation(saved);
+
+        expect(
+          await store.assistantConversations.getConversation(saved.summary.id),
+          saved,
+        );
+        expect(await store.assistantConversations.getConversations(), [
+          saved.summary,
+        ]);
+      });
+
+      test('un contenu long, avec des guillemets, des retours à la ligne et '
+          'des émojis, se relit tel quel', () async {
+        final transcript = '[{"user":"Il a dit « non »,\\npuis \'oui\' 🙂"}]';
+        final modelMemory = List.filled(20000, '{"role":"tool"}').join(',');
+        await store.assistantConversations.saveConversation(
+          conversation('a', transcript: transcript, modelMemory: modelMemory),
+        );
+
+        final read = await store.assistantConversations.getConversation(
+          const AssistantConversationId('a'),
+        );
+        expect(read!.transcript, transcript);
+        expect(read.modelMemory, modelMemory);
+      });
+
+      test('enregistrer de nouveau une conversation remplace ce qui en était '
+          'gardé', () async {
+        await store.assistantConversations.saveConversation(
+          conversation('a', title: 'Avant', transcript: '["avant"]'),
+        );
+        final after = conversation(
+          'a',
+          title: 'Après',
+          lastMessageAt: DateTime(2026, 12, 3),
+          modelId: 'modele-b',
+          transcript: '["après"]',
+          modelMemory: '["souvenir"]',
+        );
+        await store.assistantConversations.saveConversation(after);
+
+        expect(await store.assistantConversations.getConversations(), [
+          after.summary,
+        ]);
+        expect(
+          await store.assistantConversations.getConversation(after.summary.id),
+          after,
+        );
+      });
+
+      test('la liste va de la conversation la plus récemment utilisée à la '
+          'plus ancienne', () async {
+        await store.assistantConversations.saveConversation(
+          conversation('milieu', lastMessageAt: DateTime(2026, 12, 2)),
+        );
+        await store.assistantConversations.saveConversation(
+          conversation('ancienne', lastMessageAt: DateTime(2026, 11, 30)),
+        );
+        await store.assistantConversations.saveConversation(
+          conversation(
+            'recente',
+            lastMessageAt: DateTime(2026, 12, 2, 0, 0, 1),
+          ),
+        );
+        expect(await listedIds(), ['recente', 'milieu', 'ancienne']);
+
+        await store.assistantConversations.saveConversation(
+          conversation('ancienne', lastMessageAt: DateTime(2026, 12, 5)),
+        );
+        expect(await listedIds(), ['ancienne', 'recente', 'milieu']);
+      });
+
+      test('watchConversations émet l\'état courant puis les '
+          'changements', () async {
+        await store.assistantConversations.saveConversation(
+          conversation('a', lastMessageAt: DateTime(2026, 12, 1)),
+        );
+
+        final ids = store.assistantConversations.watchConversations().map(
+          (summaries) => [for (final summary in summaries) summary.id.value],
+        );
+        final seen = expectLater(ids, emitsThrough(equals(['b', 'a'])));
+        await store.assistantConversations.saveConversation(
+          conversation('b', lastMessageAt: DateTime(2026, 12, 2)),
+        );
+        await seen;
+      });
+
+      test('restaurer un instantané du classeur laisse les conversations '
+          'telles qu\'elles sont', () async {
+        await store.sheets.createSheet(name: 'Feuille');
+        await store.assistantConversations.saveConversation(
+          conversation('a', title: 'Avant l\'instantané'),
+        );
+        final snapshot = await store.snapshot();
+
+        await store.sheets.createSheet(name: 'Ajoutée ensuite');
+        final changed = conversation(
+          'a',
+          title: 'Continuée ensuite',
+          lastMessageAt: DateTime(2026, 12, 4),
+        );
+        final added = conversation('b', lastMessageAt: DateTime(2026, 12, 3));
+        await store.assistantConversations.saveConversation(changed);
+        await store.assistantConversations.saveConversation(added);
+
+        await store.restore(snapshot);
+
+        expect((await store.sheets.getSheets()).map((sheet) => sheet.name), [
+          'Feuille',
+        ]);
+        expect(await store.assistantConversations.getConversations(), [
+          changed.summary,
+          added.summary,
+        ]);
+      });
+    });
   });
 }

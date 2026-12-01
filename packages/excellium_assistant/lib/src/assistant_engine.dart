@@ -13,10 +13,16 @@ abstract interface class AssistantEngine {
   List<AssistantModel> get models;
 
   /// [instructions] tell the model its role; [tools] are everything it can do.
+  ///
+  /// [memory] is what [AssistantConversation.memory] gave of a past
+  /// conversation held with this same [model]: the conversation goes on from
+  /// there. A memory the engine cannot read is ignored, and the conversation
+  /// starts afresh.
   AssistantConversation startConversation({
     required AssistantModel model,
     required String instructions,
     required List<AssistantTool> tools,
+    String? memory,
   });
 }
 
@@ -55,6 +61,11 @@ abstract interface class AssistantConversation {
     required String apiKey,
     required ConfirmToolCall confirm,
   });
+
+  /// Everything said so far, tool calls included, in a form that only the
+  /// engine that wrote it reads back (see [AssistantEngine.startConversation]).
+  /// Changes when a reply ends, not while it is being written.
+  String get memory;
 }
 
 @immutable

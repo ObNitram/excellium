@@ -32,16 +32,35 @@ class ScriptedAssistantEngine implements AssistantEngine {
     required AssistantModel model,
     required String instructions,
     required List<AssistantTool> tools,
-  }) => _ScriptedConversation(this, ++conversationCount, model, tools);
+    String? memory,
+  }) => _ScriptedConversation(
+    this,
+    ++conversationCount,
+    model,
+    tools,
+    remembered: memory == null
+        ? []
+        : (jsonDecode(memory) as List).cast<String>(),
+  );
 }
 
 class _ScriptedConversation implements AssistantConversation {
-  _ScriptedConversation(this.engine, this.number, this.model, this.tools);
+  _ScriptedConversation(
+    this.engine,
+    this.number,
+    this.model,
+    this.tools, {
+    required this.remembered,
+  });
 
   final ScriptedAssistantEngine engine;
   final int number;
   final AssistantModel model;
   final List<AssistantTool> tools;
+
+  /// What the user typed in each message whose reply ended, starting with
+  /// those of the memory the conversation was resumed from.
+  final List<String> remembered;
 
   @override
   Stream<AssistantEvent> send(
@@ -54,12 +73,26 @@ class _ScriptedConversation implements AssistantConversation {
       apiKey: apiKey,
       model: model,
       conversationNumber: number,
+      rememberedBefore: List.of(remembered),
       tools: tools,
       confirm: confirm,
     );
     engine.turns.add(turn);
-    return engine.reply(turn);
+    // Like a real engine, a reply stopped before its end is not remembered.
+    return engine
+        .reply(turn)
+        .transform(
+          StreamTransformer.fromHandlers(
+            handleDone: (sink) {
+              remembered.add(turn.userText);
+              sink.close();
+            },
+          ),
+        );
   }
+
+  @override
+  String get memory => jsonEncode(remembered);
 }
 
 /// One message of the user, as the engine received it.
@@ -69,6 +102,7 @@ class ScriptedTurn {
     required this.apiKey,
     required this.model,
     required this.conversationNumber,
+    required this.rememberedBefore,
     required this.tools,
     required this.confirm,
   });
@@ -80,6 +114,11 @@ class ScriptedTurn {
 
   /// From 1, in the order the conversations started.
   final int conversationNumber;
+
+  /// What the conversation remembered when this message arrived: what the
+  /// user typed in its earlier messages, including those of a conversation it
+  /// resumes.
+  final List<String> rememberedBefore;
   final List<AssistantTool> tools;
   final ConfirmToolCall confirm;
 
@@ -87,9 +126,15 @@ class ScriptedTurn {
   Map<String, Object?> lastOutput = const {};
 
   static final _block = RegExp(
-    r'^<user_view>\n(.*)\n</user_view>\n\n(.*)$',
+    r'^(?:<conversation_resumed>\n.*?\n</conversation_resumed>\n\n)?'
+    r'<user_view>\n(.*)\n</user_view>\n\n(.*)$',
     dotAll: true,
   );
+
+  /// Whether the application told the model that it comes back to a past
+  /// conversation.
+  bool get resumesPastConversation =>
+      message.startsWith('$conversationResumedNotice\n\n');
 
   /// What the user typed.
   String get userText => _block.firstMatch(message)!.group(2)!;

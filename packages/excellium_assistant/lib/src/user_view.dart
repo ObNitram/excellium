@@ -57,5 +57,22 @@ Map<String, Object?>? _describeSelection(
 
 /// What the model receives in place of [message]. The block comes first so
 /// that the words of the user are the last thing the model reads.
-String messageWithUserView(String message, Map<String, Object?> userView) =>
+///
+/// [resumesPastConversation] is for the first message after a conversation of
+/// another session was reopened: what the model remembers of the workbook may
+/// no longer be true.
+String messageWithUserView(
+  String message,
+  Map<String, Object?> userView, {
+  bool resumesPastConversation = false,
+}) =>
+    '${resumesPastConversation ? '$conversationResumedNotice\n\n' : ''}'
     '<user_view>\n${jsonEncode(userView)}\n</user_view>\n\n$message';
+
+/// Described to the model in its instructions.
+const conversationResumedNotice =
+    '<conversation_resumed>\n'
+    'The user reopened this conversation after a pause. The workbook may have '
+    'changed since your last tool call: read it again before relying on what '
+    'you remember of it.\n'
+    '</conversation_resumed>';

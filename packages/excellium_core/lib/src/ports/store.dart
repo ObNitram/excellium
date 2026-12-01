@@ -1,3 +1,4 @@
+import '../model/assistant_conversation.dart';
 import '../model/cell_value.dart';
 import '../model/column.dart';
 import '../model/ids.dart';
@@ -99,6 +100,25 @@ abstract interface class ViewRepository {
   Future<void> deleteView(ViewId id);
 }
 
+/// The conversations with the assistant are kept beside the workbook: they are
+/// not part of [ExcelliumStore.snapshot], so undoing never takes one away nor
+/// brings one back, and they do not go into the workbook file.
+///
+/// They are listed without their content, the most recently used first.
+abstract interface class AssistantConversationRepository {
+  Stream<List<AssistantConversationSummary>> watchConversations();
+
+  Future<List<AssistantConversationSummary>> getConversations();
+
+  /// `null` if it was never saved.
+  Future<SavedAssistantConversation?> getConversation(
+    AssistantConversationId id,
+  );
+
+  /// Adds the conversation, or replaces what was saved of it.
+  Future<void> saveConversation(SavedAssistantConversation conversation);
+}
+
 /// Its content is specific to each storage engine: only the store that took it,
 /// with [ExcelliumStore.snapshot], can restore it.
 abstract interface class WorkbookSnapshot {}
@@ -111,6 +131,8 @@ abstract interface class ExcelliumStore {
   RowRepository get rows;
 
   ViewRepository get views;
+
+  AssistantConversationRepository get assistantConversations;
 
   /// Runs [action] atomically: either everything is saved, or nothing.
   ///

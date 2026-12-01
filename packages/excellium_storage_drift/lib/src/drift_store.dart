@@ -12,6 +12,7 @@ final class DriftStore implements ExcelliumStore {
     columns = _Columns(_db);
     rows = _Rows(_db);
     views = _Views(_db);
+    assistantConversations = _AssistantConversations(_db);
   }
 
   final ExcelliumDatabase _db;
@@ -27,6 +28,9 @@ final class DriftStore implements ExcelliumStore {
 
   @override
   late final ViewRepository views;
+
+  @override
+  late final AssistantConversationRepository assistantConversations;
 
   @override
   Future<T> transaction<T>(Future<T> Function() action) =>
@@ -558,4 +562,95 @@ final class _Views implements ViewRepository {
       }
     });
   }
+}
+
+final class _AssistantConversations implements AssistantConversationRepository {
+  _AssistantConversations(this._db);
+
+  final ExcelliumDatabase _db;
+
+  /// Without the transcript nor the memory, which may be long.
+  JoinedSelectStatement<
+    $AssistantConversationRecordsTable,
+    AssistantConversationRecord
+  >
+  _summaries() {
+    final conversations = _db.assistantConversationRecords;
+    return _db.selectOnly(conversations)
+      ..addColumns([
+        conversations.id,
+        conversations.title,
+        conversations.lastMessageAt,
+        conversations.modelId,
+      ])
+      ..orderBy([OrderingTerm.desc(conversations.lastMessageAt)]);
+  }
+
+  List<AssistantConversationSummary> _toSummaries(List<TypedResult> rows) {
+    final conversations = _db.assistantConversationRecords;
+    return [
+      for (final row in rows)
+        _toSummary(
+          id: row.read(conversations.id)!,
+          title: row.read(conversations.title)!,
+          lastMessageAt: row.read(conversations.lastMessageAt)!,
+          modelId: row.read(conversations.modelId)!,
+        ),
+    ];
+  }
+
+  @override
+  Stream<List<AssistantConversationSummary>> watchConversations() =>
+      _summaries().watch().map(_toSummaries);
+
+  @override
+  Future<List<AssistantConversationSummary>> getConversations() async =>
+      _toSummaries(await _summaries().get());
+
+  static AssistantConversationSummary _toSummary({
+    required String id,
+    required String title,
+    required int lastMessageAt,
+    required String modelId,
+  }) => AssistantConversationSummary(
+    id: AssistantConversationId(id),
+    title: title,
+    lastMessageAt: DateTime.fromMillisecondsSinceEpoch(lastMessageAt),
+    modelId: modelId,
+  );
+
+  @override
+  Future<SavedAssistantConversation?> getConversation(
+    AssistantConversationId id,
+  ) async {
+    final record = await (_db.select(
+      _db.assistantConversationRecords,
+    )..where((t) => t.id.equals(id.value))).getSingleOrNull();
+    if (record == null) return null;
+    return SavedAssistantConversation(
+      summary: _toSummary(
+        id: record.id,
+        title: record.title,
+        lastMessageAt: record.lastMessageAt,
+        modelId: record.modelId,
+      ),
+      transcript: record.transcript,
+      modelMemory: record.modelMemory,
+    );
+  }
+
+  @override
+  Future<void> saveConversation(SavedAssistantConversation conversation) => _db
+      .into(_db.assistantConversationRecords)
+      .insertOnConflictUpdate(
+        AssistantConversationRecordsCompanion.insert(
+          id: conversation.summary.id.value,
+          title: conversation.summary.title,
+          lastMessageAt:
+              conversation.summary.lastMessageAt.millisecondsSinceEpoch,
+          modelId: conversation.summary.modelId,
+          transcript: conversation.transcript,
+          modelMemory: conversation.modelMemory,
+        ),
+      );
 }

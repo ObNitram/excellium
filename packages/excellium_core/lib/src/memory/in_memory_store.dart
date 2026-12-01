@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:collection/collection.dart';
 
+import '../model/assistant_conversation.dart';
 import '../model/cell_value.dart';
 import '../model/column.dart';
 import '../model/ids.dart';
@@ -19,6 +20,7 @@ final class InMemoryStore implements ExcelliumStore {
     columns = _Columns(this);
     rows = _Rows(this);
     views = _Views(this);
+    assistantConversations = _AssistantConversations(this);
   }
 
   @override
@@ -32,6 +34,13 @@ final class InMemoryStore implements ExcelliumStore {
 
   @override
   late final ViewRepository views;
+
+  @override
+  late final AssistantConversationRepository assistantConversations;
+
+  /// Not in the snapshots: undoing leaves the conversations alone.
+  final Map<AssistantConversationId, SavedAssistantConversation>
+  _assistantConversations = {};
 
   final Map<ViewId, SavedView> _views = {};
   final Map<SheetId, Sheet> _sheets = {};
@@ -397,6 +406,36 @@ final class _Views implements ViewRepository {
     for (final (index, other) in _store._sortedViews(view.sheetId).indexed) {
       _store._views[other.id] = other.copyWith(position: index);
     }
+    _store._notify();
+  }
+}
+
+final class _AssistantConversations implements AssistantConversationRepository {
+  _AssistantConversations(this._store);
+
+  final InMemoryStore _store;
+
+  List<AssistantConversationSummary> _summaries() => [
+    for (final conversation in _store._assistantConversations.values)
+      conversation.summary,
+  ]..sort((one, other) => other.lastMessageAt.compareTo(one.lastMessageAt));
+
+  @override
+  Stream<List<AssistantConversationSummary>> watchConversations() =>
+      _store._watch(_summaries);
+
+  @override
+  Future<List<AssistantConversationSummary>> getConversations() async =>
+      _summaries();
+
+  @override
+  Future<SavedAssistantConversation?> getConversation(
+    AssistantConversationId id,
+  ) async => _store._assistantConversations[id];
+
+  @override
+  Future<void> saveConversation(SavedAssistantConversation conversation) async {
+    _store._assistantConversations[conversation.summary.id] = conversation;
     _store._notify();
   }
 }

@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:excellium_assistant/excellium_assistant.dart';
+import 'package:excellium_core/excellium_core.dart';
 import 'package:flutter/foundation.dart' show immutable;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -9,6 +10,7 @@ import '../grid/grid_providers.dart';
 import '../views/view_providers.dart';
 import '../workbook/workbook_providers.dart';
 import 'api_key_store.dart';
+import 'chat_transcript.dart';
 
 /// Provided at startup, like the store.
 final assistantEngineProvider = Provider<AssistantEngine>(
@@ -109,6 +111,19 @@ final class AssistantReply extends ChatEntry {
 
   /// Set when the reply stopped before its end.
   final AssistantFailure? failure;
+
+  /// As it stays once nothing more will come.
+  AssistantReply get ended => AssistantReply(
+    parts: [
+      for (final part in parts)
+        // A tool interrupted halfway will never report its end.
+        if (part case ReplyToolCall(status: ToolCallStatus.running))
+          ReplyToolCall(part.activityLabel, ToolCallStatus.failed)
+        else
+          part,
+    ],
+    failure: failure,
+  );
 }
 
 @immutable
@@ -146,10 +161,15 @@ final class AssistantChatState {
     this.entries = const [],
     this.isReplying = false,
     this.pendingConfirmation,
+    this.conversationId,
   });
 
   final List<ChatEntry> entries;
   final bool isReplying;
+
+  /// Under which the history keeps the conversation. `null` until its first
+  /// message.
+  final AssistantConversationId? conversationId;
 
   /// What the running tool waits for the user to agree to, if anything. The
   /// reply does not go on until [AssistantChat.answerConfirmation].
@@ -161,6 +181,19 @@ final assistantChatProvider =
 
 class AssistantChat extends Notifier<AssistantChatState> {
   AssistantConversation? _conversation;
+
+  /// From the first message of the conversation on screen, or from the moment
+  /// it was reopened.
+  AssistantModel? _modelOfShownConversation;
+
+  /// What the model remembered of a reopened conversation. The engine takes it
+  /// back with the next message.
+  String? _memoryOfReopenedConversation;
+
+  /// The first message after a conversation was reopened tells the model that
+  /// the workbook may have changed.
+  bool _nextMessageResumesPastConversation = false;
+
   StreamSubscription<AssistantEvent>? _replyEvents;
   Completer<void>? _replyEnd;
   Completer<bool>? _confirmationAnswer;
@@ -168,17 +201,105 @@ class AssistantChat extends Notifier<AssistantChatState> {
   @override
   AssistantChatState build() {
     // Another model starts another conversation: a model cannot take over the
-    // thinking of the previous one.
-    ref.watch(chosenAssistantModelProvider);
-    _conversation = null;
+    // thinking of the previous one. Reopening a conversation picks its model
+    // again, which must not start another one.
+    ref.listen(chosenAssistantModelProvider, (_, chosen) {
+      if (chosen != _modelOfShownConversation) startNewConversation();
+    });
     ref.onDispose(_endReply);
     return const AssistantChatState();
   }
 
   void startNewConversation() {
-    _endReply();
-    _conversation = null;
+    _leaveShownConversation();
     state = const AssistantChatState();
+  }
+
+  /// Shows a past conversation again, to read it or to go on with it: the
+  /// model gets back what it remembered of it.
+  Future<void> reopen(AssistantConversationId id) async {
+    // Reopening the conversation on screen would bring back what was saved of
+    // it, and lose the reply being written.
+    if (id == state.conversationId) return;
+    final saved = await ref
+        .read(storeProvider)
+        .assistantConversations
+        .getConversation(id);
+    if (saved == null || !ref.mounted) return;
+
+    _leaveShownConversation();
+    final model = ref
+        .read(assistantEngineProvider)
+        .models
+        .where((model) => model.id == saved.summary.modelId)
+        .firstOrNull;
+    // A model that is no longer offered cannot take its conversation over: the
+    // conversation is shown, and goes on with the chosen model, which knows
+    // nothing of it.
+    if (model != null) {
+      _modelOfShownConversation = model;
+      _memoryOfReopenedConversation = saved.modelMemory;
+      _nextMessageResumesPastConversation = true;
+      ref.read(chosenAssistantModelProvider.notifier).choose(model);
+    }
+    state = AssistantChatState(
+      entries: decodeChatTranscript(saved.transcript),
+      conversationId: id,
+    );
+  }
+
+  /// Ends the reply being written, if there is one, and keeps what there is of
+  /// it in the history.
+  void _leaveShownConversation() {
+    final wasReplying = state.isReplying;
+    _endReply();
+    // The reply belongs to the conversation that is left: what remains of
+    // `send` must not touch the next one.
+    _replyEnd = null;
+    if (wasReplying) {
+      state = AssistantChatState(
+        entries: [
+          for (final entry in state.entries)
+            entry is AssistantReply ? entry.ended : entry,
+        ],
+        conversationId: state.conversationId,
+      );
+      unawaited(_saveShownConversation());
+    }
+    _conversation = null;
+    _modelOfShownConversation = null;
+    _memoryOfReopenedConversation = null;
+    _nextMessageResumesPastConversation = false;
+  }
+
+  /// The conversation enters the history, or takes there the place of what was
+  /// saved of it. Reads everything before its first wait: the conversation on
+  /// screen may be another one right after the call.
+  Future<void> _saveShownConversation() {
+    final id = state.conversationId;
+    final model = _modelOfShownConversation;
+    final firstRequest = state.entries.whereType<UserMessage>().firstOrNull;
+    if (id == null || model == null || firstRequest == null) {
+      return Future.value();
+    }
+    return ref
+        .read(storeProvider)
+        .assistantConversations
+        .saveConversation(
+          SavedAssistantConversation(
+            summary: AssistantConversationSummary(
+              id: id,
+              title: firstRequest.text.replaceAll(RegExp(r'\s+'), ' ').trim(),
+              lastMessageAt: DateTime.now(),
+              modelId: model.id,
+            ),
+            transcript: encodeChatTranscript(state.entries),
+            // A reply stopped before its end leaves the memory as it was
+            // before its message.
+            modelMemory:
+                _conversation?.memory ?? _memoryOfReopenedConversation ?? '',
+          ),
+        );
   }
 
   /// What the tools already changed stays changed. A tool waiting for the
@@ -188,6 +309,7 @@ class AssistantChat extends Notifier<AssistantChatState> {
     state = AssistantChatState(
       entries: state.entries,
       isReplying: state.isReplying,
+      conversationId: state.conversationId,
     );
   }
 
@@ -197,6 +319,7 @@ class AssistantChat extends Notifier<AssistantChatState> {
     state = AssistantChatState(
       entries: state.entries,
       isReplying: state.isReplying,
+      conversationId: state.conversationId,
     );
     if (answer != null && !answer.isCompleted) answer.complete(approved);
   }
@@ -218,6 +341,7 @@ class AssistantChat extends Notifier<AssistantChatState> {
       entries: state.entries,
       isReplying: state.isReplying,
       pendingConfirmation: confirmation,
+      conversationId: state.conversationId,
     );
     return answer.future;
   }
@@ -229,13 +353,19 @@ class AssistantChat extends Notifier<AssistantChatState> {
     final apiKey = await ref.read(anthropicApiKeyProvider.future);
     if (apiKey == null || state.isReplying) return;
 
+    final AssistantModel model =
+        _modelOfShownConversation ?? ref.read(chosenAssistantModelProvider);
+    _modelOfShownConversation = model;
     final conversation = _conversation ??= ref
         .read(assistantEngineProvider)
         .startConversation(
-          model: ref.read(chosenAssistantModelProvider),
+          model: model,
           instructions: assistantInstructions,
           tools: ref.read(assistantToolsProvider),
+          memory: _memoryOfReopenedConversation,
         );
+    final resumesPastConversation = _nextMessageResumesPastConversation;
+    _nextMessageResumesPastConversation = false;
     state = AssistantChatState(
       entries: [
         ...state.entries,
@@ -243,6 +373,7 @@ class AssistantChat extends Notifier<AssistantChatState> {
         const AssistantReply(isInProgress: true),
       ],
       isReplying: true,
+      conversationId: state.conversationId ?? AssistantConversationId(newId()),
     );
     final replyEnd = _replyEnd = Completer<void>();
 
@@ -257,7 +388,11 @@ class AssistantChat extends Notifier<AssistantChatState> {
       if (replyEnd.isCompleted) return replyEnd.future;
       _replyEvents = conversation
           .send(
-            messageWithUserView(message, userView),
+            messageWithUserView(
+              message,
+              userView,
+              resumesPastConversation: resumesPastConversation,
+            ),
             apiKey: apiKey,
             confirm: _askTheUser,
           )
@@ -286,20 +421,8 @@ class AssistantChat extends Notifier<AssistantChatState> {
     if (!ref.mounted || _replyEnd != replyEnd) return;
     _replyEvents = null;
     _replyEnd = null;
-    _updateReply(
-      (reply) => AssistantReply(
-        parts: [
-          for (final part in reply.parts)
-            // A tool interrupted halfway will never report its end.
-            if (part case ReplyToolCall(status: ToolCallStatus.running))
-              ReplyToolCall(part.activityLabel, ToolCallStatus.failed)
-            else
-              part,
-        ],
-        failure: reply.failure,
-      ),
-      isReplying: false,
-    );
+    _updateReply((reply) => reply.ended, isReplying: false);
+    await _saveShownConversation();
   }
 
   void _onReplyEvent(AssistantEvent event) {
@@ -353,6 +476,7 @@ class AssistantChat extends Notifier<AssistantChatState> {
       entries: entries,
       isReplying: isReplying,
       pendingConfirmation: isReplying ? state.pendingConfirmation : null,
+      conversationId: state.conversationId,
     );
   }
 }

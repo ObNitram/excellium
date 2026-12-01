@@ -153,5 +153,21 @@ void main() {
       });
       expect(match.group(2), 'Trie cette colonne.');
     });
+
+    test('pour une conversation reprise, prévient le modèle avant le bloc', () {
+      final text = messageWithUserView('Et maintenant ?', {
+        'shown_sheet': null,
+      }, resumesPastConversation: true);
+
+      expect(text, startsWith('$conversationResumedNotice\n\n<user_view>\n'));
+      expect(text, endsWith('\n</user_view>\n\nEt maintenant ?'));
+      expect(conversationResumedNotice, startsWith('<conversation_resumed>\n'));
+      expect(conversationResumedNotice, endsWith('\n</conversation_resumed>'));
+      expect(conversationResumedNotice, contains('read it again'));
+    });
+
+    test('les consignes expliquent au modèle le bloc d\'une reprise', () {
+      expect(assistantInstructions, contains('<conversation_resumed>'));
+    });
   });
 }

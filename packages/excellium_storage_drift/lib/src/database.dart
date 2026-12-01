@@ -121,6 +121,30 @@ class ViewRecords extends Table {
   Set<Column<Object>> get primaryKey => {id};
 }
 
+/// Kept beside the workbook: the snapshots of the store leave this table
+/// alone.
+@DataClassName('AssistantConversationRecord')
+class AssistantConversationRecords extends Table {
+  @override
+  String get tableName => 'assistant_conversations';
+
+  TextColumn get id => text()();
+  TextColumn get title => text()();
+
+  /// In milliseconds since the Unix epoch.
+  IntColumn get lastMessageAt => integer()();
+  TextColumn get modelId => text()();
+
+  /// Written and read back by the interface.
+  TextColumn get transcript => text()();
+
+  /// Written and read back by the engine of the assistant.
+  TextColumn get modelMemory => text()();
+
+  @override
+  Set<Column<Object>> get primaryKey => {id};
+}
+
 @DriftDatabase(
   tables: [
     SheetRecords,
@@ -129,6 +153,7 @@ class ViewRecords extends Table {
     CellRecords,
     CellStyleRecords,
     ViewRecords,
+    AssistantConversationRecords,
   ],
 )
 class ExcelliumDatabase extends _$ExcelliumDatabase {
@@ -138,8 +163,10 @@ class ExcelliumDatabase extends _$ExcelliumDatabase {
   /// views.
   ///
   /// Version 3: column formula, group cell, calc cells.
+  ///
+  /// Version 4: conversations with the assistant.
   @override
-  int get schemaVersion => 3;
+  int get schemaVersion => 4;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -155,6 +182,9 @@ class ExcelliumDatabase extends _$ExcelliumDatabase {
         await m.addColumn(columnRecords, columnRecords.formula);
         await m.addColumn(columnRecords, columnRecords.groupCalc);
         await m.addColumn(columnRecords, columnRecords.calcCells);
+      }
+      if (from < 4) {
+        await m.createTable(assistantConversationRecords);
       }
     },
     beforeOpen: (details) async {
