@@ -724,7 +724,6 @@ class _MessageFieldState extends ConsumerState<_MessageField> {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const AssistantCacheTimer(),
           Row(
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
@@ -767,8 +766,17 @@ class _MessageFieldState extends ConsumerState<_MessageField> {
           const Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Flexible(child: AssistantEffortButton()),
-              Flexible(child: AssistantTokenUsageButton()),
+              Flexible(
+                flex: 3,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Flexible(child: AssistantEffortButton()),
+                    AssistantCacheTimer(),
+                  ],
+                ),
+              ),
+              Flexible(flex: 2, child: AssistantTokenUsageButton()),
             ],
           ),
         ],
