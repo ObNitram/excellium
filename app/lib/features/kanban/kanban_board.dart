@@ -9,6 +9,7 @@ import '../../shared/app_ink_well.dart';
 import '../../shared/controls.dart';
 import '../../shared/drag_data.dart';
 import '../../shared/providers.dart';
+import '../columns/delete_category.dart';
 import '../formulas/formula_text.dart';
 import '../grid/cell_format.dart';
 import '../grid/column_type_ui.dart';
@@ -42,7 +43,7 @@ class KanbanBoard extends ConsumerWidget {
     final selection = ref.watch(selectionProvider);
     final service = ref.read(workbookServiceProvider);
 
-    final steps = categoriesOf(keyColumn, allRows);
+    final steps = keyColumn.options;
     String stepOf(SheetRow row) => switch (row[keyColumn.id]) {
       CategoryValue(:final categories) => categories.first,
       _ => '',
@@ -145,6 +146,11 @@ class KanbanBoard extends ConsumerWidget {
                   onMoveLeft: () => shift(index, -1),
                   onMoveRight: () => shift(index, 1),
                   onDrop: (rowId) => move(rowId, step),
+                  // "Sans étape" is not a category: there is nothing to
+                  // delete.
+                  onDelete: step.isEmpty
+                      ? null
+                      : () => deleteCategory(context, keyColumn, step),
                   cards: [
                     for (final row in rows)
                       if (stepOf(row) == step)
@@ -236,6 +242,7 @@ class _Lane extends StatefulWidget {
     required this.onMoveLeft,
     required this.onMoveRight,
     required this.onDrop,
+    required this.onDelete,
   });
 
   /// The category of the step; empty for "Sans étape".
@@ -256,6 +263,9 @@ class _Lane extends StatefulWidget {
   final VoidCallback onMoveLeft;
   final VoidCallback onMoveRight;
   final ValueChanged<RowId> onDrop;
+
+  /// `null` for the cards without a step, which are not a category.
+  final VoidCallback? onDelete;
 
   @override
   State<_Lane> createState() => _LaneState();
@@ -358,6 +368,18 @@ class _LaneState extends State<_Lane> {
                       onPressed: widget.canMoveRight
                           ? widget.onMoveRight
                           : null,
+                    ),
+                  ],
+                  if (widget.onDelete case final onDelete?) ...[
+                    const SizedBox(width: 4),
+                    IconBtn(
+                      tooltip: 'Supprimer l\'étape $name',
+                      icon: AppIcons.delete,
+                      iconSize: 12,
+                      size: 24,
+                      hoverColor: AppColors.hoverOnTint,
+                      color: AppColors.textSubtle,
+                      onPressed: onDelete,
                     ),
                   ],
                 ],

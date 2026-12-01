@@ -83,6 +83,28 @@ final class ViewSpec {
     groupBy: groupBy == columnId ? null : groupBy,
   );
 
+  /// For a deleted category: the filter of [columnId] no longer cites it, and
+  /// goes away with the last category it cited.
+  ViewSpec withoutCategory(ColumnId columnId, String category) {
+    final filter = query.filters[columnId];
+    if (filter is! CategoryAnyOf || !filter.categories.contains(category)) {
+      return this;
+    }
+    final remaining = filter.categories.where((other) => other != category);
+    return copyWith(
+      query: RowQuery(
+        sort: query.sort,
+        filters: {
+          for (final entry in query.filters.entries)
+            if (entry.key != columnId)
+              entry.key: entry.value
+            else if (remaining.isNotEmpty)
+              columnId: CategoryAnyOf(remaining),
+        },
+      ),
+    );
+  }
+
   /// Comparable form: two views that display the same thing are equal, even if
   /// one of them keeps an inactive filter.
   ViewSpec get normalized => ViewSpec(

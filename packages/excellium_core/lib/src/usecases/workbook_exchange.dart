@@ -1,3 +1,4 @@
+import '../logic/categories.dart';
 import '../model/cell_value.dart';
 import '../model/column.dart';
 import '../model/ids.dart';
@@ -92,7 +93,14 @@ Future<void> writeWorkbook(
                   ],
                 ),
           style: column.style,
-          options: column.options,
+          // A file may hold categories that only its cells mention: they
+          // become categories of the column like the others.
+          options: withCategoriesOf(column.options, [
+            for (final row in source.rows)
+              if (row.cells[column.id] case final value?
+                  when value.fits(column.type))
+                value,
+          ]),
           formula: column.formula,
           groupCalc: column.groupCalc,
           calcCells: column.calcCells,

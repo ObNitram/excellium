@@ -26,6 +26,7 @@ void main() {
     sheetId: sheetId,
     position: 2,
     type: ColumnType.multiCategory,
+    options: ['Design', 'Urgent', 'Technique'],
   );
   const owner = ColumnDef(
     id: ColumnId('resp'),

@@ -117,6 +117,12 @@ class Workbook {
       'En cours',
       'Terminé',
     ]);
+    await service.reorderCategories(await column('Étiquettes'), [
+      'Design',
+      'Urgent',
+      'Technique',
+      'Client',
+    ]);
 
     final cols = await columns();
     final taskRows = await rows();

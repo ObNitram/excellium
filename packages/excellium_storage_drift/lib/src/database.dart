@@ -1,4 +1,7 @@
 import 'package:drift/drift.dart';
+import 'package:excellium_core/excellium_core.dart';
+
+import 'cell_codec.dart';
 
 part 'database.g.dart';
 
@@ -165,8 +168,10 @@ class ExcelliumDatabase extends _$ExcelliumDatabase {
   /// Version 3: column formula, group cell, calc cells.
   ///
   /// Version 4: conversations with the assistant.
+  ///
+  /// Version 5: every category a cell holds is one of those of its column.
   @override
-  int get schemaVersion => 4;
+  int get schemaVersion => 5;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -186,10 +191,43 @@ class ExcelliumDatabase extends _$ExcelliumDatabase {
       if (from < 4) {
         await m.createTable(assistantConversationRecords);
       }
+      if (from < 5) {
+        await _addToColumnsTheCategoriesOnlyCellsHold();
+      }
     },
     beforeOpen: (details) async {
       // Without this line, SQLite ignores cascading deletions.
       await customStatement('PRAGMA foreign_keys = ON');
     },
   );
+
+  /// Until version 5, a category could exist in cells without being among
+  /// those of its column (after a change of type, for example), and vanished
+  /// from the choices with the last cell that held it. Written with the names
+  /// of the tables as they were then: a migration must not follow the later
+  /// changes of the schema.
+  Future<void> _addToColumnsTheCategoriesOnlyCellsHold() async {
+    final columns = await customSelect(
+      'SELECT id, options FROM "columns" '
+      "WHERE type IN ('singleCategory', 'multiCategory')",
+    ).get();
+    for (final column in columns) {
+      final id = column.read<String>('id');
+      final cells = await customSelect(
+        'SELECT cells.value FROM cells '
+        'JOIN "rows" ON "rows".id = cells.row_id '
+        'WHERE cells.column_id = ? ORDER BY "rows".position',
+        variables: [Variable.withString(id)],
+      ).get();
+      final known = decodeOptions(column.readNullable<String>('options'));
+      final categories = withCategoriesOf(known, [
+        for (final cell in cells) decodeCellValue(cell.read<String>('value')),
+      ]);
+      if (categories.length == known.length) continue;
+      await customStatement('UPDATE "columns" SET options = ? WHERE id = ?', [
+        encodeOptions(categories),
+        id,
+      ]);
+    }
+  }
 }

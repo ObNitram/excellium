@@ -1,10 +1,15 @@
 import '../model/cell_value.dart';
-import '../model/column.dart';
-import '../model/row.dart';
 
-/// Ordered: first the categories defined on the column, then those found only
-/// in cells, in order of appearance.
-List<String> categoriesOf(ColumnDef column, Iterable<SheetRow> rows) {
+/// [categories] followed by those of [values] that are not among them yet, in
+/// the order they come.
+///
+/// A category is always one of those of its column
+/// ([ColumnDef.options]): this is the list a column must hold once it is given
+/// these values.
+List<String> withCategoriesOf(
+  List<String> categories,
+  Iterable<CellValue?> values,
+) {
   final result = <String>[];
   final seen = <String>{};
   void add(String category) {
@@ -12,9 +17,8 @@ List<String> categoriesOf(ColumnDef column, Iterable<SheetRow> rows) {
     if (trimmed.isNotEmpty && seen.add(trimmed)) result.add(trimmed);
   }
 
-  column.options.forEach(add);
-  for (final row in rows) {
-    final value = row[column.id];
+  categories.forEach(add);
+  for (final value in values) {
     if (value is CategoryValue) value.categories.forEach(add);
   }
   return result;

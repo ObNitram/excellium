@@ -48,7 +48,57 @@ INSERT INTO cells VALUES ('r1', 'c1', '{"t":"number","v":1234.5}');
 PRAGMA user_version = 3;
 ''';
 
+/// Before every category had to be among those of its column: "Bloqué",
+/// "Terminé" and all the tags are only in cells.
+const _schemaV4 = '''
+CREATE TABLE sheets (id TEXT NOT NULL, name TEXT NOT NULL, position INTEGER NOT NULL, PRIMARY KEY (id));
+CREATE TABLE columns (id TEXT NOT NULL, sheet_id TEXT NOT NULL REFERENCES sheets (id) ON DELETE CASCADE, name TEXT NOT NULL, type TEXT NOT NULL, position INTEGER NOT NULL, width REAL NOT NULL, reference TEXT NULL, style TEXT NULL, options TEXT NULL, formula TEXT NULL, group_calc TEXT NULL, calc_cells TEXT NULL, PRIMARY KEY (id));
+CREATE TABLE rows (id TEXT NOT NULL, sheet_id TEXT NOT NULL REFERENCES sheets (id) ON DELETE CASCADE, position INTEGER NOT NULL, height REAL NULL, PRIMARY KEY (id));
+CREATE TABLE cells (row_id TEXT NOT NULL REFERENCES rows (id) ON DELETE CASCADE, column_id TEXT NOT NULL REFERENCES columns (id) ON DELETE CASCADE, value TEXT NOT NULL, PRIMARY KEY (row_id, column_id));
+CREATE TABLE cell_styles (row_id TEXT NOT NULL REFERENCES rows (id) ON DELETE CASCADE, column_id TEXT NOT NULL REFERENCES columns (id) ON DELETE CASCADE, style TEXT NOT NULL, PRIMARY KEY (row_id, column_id));
+CREATE TABLE views (id TEXT NOT NULL, sheet_id TEXT NOT NULL REFERENCES sheets (id) ON DELETE CASCADE, name TEXT NOT NULL, position INTEGER NOT NULL, spec TEXT NOT NULL, PRIMARY KEY (id));
+CREATE TABLE assistant_conversations (id TEXT NOT NULL, title TEXT NOT NULL, last_message_at INTEGER NOT NULL, model_id TEXT NOT NULL, transcript TEXT NOT NULL, model_memory TEXT NOT NULL, PRIMARY KEY (id));
+INSERT INTO sheets VALUES ('s1', 'Tâches', 0);
+INSERT INTO columns VALUES ('c1', 's1', 'Statut', 'singleCategory', 0, 150.0, NULL, NULL, '["À faire"]', NULL, NULL, NULL);
+INSERT INTO columns VALUES ('c2', 's1', 'Étiquettes', 'multiCategory', 1, 150.0, NULL, NULL, NULL, NULL, NULL, NULL);
+INSERT INTO columns VALUES ('c3', 's1', 'Nom', 'text', 2, 150.0, NULL, NULL, NULL, NULL, NULL, NULL);
+INSERT INTO rows VALUES ('r2', 's1', 1, NULL);
+INSERT INTO rows VALUES ('r1', 's1', 0, NULL);
+INSERT INTO cells VALUES ('r2', 'c1', '{"t":"category","v":["Terminé"]}');
+INSERT INTO cells VALUES ('r1', 'c1', '{"t":"category","v":["Bloqué"]}');
+INSERT INTO cells VALUES ('r1', 'c2', '{"t":"category","v":["Design","Urgent"]}');
+INSERT INTO cells VALUES ('r2', 'c2', '{"t":"category","v":["Urgent","Client"]}');
+INSERT INTO cells VALUES ('r1', 'c3', '{"t":"text","v":"Maquette"}');
+INSERT INTO assistant_conversations VALUES ('a', 'Titre', 0, 'modele', '[]', '[]');
+PRAGMA user_version = 4;
+''';
+
 void main() {
+  test('une base en version 4 déclare sur chaque colonne les catégories que '
+      'seules ses cellules portaient, dans l\'ordre des lignes', () async {
+    final raw = sqlite3.openInMemory()..execute(_schemaV4);
+    final store = DriftStore(NativeDatabase.opened(raw));
+    addTearDown(store.close);
+
+    final sheet = (await store.sheets.getSheets()).single;
+    final columns = await store.columns.getColumns(sheet.id);
+    expect(columns[0].options, ['À faire', 'Bloqué', 'Terminé']);
+    expect(columns[1].options, ['Design', 'Urgent', 'Client']);
+    expect(columns[2].options, isEmpty);
+
+    // Nothing else moved.
+    final rows = await store.rows.getRows(sheet.id);
+    expect(rows[0][columns[0].id], CategoryValue.single('Bloqué'));
+    expect(rows[1][columns[0].id], CategoryValue.single('Terminé'));
+    expect(rows[0][columns[1].id], CategoryValue(['Design', 'Urgent']));
+    expect(rows[0][columns[2].id], const TextValue('Maquette'));
+    expect(
+      (await store.assistantConversations.getConversations()).single.title,
+      'Titre',
+    );
+    expect(raw.select('PRAGMA user_version').single.values.single, 5);
+  });
+
   test('une base en version 3 reçoit de quoi garder les conversations, sans '
       'perdre de données', () async {
     final raw = sqlite3.openInMemory()..execute(_schemaV3);

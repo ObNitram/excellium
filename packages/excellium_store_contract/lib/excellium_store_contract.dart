@@ -791,6 +791,7 @@ void runStoreContractTests(
           const CellStyle(bold: true, decimals: 2, textColor: 0xFF1C2026),
         );
         await service.resizeColumn(columns[0], 155.33203125);
+        await service.reorderCategories(columns[4], ['Design', 'Urgent']);
         final rows = await store.rows.getRows(tasks.id);
         final values = <CellValue>[
           const TextValue('Maquette'),

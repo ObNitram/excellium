@@ -133,8 +133,7 @@ class ColumnFilterEditor extends ConsumerWidget {
 
       case ColumnType.singleCategory:
       case ColumnType.multiCategory:
-        final rows = ref.watch(rowsProvider(sheetId)).value ?? const [];
-        final all = categoriesOf(column, rows);
+        final all = column.options;
         final picked = filter is CategoryAnyOf
             ? filter.categories
             : const <String>{};

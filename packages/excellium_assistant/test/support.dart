@@ -191,6 +191,12 @@ class TestWorkbook {
       'En cours',
       'Terminé',
     ]);
+    await service.reorderCategories(await column('Étiquettes'), [
+      'Design',
+      'Urgent',
+      'Technique',
+      'Client',
+    ]);
     await service.setFormula(await column('Double'), 'Budget × 2');
 
     final taskColumns = await columns();

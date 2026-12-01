@@ -1,5 +1,6 @@
 import 'package:excellium_app/features/editing/edit_bar.dart';
 import 'package:excellium_app/features/styling/style_bar.dart';
+import 'package:excellium_app/features/views/view_providers.dart';
 import 'package:excellium_app/shared/providers.dart';
 import 'package:excellium_core/excellium_core.dart';
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
@@ -411,6 +412,105 @@ void main() {
     await tester.tap(find.byKey(const Key('category-Technique')));
     await tester.pumpAndSettle();
     expect(await book.cell(1, 'Étiquettes'), CategoryValue(['Urgent']));
+  });
+
+  group('supprimer une catégorie depuis sa pastille', () {
+    Future<void> askToDelete(WidgetTester tester, String category) async {
+      await tester.tap(find.byTooltip('Supprimer la catégorie $category'));
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> confirm(WidgetTester tester) async {
+      await tester.tap(find.widgetWithText(FilledButton, 'Supprimer'));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('la corbeille demande confirmation ; « Annuler » ne change '
+        'rien, et la pastille coche toujours la catégorie', (tester) async {
+      await select(tester, 'C1');
+
+      await askToDelete(tester, 'À faire');
+      expect(find.text('Supprimer la catégorie « À faire » ?'), findsOneWidget);
+      await tester.tap(find.widgetWithText(TextButton, 'Annuler'));
+      await tester.pumpAndSettle();
+
+      expect((await book.column('Statut')).options, [
+        'À faire',
+        'En cours',
+        'Terminé',
+      ]);
+      expect(await book.cell(1, 'Statut'), CategoryValue.single('À faire'));
+      await tester.tap(find.byKey(const Key('category-À faire')));
+      await tester.pumpAndSettle();
+      expect(await book.cell(0, 'Statut'), CategoryValue.single('À faire'));
+    });
+
+    testWidgets('une catégorie unique supprimée disparaît des pastilles, et '
+        'les lignes qui la portaient n\'ont plus de catégorie', (tester) async {
+      await book.service.setValue(
+        (await book.rows())[2],
+        await book.column('Statut'),
+        CategoryValue.single('À faire'),
+      );
+      await select(tester, 'C1');
+
+      await askToDelete(tester, 'À faire');
+      expect(
+        find.text(
+          'Les 2 lignes qui la portent n\'auront plus de catégorie. Ctrl+Z '
+          'annule la suppression.',
+        ),
+        findsOneWidget,
+      );
+      await confirm(tester);
+
+      expect(find.byKey(const Key('category-À faire')), findsNothing);
+      expect(find.byKey(const Key('category-Terminé')), findsOneWidget);
+      expect((await book.column('Statut')).options, ['En cours', 'Terminé']);
+      expect(await book.cell(0, 'Statut'), CategoryValue.single('En cours'));
+      expect(await book.cell(1, 'Statut'), isNull);
+      expect(await book.cell(2, 'Statut'), isNull);
+    });
+
+    testWidgets('dans une colonne à catégories multiples, elle est retirée '
+        'des cellules, qui gardent les autres', (tester) async {
+      await select(tester, 'D2');
+
+      await askToDelete(tester, 'Urgent');
+      expect(
+        find.text(
+          'Elle sera retirée de la ligne qui la porte. Ctrl+Z annule la '
+          'suppression.',
+        ),
+        findsOneWidget,
+      );
+      await confirm(tester);
+
+      expect(find.byKey(const Key('category-Urgent')), findsNothing);
+      expect(await book.cell(0, 'Étiquettes'), CategoryValue(['Design']));
+      expect(await book.cell(1, 'Étiquettes'), CategoryValue(['Technique']));
+    });
+
+    testWidgets('elle sort aussi du filtre de la vue en cours', (tester) async {
+      final container = await pumpApp(tester, book.store);
+      await tester.tap(find.text('Tâches'));
+      await tester.pumpAndSettle();
+      final statusId = (await book.column('Statut')).id;
+      container
+          .read(viewSpecProvider(book.tasks.id).notifier)
+          .setFilter(statusId, CategoryAnyOf(['À faire', 'Terminé']));
+      await tester.pumpAndSettle();
+      await tester.tap(cell('C3'));
+      await tester.pumpAndSettle();
+
+      await askToDelete(tester, 'À faire');
+      await confirm(tester);
+
+      expect(
+        container.read(viewSpecProvider(book.tasks.id)).query.filters[statusId],
+        CategoryAnyOf(['Terminé']),
+      );
+    });
   });
 
   testWidgets(

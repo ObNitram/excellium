@@ -310,6 +310,14 @@ void main() {
         await book.cell(4, 'Étiquettes'),
         CategoryValue(['Client', 'Urgent']),
       );
+      // A category the model writes for the first time becomes one of those
+      // of its column.
+      expect((await book.column('Statut')).options, [
+        'À faire',
+        'En cours',
+        'Terminé',
+        'Bloqué',
+      ]);
       expect(await book.cell(4, 'Validé'), const BoolValue(true));
       expect(await book.cell(4, 'Échéance'), DateValue(2026, 12, 18));
       expect(

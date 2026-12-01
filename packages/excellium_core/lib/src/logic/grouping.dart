@@ -4,7 +4,6 @@ import '../model/cell_value.dart';
 import '../model/column.dart';
 import '../model/ids.dart';
 import '../model/row.dart';
-import 'categories.dart';
 
 bool canGroupBy(ColumnType type) =>
     type == ColumnType.singleCategory ||
@@ -46,7 +45,8 @@ final class RowGroup {
 
 /// - [shown]: the rows of the view, already filtered and sorted; entirely empty
 ///   rows are ignored.
-/// - [all]: every row of the sheet, used to find the existing values.
+/// - [all]: every row of the sheet, used to find the rows a Reference column
+///   cites.
 /// - [referenceOrder]: the row order of the linked sheet, which sets the group
 ///   order of a Reference column.
 /// - [hideEmpty]: meant for when a filter is active.
@@ -96,7 +96,7 @@ List<RowGroup> groupRows({
       groups.add(RowGroup(reference: id, rows: members));
     }
   } else {
-    for (final category in categoriesOf(column, all)) {
+    for (final category in column.options) {
       final members = [
         for (final row in rows)
           if (row[column.id] case CategoryValue(:final categories)

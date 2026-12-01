@@ -150,23 +150,19 @@ void main() {
       options: ['À faire', 'En cours'],
     );
 
-    test('categoriesOf : définies d\'abord, puis celles des cellules', () {
-      final rows = [
-        row(0, cells: {column.id: CategoryValue.single('Terminé')}),
-        row(1, cells: {column.id: CategoryValue.single('En cours')}),
-        row(
-          2,
-          cells: {
-            column.id: CategoryValue(['Bloqué', 'Terminé']),
-          },
-        ),
-      ];
-      expect(categoriesOf(column, rows), [
-        'À faire',
-        'En cours',
-        'Terminé',
-        'Bloqué',
-      ]);
+    test('withCategoriesOf : celles de la colonne d\'abord, puis les '
+        'nouvelles que les valeurs apportent, sans doublon', () {
+      expect(
+        withCategoriesOf(column.options, [
+          CategoryValue.single('Terminé'),
+          null,
+          CategoryValue.single('En cours'),
+          const TextValue('Pas une catégorie'),
+          CategoryValue(['Bloqué', ' Terminé ']),
+        ]),
+        ['À faire', 'En cours', 'Terminé', 'Bloqué'],
+      );
+      expect(withCategoriesOf(column.options, const []), column.options);
     });
 
     test('toggleCategory en catégorie unique : remplace, ou vide', () {
