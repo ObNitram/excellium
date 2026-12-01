@@ -77,6 +77,7 @@ void main() {
         'colonne Référence', () {
       expect(columnNamed('Double')['formula'], 'Budget × 2');
       expect(columnNamed('Responsable')['linked_sheet_id'], book.team.id.value);
+      expect(columnNamed('Responsable')['several_rows_per_cell'], isFalse);
     });
 
     test('une colonne sans nom porte sa lettre', () async {

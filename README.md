@@ -154,7 +154,7 @@ Le modèle désigne les feuilles et les colonnes par leur identifiant, et les li
 |---|---|
 | Lire | `get_workbook_structure` (feuilles et colonnes), `read_rows` (cellules, valeurs des formules, libellés des références, cases de calcul ; au choix toutes les lignes ou seulement celles que la vue affiche) |
 | Feuilles | `create_sheet`, `rename_sheet`, `delete_sheet` |
-| Colonnes | `add_column`, `rename_column`, `change_column_type`, `delete_column`, `set_style` (toute la colonne ou certaines de ses cellules) |
+| Colonnes | `add_column`, `add_reference_column` (une colonne liée aux lignes d'une autre feuille, avec la relation 1 – n ou n – n et les colonnes de recherche), `rename_column`, `change_column_type`, `delete_column`, `set_style` (toute la colonne ou certaines de ses cellules) |
 | Lignes et cellules | `add_rows`, `set_cells`, `delete_rows` |
 | Formules | `list_formula_functions` (la syntaxe et les fonctions du moteur), `set_column_formula`, `set_calc_cell` |
 | Vue | `sort_rows`, `filter_rows`, `group_rows`, `clear_view`, `save_view` |
@@ -416,7 +416,7 @@ Fait :
 - dans le kanban, création d'une carte (une ligne) dans une étape et d'une étape (une catégorie de la colonne) ;
 - enregistrer une copie du classeur dans un fichier `.excellium` et ouvrir un tel fichier (menu Fichier) ;
 - persistance SQLite, avec migration du schéma, sur le bureau comme dans un navigateur ;
-- assistant : conversation avec un modèle d'Anthropic qui décrit le classeur, crée, renomme et supprime feuilles, colonnes et lignes, modifie et met en forme des cellules, écrit des formules et des cases de calcul, trie, filtre et regroupe la vue ; il tient compte de la sélection et demande confirmation avant de supprimer (voir « Assistant »).
+- assistant : conversation avec un modèle d'Anthropic qui décrit le classeur, crée, renomme et supprime feuilles, colonnes et lignes, lie une colonne à une autre feuille, modifie et met en forme des cellules, écrit des formules et des cases de calcul, trie, filtre et regroupe la vue ; il tient compte de la sélection et demande confirmation avant de supprimer (voir « Assistant »).
 
 Pas encore fait :
 
@@ -425,4 +425,4 @@ Pas encore fait :
 - la hauteur d'une ligne ne s'adapte pas à une grande police ou au retour à la ligne : on la règle à la main ;
 - formules : pas de texte, de condition (`Si`) ni de référence d'une case de calcul à une autre ; la hauteur du volet de calcul et les groupes repliés ne sont pas mémorisés d'une session à l'autre ;
 - import et export vers d'autres formats (CSV, tableur) ;
-- assistant : pas d'outil pour lier deux feuilles, déplacer ou masquer des colonnes, changer d'affichage (kanban, calendrier) ni écrire le calcul des lignes de regroupement ; les réponses s'affichent en texte brut.
+- assistant : pas d'outil pour remplir les cellules d'une colonne Référence, changer la feuille liée d'une colonne existante, déplacer ou masquer des colonnes, changer d'affichage (kanban, calendrier) ni écrire le calcul des lignes de regroupement ; les réponses s'affichent en texte brut.

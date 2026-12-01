@@ -17,6 +17,7 @@ void main() {
       'rename_sheet',
       'delete_sheet',
       'add_column',
+      'add_reference_column',
       'rename_column',
       'change_column_type',
       'delete_column',
