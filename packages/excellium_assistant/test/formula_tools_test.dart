@@ -132,6 +132,62 @@ void main() {
       expect((await book.column('Double')).formula, 'Budget × 2');
     });
 
+    test('chaque sorte d\'erreur est expliquée', () async {
+      final column = await book.columnId('Double');
+      Future<String> rejectionOf(String formula) => book.rejection(
+        'set_column_formula',
+        {'column_id': column, 'formula': formula},
+      );
+
+      expect(
+        await rejectionOf('Arrondi(Budget; 1; 2)'),
+        contains('function Arrondi does not take that many arguments'),
+      );
+      expect(
+        await rejectionOf('Arrondi(Budget; Avancement)'),
+        contains('the second argument of Arrondi must be a plain number'),
+      );
+      expect(
+        await rejectionOf('Somme(Échéance)'),
+        contains('dates only accept Min, Max and Nombre'),
+      );
+      expect(
+        await rejectionOf('Somme(Budget; Avancement) + 1'),
+        contains('gives several results, which cannot be combined'),
+      );
+      expect(
+        await rejectionOf('Budget # 2'),
+        contains('unexpected character "#"'),
+      );
+      expect(
+        await rejectionOf('[Budget'),
+        contains('a closing bracket "]" is missing'),
+      );
+      expect(
+        await rejectionOf('Budget; 2'),
+        contains('a semicolon only separates the arguments of a function'),
+      );
+      expect(await rejectionOf('Budget 2'), contains('unexpected "2"'));
+      expect(await rejectionOf('Budget ×'), contains('it ends too early'));
+    });
+
+    test('refuse une formule qui cite une colonne Formule en erreur', () async {
+      await book.run('add_column', {
+        'sheet_id': book.tasks.id.value,
+        'name': 'Triple',
+        'type': 'formula',
+      });
+      await book.service.setFormula(await book.column('Triple'), 'Inconnue');
+
+      expect(
+        await book.rejection('set_column_formula', {
+          'column_id': await book.columnId('Double'),
+          'formula': 'Triple + 1',
+        }),
+        contains('it cites column "Triple", whose own formula is in error'),
+      );
+    });
+
     test('refuse une colonne qui n\'est pas de type Formule', () async {
       expect(
         await book.rejection('set_column_formula', {

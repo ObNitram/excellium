@@ -244,6 +244,33 @@ void main() {
     });
   });
 
+  test('sans surcharge au démarrage, le moteur et le rangement de la clé le '
+      'signalent', () {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+
+    expect(
+      () => container.read(assistantEngineProvider),
+      throwsA(
+        isA<Object>().having(
+          (error) => '$error',
+          'message',
+          contains('assistantEngineProvider doit être surchargé'),
+        ),
+      ),
+    );
+    expect(
+      () => container.read(apiKeyStoreProvider),
+      throwsA(
+        isA<Object>().having(
+          (error) => '$error',
+          'message',
+          contains('apiKeyStoreProvider doit être surchargé'),
+        ),
+      ),
+    );
+  });
+
   group('conversation', () {
     testWidgets('Entrée envoie le message, qui apparaît avec la '
         'réponse', (tester) async {
@@ -459,6 +486,22 @@ void main() {
       expect(engine.turns.map((turn) => turn.conversationNumber), [1, 2]);
     });
 
+    testWidgets('le menu Assistant commence aussi une nouvelle '
+        'conversation', (tester) async {
+      engine.reply = (turn) => says('Bonjour.');
+      await open(tester);
+      await askAndWait(tester, 'Bonjour');
+
+      await tester.tap(find.text('Assistant').first);
+      await tester.pumpAndSettle();
+      await tester.tap(inPanel('Nouvelle conversation'));
+      await tester.pumpAndSettle();
+
+      expect(inAssistant('Bonjour.'), findsNothing);
+      await askAndWait(tester, 'Rebonjour');
+      expect(engine.turns.last.conversationNumber, 2);
+    });
+
     testWidgets('deux messages de suite restent dans la même '
         'conversation', (tester) async {
       engine.reply = (turn) => says('Réponse à ${turn.userText}');
@@ -595,6 +638,20 @@ void main() {
         findsOneWidget,
       );
       expect(find.text('Modifier la clé API…'), findsNothing);
+      expect(find.byTooltip('Envoyer'), findsOneWidget);
+    });
+
+    testWidgets('une panne du moteur qui n\'est pas un échec prévu est '
+        'montrée telle quelle', (tester) async {
+      engine.reply = (turn) => Stream.error(StateError('moteur en panne'));
+      await open(tester);
+
+      await askAndWait(tester, 'Bonjour');
+
+      expect(
+        find.textContaining('La demande a échoué : Bad state: moteur en panne'),
+        findsOneWidget,
+      );
       expect(find.byTooltip('Envoyer'), findsOneWidget);
     });
 

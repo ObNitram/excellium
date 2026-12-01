@@ -450,6 +450,82 @@ void main() {
       expect(await book.cell(1, 'Budget'), const NumberValue(1200));
     });
 
+    test('chaque type refuse ce qu\'il n\'attend pas en disant ce qu\'il '
+        'attend', () async {
+      Future<String> rejectionOf(String columnName, Object? value) async =>
+          book.rejection('set_cells', {
+            'sheet_id': book.tasks.id.value,
+            'cells': [
+              {
+                'row': 1,
+                'column_id': await book.columnId(columnName),
+                'value': value,
+              },
+            ],
+          });
+
+      expect(
+        await rejectionOf('Validé', 'peut-être'),
+        'Column "Validé" is a boolean column: "peut-être" is not true or '
+        'false.',
+      );
+      expect(
+        await rejectionOf('Durée', 'longtemps'),
+        contains('is not a duration written "H:MM", such as "1:30"'),
+      );
+      expect(
+        await rejectionOf('Avancement', 'beaucoup'),
+        contains('is a percent column: "beaucoup" is not a number'),
+      );
+      expect(
+        await rejectionOf('Étiquettes', [1, 2]),
+        'Column "Étiquettes" takes a list of category names.',
+      );
+      // A value that is neither a text, a number nor a boolean.
+      const somethingElse = {'value': 1};
+      expect(
+        await rejectionOf('Tâche', somethingElse),
+        'Column "Tâche" is a text column: it takes a string.',
+      );
+      expect(
+        await rejectionOf('Statut', somethingElse),
+        contains('it takes a category name'),
+      );
+      expect(
+        await rejectionOf('Étiquettes', somethingElse),
+        contains('it takes a list of category names'),
+      );
+      expect(
+        await rejectionOf('Budget', ['12']),
+        contains('it takes a number such as 1200.5'),
+      );
+      expect(
+        await rejectionOf('Échéance', somethingElse),
+        contains('it takes a date written "YYYY-MM-DD"'),
+      );
+      expect(
+        await rejectionOf('Validé', somethingElse),
+        contains('it takes true or false'),
+      );
+      expect(await book.cell(1, 'Tâche'), const TextValue('Maquette'));
+    });
+
+    test('refuse une colonne d\'une autre feuille', () async {
+      expect(
+        await book.rejection('set_cells', {
+          'sheet_id': book.tasks.id.value,
+          'cells': [
+            {
+              'row': 1,
+              'column_id': await book.columnId('Nom', book.team),
+              'value': 'x',
+            },
+          ],
+        }),
+        contains('Sheet "Tâches" has no column with the identifier'),
+      );
+    });
+
     test('refuse une ligne qui n\'existe pas en donnant l\'étendue', () async {
       expect(
         await book.rejection('set_cells', {

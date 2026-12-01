@@ -555,6 +555,40 @@ void main() {
       expect(toolLog.length, greaterThan(5));
     });
 
+    test('une panne du client HTTP qui n\'est pas une erreur de réseau est '
+        'rapportée telle quelle', () async {
+      final engine = GenkitAnthropicAssistantEngine(
+        createHttpClient: () => _BrokenClient(),
+      );
+      final conversation = engine.startConversation(
+        model: engine.models.first,
+        instructions: 'x',
+        tools: const [],
+      );
+
+      final failed = await failure(conversation);
+
+      expect(failed.kind, AssistantFailureKind.other);
+      expect(failed.detail, contains('client cassé'));
+    }, timeout: const Timeout(Duration(seconds: 60)));
+
+    test('un client HTTP impossible à créer est un échec de la réponse, pas '
+        'une erreur perdue', () async {
+      final engine = GenkitAnthropicAssistantEngine(
+        createHttpClient: () => throw StateError('pas de client'),
+      );
+      final conversation = engine.startConversation(
+        model: engine.models.first,
+        instructions: 'x',
+        tools: const [],
+      );
+
+      final failed = await failure(conversation);
+
+      expect(failed.kind, AssistantFailureKind.other);
+      expect(failed.detail, contains('pas de client'));
+    });
+
     test('après un échec en cours de route, la conversation garde ce qui '
         'était acquis', () async {
       final anthropic = FakeAnthropic([
@@ -618,4 +652,10 @@ final class _UnreachableClient extends http.BaseClient {
   @override
   Future<http.StreamedResponse> send(http.BaseRequest request) async =>
       throw http.ClientException('Connection refused', request.url);
+}
+
+final class _BrokenClient extends http.BaseClient {
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) async =>
+      throw StateError('client cassé');
 }

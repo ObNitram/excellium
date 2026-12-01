@@ -244,6 +244,28 @@ void main() {
       expect(await book.cell(1, 'Responsable'), isNull);
     });
 
+    test('plusieurs colonnes liées sont toutes annoncées', () async {
+      await book.run('add_column', {
+        'sheet_id': book.tasks.id.value,
+        'name': 'Renforts',
+        'type': 'reference',
+      });
+      await book.run('set_column_reference', {
+        'column_id': await book.columnId('Renforts'),
+        'linked_sheet_id': book.team.id.value,
+      });
+
+      await book.run('delete_sheet', {'sheet_id': book.team.id.value});
+
+      expect(
+        book.askedConfirmations.single.detail,
+        endsWith(
+          'Les colonnes « Responsable » (Tâches) et « Renforts » (Tâches) y '
+          'font référence : elles seront vidées.',
+        ),
+      );
+    });
+
     test('une feuille à laquelle rien ne fait référence ne parle pas de '
         'colonnes vidées', () async {
       await book.run('delete_sheet', {'sheet_id': book.tasks.id.value});
