@@ -33,7 +33,56 @@ INSERT INTO views VALUES ('v1', 's1', 'Terminées', 0, '{"layout":"kanban","key"
 PRAGMA user_version = 2;
 ''';
 
+/// Before the conversations with the assistant.
+const _schemaV3 = '''
+CREATE TABLE sheets (id TEXT NOT NULL, name TEXT NOT NULL, position INTEGER NOT NULL, PRIMARY KEY (id));
+CREATE TABLE columns (id TEXT NOT NULL, sheet_id TEXT NOT NULL REFERENCES sheets (id) ON DELETE CASCADE, name TEXT NOT NULL, type TEXT NOT NULL, position INTEGER NOT NULL, width REAL NOT NULL, reference TEXT NULL, style TEXT NULL, options TEXT NULL, formula TEXT NULL, group_calc TEXT NULL, calc_cells TEXT NULL, PRIMARY KEY (id));
+CREATE TABLE rows (id TEXT NOT NULL, sheet_id TEXT NOT NULL REFERENCES sheets (id) ON DELETE CASCADE, position INTEGER NOT NULL, height REAL NULL, PRIMARY KEY (id));
+CREATE TABLE cells (row_id TEXT NOT NULL REFERENCES rows (id) ON DELETE CASCADE, column_id TEXT NOT NULL REFERENCES columns (id) ON DELETE CASCADE, value TEXT NOT NULL, PRIMARY KEY (row_id, column_id));
+CREATE TABLE cell_styles (row_id TEXT NOT NULL REFERENCES rows (id) ON DELETE CASCADE, column_id TEXT NOT NULL REFERENCES columns (id) ON DELETE CASCADE, style TEXT NOT NULL, PRIMARY KEY (row_id, column_id));
+CREATE TABLE views (id TEXT NOT NULL, sheet_id TEXT NOT NULL REFERENCES sheets (id) ON DELETE CASCADE, name TEXT NOT NULL, position INTEGER NOT NULL, spec TEXT NOT NULL, PRIMARY KEY (id));
+INSERT INTO sheets VALUES ('s1', 'Tâches', 0);
+INSERT INTO columns VALUES ('c1', 's1', 'Budget', 'number', 0, 150.0, NULL, NULL, NULL, NULL, '=Somme(Budget)', '{"1":"x"}');
+INSERT INTO rows VALUES ('r1', 's1', 0, NULL);
+INSERT INTO cells VALUES ('r1', 'c1', '{"t":"number","v":1234.5}');
+PRAGMA user_version = 3;
+''';
+
 void main() {
+  test('une base en version 3 reçoit de quoi garder les conversations, sans '
+      'perdre de données', () async {
+    final raw = sqlite3.openInMemory()..execute(_schemaV3);
+    final store = DriftStore(NativeDatabase.opened(raw));
+    addTearDown(store.close);
+
+    final sheet = (await store.sheets.getSheets()).single;
+    final column = (await store.columns.getColumns(sheet.id)).single;
+    final row = (await store.rows.getRows(sheet.id)).single;
+    expect(sheet.name, 'Tâches');
+    expect(column.groupCalc, '=Somme(Budget)');
+    expect(column.calcCells, {1: 'x'});
+    expect(row[column.id], const NumberValue(1234.5));
+
+    expect(await store.assistantConversations.getConversations(), isEmpty);
+    final conversation = SavedAssistantConversation(
+      summary: AssistantConversationSummary(
+        id: const AssistantConversationId('a'),
+        title: 'Première demande',
+        lastMessageAt: DateTime(2026, 12, 2, 10, 30),
+        modelId: 'claude-opus-5-5',
+      ),
+      transcript: '[{"user":"Première demande"}]',
+      modelMemory: '[]',
+    );
+    await store.assistantConversations.saveConversation(conversation);
+    expect(
+      await store.assistantConversations.getConversation(
+        conversation.summary.id,
+      ),
+      conversation,
+    );
+  });
+
   test(
     'une base en version 2 est mise à niveau sans perdre de données',
     () async {

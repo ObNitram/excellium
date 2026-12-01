@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:excellium_assistant/excellium_assistant.dart';
 import 'package:genkit/genkit.dart';
@@ -36,12 +37,29 @@ final class GenkitAnthropicAssistantEngine implements AssistantEngine {
     required AssistantModel model,
     required String instructions,
     required List<AssistantTool> tools,
+    String? memory,
   }) => _GenkitAnthropicConversation(
     engine: this,
     model: model,
     instructions: instructions,
     tools: tools,
+    history: _historyFromMemory(memory),
   );
+
+  /// The memory is the list of the messages of Genkit, in JSON.
+  static List<Message> _historyFromMemory(String? memory) {
+    if (memory == null || memory.isEmpty) return [];
+    try {
+      return [
+        for (final message in jsonDecode(memory) as List<Object?>)
+          Message.fromJson(message! as Map<String, dynamic>),
+      ];
+    } catch (_) {
+      // Written by another engine, or by a version whose messages were made
+      // differently: the conversation starts afresh.
+      return [];
+    }
+  }
 
   Genkit _createGenkit({
     required String apiKey,
@@ -78,6 +96,7 @@ final class _GenkitAnthropicConversation implements AssistantConversation {
     required this.model,
     required this.instructions,
     required this.tools,
+    required this._history,
   });
 
   final GenkitAnthropicAssistantEngine engine;
@@ -88,7 +107,11 @@ final class _GenkitAnthropicConversation implements AssistantConversation {
   /// Everything said so far, tool requests and results included, without the
   /// instructions. Only ever extended: the models check that the thinking they
   /// are given back comes with the unmodified conversation that produced it.
-  List<Message> _history = [];
+  List<Message> _history;
+
+  @override
+  String get memory =>
+      jsonEncode([for (final message in _history) message.toJson()]);
 
   @override
   Stream<AssistantEvent> send(

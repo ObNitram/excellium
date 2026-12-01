@@ -38,6 +38,7 @@ void main() {
     List<AssistantTool> tools = const [],
     bool runsInBrowser = false,
     String modelId = 'claude-opus-5-5',
+    String? memory,
   }) {
     final engine = GenkitAnthropicAssistantEngine(
       runsInBrowser: runsInBrowser,
@@ -47,6 +48,7 @@ void main() {
       model: engine.models.firstWhere((model) => model.id == modelId),
       instructions: 'You are the assistant.',
       tools: tools,
+      memory: memory,
     );
   }
 
@@ -439,6 +441,95 @@ void main() {
 
       expect(anthropic.requests.last.messages, hasLength(1));
     });
+  });
+
+  group('mémoire', () {
+    /// What the second message of a conversation sends to Anthropic, the
+    /// message going either through the conversation of the first one, or
+    /// through another one started from its memory.
+    Future<List<Map<String, Object?>>> secondRequest({
+      required bool fromMemory,
+    }) async {
+      final anthropic = FakeAnthropic([
+        (_) => reply([
+          text('Je lis.'),
+          toolUse('read', {'value': 'tout'}),
+        ], stopReason: 'tool_use'),
+        (_) => reply([text('Deux feuilles.')]),
+        (_) => reply([text('De rien.')]),
+      ]);
+      final first = converse(anthropic, tools: [tool('read')]);
+      await events(first, 'Que contient le classeur ?');
+
+      final second = fromMemory
+          ? converse(anthropic, tools: [tool('read')], memory: first.memory)
+          : first;
+      await events(second, 'Merci');
+      return anthropic.requests.last.messages;
+    }
+
+    test('une conversation reprise de sa mémoire envoie ce que la première '
+        'aurait envoyé, outils compris', () async {
+      final resumed = await secondRequest(fromMemory: true);
+
+      expect(resumed, await secondRequest(fromMemory: false));
+      expect(resumed.map((message) => message['role']), [
+        'user',
+        'assistant',
+        'user',
+        'assistant',
+        'user',
+      ]);
+      expect(
+        ((resumed[2]['content']! as List).single as Map)['type'],
+        'tool_result',
+      );
+      expect((resumed.last['content']! as List).single, {
+        'type': 'text',
+        'text': 'Merci',
+      });
+    });
+
+    test('la mémoire ne grandit qu\'à la fin d\'une réponse', () async {
+      final anthropic = FakeAnthropic([
+        (_) => reply([text('Bonjour.')]),
+        (_) => reply([text('De rien.')]),
+      ]);
+      final conversation = converse(anthropic);
+      expect(conversation.memory, '[]');
+
+      await events(conversation, 'Salut');
+      final afterOneExchange = conversation.memory;
+      expect(afterOneExchange, contains('Salut'));
+      expect(afterOneExchange, contains('Bonjour.'));
+
+      final reply2 = conversation.send(
+        'Merci',
+        apiKey: 'sk-ant-test',
+        confirm: agree,
+      );
+      expect(conversation.memory, afterOneExchange);
+      await reply2.drain<void>();
+      expect(conversation.memory, contains('De rien.'));
+    });
+
+    for (final unreadable in [
+      '',
+      'ceci n\'est pas du JSON',
+      '{"role": "user"}',
+      '[1, 2]',
+    ]) {
+      test('une mémoire illisible (« $unreadable ») est ignorée : la '
+          'conversation repart de zéro', () async {
+        final anthropic = FakeAnthropic([
+          (_) => reply([text('Bonjour.')]),
+        ]);
+        final conversation = converse(anthropic, memory: unreadable);
+
+        expect(await events(conversation, 'Salut'), isNotEmpty);
+        expect(anthropic.requests.single.messages, hasLength(1));
+      });
+    }
   });
 
   group('échec', () {

@@ -157,6 +157,12 @@ abstract final class AppIcons {
   );
   static const send = AppIconData('M8 13V3M4 7l4-4 4 4', strokeWidth: 1.75);
   static const stop = AppIconData('M5 5h6v6H5z', filled: true);
+
+  /// A clock wound back, drawn like [duration].
+  static const history = AppIconData(
+    'M2.5 8a5.5 5.5 0 105.5-5.5A5.6 5.6 0 004 4.1L2.5 5.6M2.5 2.6v3h3M8 '
+    '5v3.2l2.2 1.3',
+  );
 }
 
 /// [color] defaults to the one of the icon theme, like an [Icon].

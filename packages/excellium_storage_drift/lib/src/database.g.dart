@@ -2188,6 +2188,443 @@ class ViewRecordsCompanion extends UpdateCompanion<ViewRecord> {
   }
 }
 
+class $AssistantConversationRecordsTable extends AssistantConversationRecords
+    with
+        TableInfo<
+          $AssistantConversationRecordsTable,
+          AssistantConversationRecord
+        > {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $AssistantConversationRecordsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _titleMeta = const VerificationMeta('title');
+  @override
+  late final GeneratedColumn<String> title = GeneratedColumn<String>(
+    'title',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _lastMessageAtMeta = const VerificationMeta(
+    'lastMessageAt',
+  );
+  @override
+  late final GeneratedColumn<int> lastMessageAt = GeneratedColumn<int>(
+    'last_message_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _modelIdMeta = const VerificationMeta(
+    'modelId',
+  );
+  @override
+  late final GeneratedColumn<String> modelId = GeneratedColumn<String>(
+    'model_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _transcriptMeta = const VerificationMeta(
+    'transcript',
+  );
+  @override
+  late final GeneratedColumn<String> transcript = GeneratedColumn<String>(
+    'transcript',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _modelMemoryMeta = const VerificationMeta(
+    'modelMemory',
+  );
+  @override
+  late final GeneratedColumn<String> modelMemory = GeneratedColumn<String>(
+    'model_memory',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    title,
+    lastMessageAt,
+    modelId,
+    transcript,
+    modelMemory,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'assistant_conversations';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<AssistantConversationRecord> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('title')) {
+      context.handle(
+        _titleMeta,
+        title.isAcceptableOrUnknown(data['title']!, _titleMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_titleMeta);
+    }
+    if (data.containsKey('last_message_at')) {
+      context.handle(
+        _lastMessageAtMeta,
+        lastMessageAt.isAcceptableOrUnknown(
+          data['last_message_at']!,
+          _lastMessageAtMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_lastMessageAtMeta);
+    }
+    if (data.containsKey('model_id')) {
+      context.handle(
+        _modelIdMeta,
+        modelId.isAcceptableOrUnknown(data['model_id']!, _modelIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_modelIdMeta);
+    }
+    if (data.containsKey('transcript')) {
+      context.handle(
+        _transcriptMeta,
+        transcript.isAcceptableOrUnknown(data['transcript']!, _transcriptMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_transcriptMeta);
+    }
+    if (data.containsKey('model_memory')) {
+      context.handle(
+        _modelMemoryMeta,
+        modelMemory.isAcceptableOrUnknown(
+          data['model_memory']!,
+          _modelMemoryMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_modelMemoryMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  AssistantConversationRecord map(
+    Map<String, dynamic> data, {
+    String? tablePrefix,
+  }) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return AssistantConversationRecord(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      title: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}title'],
+      )!,
+      lastMessageAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}last_message_at'],
+      )!,
+      modelId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}model_id'],
+      )!,
+      transcript: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}transcript'],
+      )!,
+      modelMemory: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}model_memory'],
+      )!,
+    );
+  }
+
+  @override
+  $AssistantConversationRecordsTable createAlias(String alias) {
+    return $AssistantConversationRecordsTable(attachedDatabase, alias);
+  }
+}
+
+class AssistantConversationRecord extends DataClass
+    implements Insertable<AssistantConversationRecord> {
+  final String id;
+  final String title;
+
+  /// In milliseconds since the Unix epoch.
+  final int lastMessageAt;
+  final String modelId;
+
+  /// Written and read back by the interface.
+  final String transcript;
+
+  /// Written and read back by the engine of the assistant.
+  final String modelMemory;
+  const AssistantConversationRecord({
+    required this.id,
+    required this.title,
+    required this.lastMessageAt,
+    required this.modelId,
+    required this.transcript,
+    required this.modelMemory,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['title'] = Variable<String>(title);
+    map['last_message_at'] = Variable<int>(lastMessageAt);
+    map['model_id'] = Variable<String>(modelId);
+    map['transcript'] = Variable<String>(transcript);
+    map['model_memory'] = Variable<String>(modelMemory);
+    return map;
+  }
+
+  AssistantConversationRecordsCompanion toCompanion(bool nullToAbsent) {
+    return AssistantConversationRecordsCompanion(
+      id: Value(id),
+      title: Value(title),
+      lastMessageAt: Value(lastMessageAt),
+      modelId: Value(modelId),
+      transcript: Value(transcript),
+      modelMemory: Value(modelMemory),
+    );
+  }
+
+  factory AssistantConversationRecord.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return AssistantConversationRecord(
+      id: serializer.fromJson<String>(json['id']),
+      title: serializer.fromJson<String>(json['title']),
+      lastMessageAt: serializer.fromJson<int>(json['lastMessageAt']),
+      modelId: serializer.fromJson<String>(json['modelId']),
+      transcript: serializer.fromJson<String>(json['transcript']),
+      modelMemory: serializer.fromJson<String>(json['modelMemory']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'title': serializer.toJson<String>(title),
+      'lastMessageAt': serializer.toJson<int>(lastMessageAt),
+      'modelId': serializer.toJson<String>(modelId),
+      'transcript': serializer.toJson<String>(transcript),
+      'modelMemory': serializer.toJson<String>(modelMemory),
+    };
+  }
+
+  AssistantConversationRecord copyWith({
+    String? id,
+    String? title,
+    int? lastMessageAt,
+    String? modelId,
+    String? transcript,
+    String? modelMemory,
+  }) => AssistantConversationRecord(
+    id: id ?? this.id,
+    title: title ?? this.title,
+    lastMessageAt: lastMessageAt ?? this.lastMessageAt,
+    modelId: modelId ?? this.modelId,
+    transcript: transcript ?? this.transcript,
+    modelMemory: modelMemory ?? this.modelMemory,
+  );
+  AssistantConversationRecord copyWithCompanion(
+    AssistantConversationRecordsCompanion data,
+  ) {
+    return AssistantConversationRecord(
+      id: data.id.present ? data.id.value : this.id,
+      title: data.title.present ? data.title.value : this.title,
+      lastMessageAt: data.lastMessageAt.present
+          ? data.lastMessageAt.value
+          : this.lastMessageAt,
+      modelId: data.modelId.present ? data.modelId.value : this.modelId,
+      transcript: data.transcript.present
+          ? data.transcript.value
+          : this.transcript,
+      modelMemory: data.modelMemory.present
+          ? data.modelMemory.value
+          : this.modelMemory,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('AssistantConversationRecord(')
+          ..write('id: $id, ')
+          ..write('title: $title, ')
+          ..write('lastMessageAt: $lastMessageAt, ')
+          ..write('modelId: $modelId, ')
+          ..write('transcript: $transcript, ')
+          ..write('modelMemory: $modelMemory')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode =>
+      Object.hash(id, title, lastMessageAt, modelId, transcript, modelMemory);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is AssistantConversationRecord &&
+          other.id == this.id &&
+          other.title == this.title &&
+          other.lastMessageAt == this.lastMessageAt &&
+          other.modelId == this.modelId &&
+          other.transcript == this.transcript &&
+          other.modelMemory == this.modelMemory);
+}
+
+class AssistantConversationRecordsCompanion
+    extends UpdateCompanion<AssistantConversationRecord> {
+  final Value<String> id;
+  final Value<String> title;
+  final Value<int> lastMessageAt;
+  final Value<String> modelId;
+  final Value<String> transcript;
+  final Value<String> modelMemory;
+  final Value<int> rowid;
+  const AssistantConversationRecordsCompanion({
+    this.id = const Value.absent(),
+    this.title = const Value.absent(),
+    this.lastMessageAt = const Value.absent(),
+    this.modelId = const Value.absent(),
+    this.transcript = const Value.absent(),
+    this.modelMemory = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  AssistantConversationRecordsCompanion.insert({
+    required String id,
+    required String title,
+    required int lastMessageAt,
+    required String modelId,
+    required String transcript,
+    required String modelMemory,
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       title = Value(title),
+       lastMessageAt = Value(lastMessageAt),
+       modelId = Value(modelId),
+       transcript = Value(transcript),
+       modelMemory = Value(modelMemory);
+  static Insertable<AssistantConversationRecord> custom({
+    Expression<String>? id,
+    Expression<String>? title,
+    Expression<int>? lastMessageAt,
+    Expression<String>? modelId,
+    Expression<String>? transcript,
+    Expression<String>? modelMemory,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (title != null) 'title': title,
+      if (lastMessageAt != null) 'last_message_at': lastMessageAt,
+      if (modelId != null) 'model_id': modelId,
+      if (transcript != null) 'transcript': transcript,
+      if (modelMemory != null) 'model_memory': modelMemory,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  AssistantConversationRecordsCompanion copyWith({
+    Value<String>? id,
+    Value<String>? title,
+    Value<int>? lastMessageAt,
+    Value<String>? modelId,
+    Value<String>? transcript,
+    Value<String>? modelMemory,
+    Value<int>? rowid,
+  }) {
+    return AssistantConversationRecordsCompanion(
+      id: id ?? this.id,
+      title: title ?? this.title,
+      lastMessageAt: lastMessageAt ?? this.lastMessageAt,
+      modelId: modelId ?? this.modelId,
+      transcript: transcript ?? this.transcript,
+      modelMemory: modelMemory ?? this.modelMemory,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (title.present) {
+      map['title'] = Variable<String>(title.value);
+    }
+    if (lastMessageAt.present) {
+      map['last_message_at'] = Variable<int>(lastMessageAt.value);
+    }
+    if (modelId.present) {
+      map['model_id'] = Variable<String>(modelId.value);
+    }
+    if (transcript.present) {
+      map['transcript'] = Variable<String>(transcript.value);
+    }
+    if (modelMemory.present) {
+      map['model_memory'] = Variable<String>(modelMemory.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('AssistantConversationRecordsCompanion(')
+          ..write('id: $id, ')
+          ..write('title: $title, ')
+          ..write('lastMessageAt: $lastMessageAt, ')
+          ..write('modelId: $modelId, ')
+          ..write('transcript: $transcript, ')
+          ..write('modelMemory: $modelMemory, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$ExcelliumDatabase extends GeneratedDatabase {
   _$ExcelliumDatabase(QueryExecutor e) : super(e);
   $ExcelliumDatabaseManager get managers => $ExcelliumDatabaseManager(this);
@@ -2199,6 +2636,8 @@ abstract class _$ExcelliumDatabase extends GeneratedDatabase {
     this,
   );
   late final $ViewRecordsTable viewRecords = $ViewRecordsTable(this);
+  late final $AssistantConversationRecordsTable assistantConversationRecords =
+      $AssistantConversationRecordsTable(this);
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -2210,6 +2649,7 @@ abstract class _$ExcelliumDatabase extends GeneratedDatabase {
     cellRecords,
     cellStyleRecords,
     viewRecords,
+    assistantConversationRecords,
   ];
   @override
   StreamQueryUpdateRules get streamUpdateRules => const StreamQueryUpdateRules([
@@ -4922,6 +5362,262 @@ typedef $$ViewRecordsTableProcessedTableManager =
       ViewRecord,
       PrefetchHooks Function({bool sheetId})
     >;
+typedef $$AssistantConversationRecordsTableCreateCompanionBuilder =
+    AssistantConversationRecordsCompanion Function({
+      required String id,
+      required String title,
+      required int lastMessageAt,
+      required String modelId,
+      required String transcript,
+      required String modelMemory,
+      Value<int> rowid,
+    });
+typedef $$AssistantConversationRecordsTableUpdateCompanionBuilder =
+    AssistantConversationRecordsCompanion Function({
+      Value<String> id,
+      Value<String> title,
+      Value<int> lastMessageAt,
+      Value<String> modelId,
+      Value<String> transcript,
+      Value<String> modelMemory,
+      Value<int> rowid,
+    });
+
+class $$AssistantConversationRecordsTableFilterComposer
+    extends Composer<_$ExcelliumDatabase, $AssistantConversationRecordsTable> {
+  $$AssistantConversationRecordsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get title => $composableBuilder(
+    column: $table.title,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get lastMessageAt => $composableBuilder(
+    column: $table.lastMessageAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get modelId => $composableBuilder(
+    column: $table.modelId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get transcript => $composableBuilder(
+    column: $table.transcript,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get modelMemory => $composableBuilder(
+    column: $table.modelMemory,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$AssistantConversationRecordsTableOrderingComposer
+    extends Composer<_$ExcelliumDatabase, $AssistantConversationRecordsTable> {
+  $$AssistantConversationRecordsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get title => $composableBuilder(
+    column: $table.title,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get lastMessageAt => $composableBuilder(
+    column: $table.lastMessageAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get modelId => $composableBuilder(
+    column: $table.modelId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get transcript => $composableBuilder(
+    column: $table.transcript,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get modelMemory => $composableBuilder(
+    column: $table.modelMemory,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$AssistantConversationRecordsTableAnnotationComposer
+    extends Composer<_$ExcelliumDatabase, $AssistantConversationRecordsTable> {
+  $$AssistantConversationRecordsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get title =>
+      $composableBuilder(column: $table.title, builder: (column) => column);
+
+  GeneratedColumn<int> get lastMessageAt => $composableBuilder(
+    column: $table.lastMessageAt,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get modelId =>
+      $composableBuilder(column: $table.modelId, builder: (column) => column);
+
+  GeneratedColumn<String> get transcript => $composableBuilder(
+    column: $table.transcript,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get modelMemory => $composableBuilder(
+    column: $table.modelMemory,
+    builder: (column) => column,
+  );
+}
+
+class $$AssistantConversationRecordsTableTableManager
+    extends
+        RootTableManager<
+          _$ExcelliumDatabase,
+          $AssistantConversationRecordsTable,
+          AssistantConversationRecord,
+          $$AssistantConversationRecordsTableFilterComposer,
+          $$AssistantConversationRecordsTableOrderingComposer,
+          $$AssistantConversationRecordsTableAnnotationComposer,
+          $$AssistantConversationRecordsTableCreateCompanionBuilder,
+          $$AssistantConversationRecordsTableUpdateCompanionBuilder,
+          (
+            AssistantConversationRecord,
+            BaseReferences<
+              _$ExcelliumDatabase,
+              $AssistantConversationRecordsTable,
+              AssistantConversationRecord
+            >,
+          ),
+          AssistantConversationRecord,
+          PrefetchHooks Function()
+        > {
+  $$AssistantConversationRecordsTableTableManager(
+    _$ExcelliumDatabase db,
+    $AssistantConversationRecordsTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$AssistantConversationRecordsTableFilterComposer(
+                $db: db,
+                $table: table,
+              ),
+          createOrderingComposer: () =>
+              $$AssistantConversationRecordsTableOrderingComposer(
+                $db: db,
+                $table: table,
+              ),
+          createComputedFieldComposer: () =>
+              $$AssistantConversationRecordsTableAnnotationComposer(
+                $db: db,
+                $table: table,
+              ),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> title = const Value.absent(),
+                Value<int> lastMessageAt = const Value.absent(),
+                Value<String> modelId = const Value.absent(),
+                Value<String> transcript = const Value.absent(),
+                Value<String> modelMemory = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => AssistantConversationRecordsCompanion(
+                id: id,
+                title: title,
+                lastMessageAt: lastMessageAt,
+                modelId: modelId,
+                transcript: transcript,
+                modelMemory: modelMemory,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required String title,
+                required int lastMessageAt,
+                required String modelId,
+                required String transcript,
+                required String modelMemory,
+                Value<int> rowid = const Value.absent(),
+              }) => AssistantConversationRecordsCompanion.insert(
+                id: id,
+                title: title,
+                lastMessageAt: lastMessageAt,
+                modelId: modelId,
+                transcript: transcript,
+                modelMemory: modelMemory,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<
+                    $AssistantConversationRecordsTable,
+                    AssistantConversationRecord
+                  >(table),
+                  BaseReferences<
+                    _$ExcelliumDatabase,
+                    $AssistantConversationRecordsTable,
+                    AssistantConversationRecord
+                  >(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$AssistantConversationRecordsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$ExcelliumDatabase,
+      $AssistantConversationRecordsTable,
+      AssistantConversationRecord,
+      $$AssistantConversationRecordsTableFilterComposer,
+      $$AssistantConversationRecordsTableOrderingComposer,
+      $$AssistantConversationRecordsTableAnnotationComposer,
+      $$AssistantConversationRecordsTableCreateCompanionBuilder,
+      $$AssistantConversationRecordsTableUpdateCompanionBuilder,
+      (
+        AssistantConversationRecord,
+        BaseReferences<
+          _$ExcelliumDatabase,
+          $AssistantConversationRecordsTable,
+          AssistantConversationRecord
+        >,
+      ),
+      AssistantConversationRecord,
+      PrefetchHooks Function()
+    >;
 
 class $ExcelliumDatabaseManager {
   final _$ExcelliumDatabase _db;
@@ -4938,4 +5634,10 @@ class $ExcelliumDatabaseManager {
       $$CellStyleRecordsTableTableManager(_db, _db.cellStyleRecords);
   $$ViewRecordsTableTableManager get viewRecords =>
       $$ViewRecordsTableTableManager(_db, _db.viewRecords);
+  $$AssistantConversationRecordsTableTableManager
+  get assistantConversationRecords =>
+      $$AssistantConversationRecordsTableTableManager(
+        _db,
+        _db.assistantConversationRecords,
+      );
 }

@@ -11,6 +11,8 @@ extension type const RowId(String value) implements Object {}
 
 extension type const ViewId(String value) implements Object {}
 
+extension type const AssistantConversationId(String value) implements Object {}
+
 const _uuid = Uuid();
 
 String newId() => _uuid.v4();

@@ -22,7 +22,7 @@ Le dépôt est un espace de travail Dart composé de sept paquets. Les dépendan
 - `logic/` : interprétation d'une saisie selon le type de colonne (`parseCellInput`), conversion lors d'un changement de type, tri et filtres (`applyRowQuery`), style effectif d'une cellule (`resolveStyle`), catégories d'une colonne, libellé et recherche des lignes référencées.
 - `logic/workbook_file.dart` : le format de fichier d'un classeur (voir « Fichiers »).
 - `logic/formulas.dart` : `SheetFormulas` relie colonnes et lignes au moteur de formules (colonnes Formule, dépendances entre elles, cases de calcul) ; `logic/grouping.dart` répartit les lignes en groupes.
-- `ports/` : `SheetRepository`, `ColumnRepository`, `RowRepository`, `ViewRepository` et `ExcelliumStore`. Ce sont les seules choses que le reste du code connaît du stockage. `ports/formula.dart` définit de même `FormulaEngine`, la seule chose connue du moteur de formules.
+- `ports/` : `SheetRepository`, `ColumnRepository`, `RowRepository`, `ViewRepository`, `AssistantConversationRepository` et `ExcelliumStore`. Ce sont les seules choses que le reste du code connaît du stockage. `ports/formula.dart` définit de même `FormulaEngine`, la seule chose connue du moteur de formules.
 - `usecases/` : `WorkbookService`, pour les actions qui enchaînent plusieurs écritures ou portent une règle (créer une feuille, changer le type d'une colonne, styler une colonne, déplacer, enregistrer une vue…). Toute modification du classeur passe par lui ; il la note dans son `UndoHistory` (voir « Annuler et rétablir »).
 - `memory.dart` : un stockage en mémoire, utilisé par les tests de l'interface.
 
@@ -164,7 +164,8 @@ Un panneau à droite du classeur (bouton « Assistant » de la barre de titre, o
 - Les demandes partent de l'ordinateur de l'utilisateur vers l'API d'Anthropic, avec sa propre clé : il n'y a pas de serveur intermédiaire.
 - Les outils passent par `WorkbookService`, comme l'interface : les règles du classeur s'appliquent au modèle, et tout ce qu'il change pendant une réponse s'annule d'un seul Ctrl+Z.
 - Un outil ne fait jamais échouer la réponse : une valeur refusée ou un identifiant inconnu est expliqué au modèle, qui corrige son appel.
-- Changer de modèle (menu du panneau) commence une nouvelle conversation. La conversation n'est pas gardée d'une session à l'autre.
+- Changer de modèle (menu du panneau) commence une nouvelle conversation.
+- Les conversations sont gardées d'une session à l'autre et se reprennent là où elles s'étaient arrêtées (voir « Historique des conversations »).
 
 ### Les outils
 
@@ -194,6 +195,17 @@ Un outil demande cet accord en renseignant `confirmation` ; `callAssistantTool` 
 ### Ce que l'utilisateur a sous les yeux
 
 Chaque message part précédé d'un bloc `<user_view>` que l'application ajoute (`describeUserView`) : la feuille affichée, la sélection (cellule, colonne ou case de calcul) et la vue (tri, filtres, regroupement, colonnes masquées, affichage). Le modèle sait ainsi ce que désignent « cette colonne » ou « les lignes que je vois ». Le panneau n'affiche que ce que l'utilisateur a tapé.
+
+### Historique des conversations
+
+Le bouton « Historique des conversations » du panneau liste les conversations passées, la plus récemment utilisée en premier, sous leur première demande, avec leur date et leur modèle. En choisir une la réaffiche, et le message suivant la continue.
+
+- Une conversation entre dans l'historique à la fin de chaque réponse, y compris une réponse arrêtée ou en échec, et quand on la quitte pendant qu'une réponse s'écrit.
+- Elle se reprend avec le modèle qui l'a produite, que la réouverture rétablit, et ce modèle retrouve tout ce dont il se souvenait, appels d'outils compris. Si ce modèle n'est plus proposé, la conversation se relit et continue avec le modèle choisi, qui n'en sait rien.
+- Le classeur a pu changer entre-temps : le premier message après une réouverture part précédé d'un bloc `<conversation_resumed>`, que les consignes expliquent au modèle, pour qu'il relise le classeur avant de s'y fier.
+- Une réponse interrompue reste affichée telle qu'elle était, mais le modèle ne se souvient que des échanges menés à leur terme.
+
+Les conversations sont rangées dans la base de l'application, à côté du classeur et pas dedans (`AssistantConversationRepository`, dans `excellium_core`) : elles ne font partie ni des instantanés de l'annulation, ni des fichiers `.excellium`, et ouvrir un autre fichier les laisse en place. Le stockage n'en connaît que le titre, la date et le modèle ; le reste lui arrive en texte, écrit et relu par ceux à qui il appartient : ce que le panneau affichait par l'interface (`chat_transcript.dart`), la mémoire du modèle par son moteur (`AssistantConversation.memory`, rendue à `AssistantEngine.startConversation`). Une mémoire qu'un moteur ne sait pas relire est ignorée, et la conversation repart de zéro.
 
 ### Ajouter un outil
 
@@ -229,7 +241,7 @@ AssistantTool renameSheet(WorkbookToolContext context) => AssistantTool(
 
 ### Changer de moteur
 
-Écrire une classe qui implémente `AssistantEngine` (la liste des modèles proposés et `startConversation`) et la renvoyer depuis `app/lib/bootstrap/assistant.dart`. Le moteur reçoit les consignes, les outils et, à chaque message, la clé et de quoi demander une confirmation ; il rend le texte de la réponse au fil de l'eau et signale le début et la fin de chaque appel d'outil. Les outils et le panneau ne changent pas. Le test `app/test/architecture_test.dart` échoue si un fichier hors de `lib/bootstrap/` importe Genkit.
+Écrire une classe qui implémente `AssistantEngine` (la liste des modèles proposés et `startConversation`) et la renvoyer depuis `app/lib/bootstrap/assistant.dart`. Le moteur reçoit les consignes, les outils et, à chaque message, la clé et de quoi demander une confirmation ; il rend le texte de la réponse au fil de l'eau et signale le début et la fin de chaque appel d'outil. Il rend aussi sa mémoire d'une conversation, dans le format de son choix, et sait repartir de celle qu'on lui rend. Les outils et le panneau ne changent pas. Le test `app/test/architecture_test.dart` échoue si un fichier hors de `lib/bootstrap/` importe Genkit.
 
 ### La clé API
 
@@ -243,7 +255,7 @@ Aucun test n'appelle Anthropic. Chaque niveau a sa doublure :
 
 - les outils (`packages/excellium_assistant/test/`) tournent sur le stockage en mémoire, avec un classeur d'exemple (`TestWorkbook`) qui tient lieu d'application : feuille affichée, sélection, vue, réponse aux confirmations ;
 - le moteur (`packages/excellium_assistant_genkit/test/`) parle à un faux Anthropic (`FakeAnthropic`) qui répond au format de l'API : on y vérifie la requête envoyée, la boucle d'outils, la confirmation, l'historique et le classement des erreurs ;
-- l'interface (`app/test/assistant_test.dart`) reçoit un moteur à scénario (`ScriptedAssistantEngine`) dont chaque réponse appelle de vrais outils.
+- l'interface (`app/test/assistant_test.dart`, et `assistant_history_test.dart` pour l'historique) reçoit un moteur à scénario (`ScriptedAssistantEngine`) dont chaque réponse appelle de vrais outils, et qui se souvient des demandes dont la réponse est allée à son terme.
 
 ## Commandes
 
@@ -390,7 +402,7 @@ Une confirmation annonce ce qui sera supprimé ; Ctrl+Z annule la suppression. E
 
 ## Où sont les données
 
-La base SQLite `excellium.sqlite` est créée dans le dossier de données de l'application fourni par le système (sous Linux, `~/.local/share/dev.excellium.excellium_app/`).
+La base SQLite `excellium.sqlite` est créée dans le dossier de données de l'application fourni par le système (sous Linux, `~/.local/share/dev.excellium.excellium_app/`). Elle contient le classeur et, à part, les conversations avec l'assistant.
 
 Dans un navigateur, la base est rangée dans le stockage que le navigateur réserve au site.
 
@@ -439,7 +451,7 @@ Fait :
 - enregistrer une copie du classeur dans un fichier `.excellium` et ouvrir un tel fichier (menu Fichier) ;
 - persistance SQLite, avec migration du schéma, sur le bureau comme dans un navigateur ;
 - schéma du classeur : diagramme UML des feuilles, de leurs colonnes et des liens entre feuilles, dont on déplace les tables, que l'on zoome, et où l'on renomme une table ou une colonne et change le type d'une colonne (voir « Schéma du classeur ») ;
-- assistant : conversation avec un modèle d'Anthropic qui décrit le classeur, crée, renomme et supprime feuilles, colonnes et lignes, lie une colonne à une autre feuille et remplit ses cellules, modifie et met en forme des cellules, écrit des formules et des cases de calcul, trie, filtre et regroupe la vue ; il tient compte de la sélection et demande confirmation avant de supprimer (voir « Assistant »).
+- assistant : conversation avec un modèle d'Anthropic qui décrit le classeur, crée, renomme et supprime feuilles, colonnes et lignes, lie une colonne à une autre feuille et remplit ses cellules, modifie et met en forme des cellules, écrit des formules et des cases de calcul, trie, filtre et regroupe la vue ; il tient compte de la sélection et demande confirmation avant de supprimer ; les conversations sont gardées et se reprennent (voir « Assistant »).
 
 Pas encore fait :
 
@@ -448,5 +460,5 @@ Pas encore fait :
 - la hauteur d'une ligne ne s'adapte pas à une grande police ou au retour à la ligne : on la règle à la main ;
 - formules : pas de texte, de condition (`Si`) ni de référence d'une case de calcul à une autre ; la hauteur du volet de calcul et les groupes repliés ne sont pas mémorisés d'une session à l'autre ;
 - import et export vers d'autres formats (CSV, tableur) ;
-- assistant : pas d'outil pour déplacer ou masquer des colonnes, changer d'affichage (kanban, calendrier) ni écrire le calcul des lignes de regroupement ; les réponses s'affichent en texte brut ;
+- assistant : pas d'outil pour déplacer ou masquer des colonnes, changer d'affichage (kanban, calendrier) ni écrire le calcul des lignes de regroupement ; les réponses s'affichent en texte brut ; une conversation ne se supprime pas de l'historique ;
 - schéma du classeur : on n'y ajoute ni ne supprime de table ou de colonne ; la disposition des tables n'est pas enregistrée d'une session à l'autre, et le diagramme ne s'exporte pas en image.

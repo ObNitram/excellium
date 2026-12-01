@@ -1,0 +1,75 @@
+import 'dart:convert';
+
+import 'package:excellium_assistant/excellium_assistant.dart';
+
+import 'assistant_chat.dart';
+
+/// What the panel showed of a conversation, to keep it between two sessions.
+String encodeChatTranscript(List<ChatEntry> entries) => jsonEncode([
+  for (final entry in entries)
+    switch (entry) {
+      UserMessage(:final text) => {'user': text},
+      AssistantReply(:final parts, :final failure) => {
+        'reply': [
+          for (final part in parts)
+            switch (part) {
+              ReplyText(:final text) => {'text': text},
+              ReplyToolCall(:final activityLabel, :final status) => {
+                'tool': activityLabel,
+                'status': status.name,
+              },
+            },
+        ],
+        if (failure != null)
+          'failure': {'kind': failure.kind.name, 'detail': failure.detail},
+      },
+    },
+]);
+
+/// What it cannot read is left out rather than refused: a transcript may have
+/// been written by a later version.
+List<ChatEntry> decodeChatTranscript(String transcript) {
+  final Object? entries;
+  try {
+    entries = jsonDecode(transcript);
+  } on FormatException {
+    return const [];
+  }
+  if (entries is! List<Object?>) return const [];
+  return [
+    for (final entry in entries)
+      if (entry case {'user': final String text})
+        UserMessage(text)
+      else if (entry case {'reply': final List<Object?> parts})
+        AssistantReply(
+          parts: [
+            for (final part in parts)
+              if (part case {'text': final String text})
+                ReplyText(text)
+              else if (part case {
+                'tool': final String activityLabel,
+                'status': final String status,
+              })
+                ReplyToolCall(
+                  activityLabel,
+                  ToolCallStatus.values.asNameMap()[status] ??
+                      ToolCallStatus.failed,
+                ),
+          ],
+          failure: switch (entry) {
+            {
+              'failure': {
+                'kind': final String kind,
+                'detail': final String detail,
+              },
+            } =>
+              AssistantFailure(
+                AssistantFailureKind.values.asNameMap()[kind] ??
+                    AssistantFailureKind.other,
+                detail: detail,
+              ),
+            _ => null,
+          },
+        ).ended,
+  ];
+}

@@ -15,6 +15,7 @@ import 'api_key_dialog.dart';
 import 'api_key_store.dart';
 import 'assistant_chat.dart';
 import 'assistant_failure_text.dart';
+import 'assistant_history_button.dart';
 
 /// The conversation with the assistant, on the right of the workbook.
 class AssistantPanel extends ConsumerWidget {
@@ -89,37 +90,43 @@ class _Header extends ConsumerWidget {
               color: AppColors.text,
             ),
           ),
-          const Spacer(),
-          Popover(
-            width: 240,
-            anchorBuilder: (context, toggle, isOpen) => DropButton(
-              tooltip: 'Modèle',
-              label: chosenModel.label,
-              color: AppColors.textSubtle,
-              onPressed: toggle,
-            ),
-            panelBuilder: (context, close) => Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                for (final model in models)
-                  PanelItem(
-                    label: model.label,
-                    selected: model == chosenModel,
-                    onTap: () {
-                      close();
-                      ref
-                          .read(chosenAssistantModelProvider.notifier)
-                          .choose(model);
-                    },
-                  ),
-                if (chat.entries.isNotEmpty)
-                  const PanelNote(
-                    'Changer de modèle commence une nouvelle conversation.',
-                  ),
-              ],
+          // In a narrow panel, the name of the model is what gets shortened.
+          Expanded(
+            child: Align(
+              alignment: Alignment.centerRight,
+              child: Popover(
+                width: 240,
+                anchorBuilder: (context, toggle, isOpen) => DropButton(
+                  tooltip: 'Modèle',
+                  label: chosenModel.label,
+                  color: AppColors.textSubtle,
+                  onPressed: toggle,
+                ),
+                panelBuilder: (context, close) => Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    for (final model in models)
+                      PanelItem(
+                        label: model.label,
+                        selected: model == chosenModel,
+                        onTap: () {
+                          close();
+                          ref
+                              .read(chosenAssistantModelProvider.notifier)
+                              .choose(model);
+                        },
+                      ),
+                    if (chat.entries.isNotEmpty)
+                      const PanelNote(
+                        'Changer de modèle commence une nouvelle conversation.',
+                      ),
+                  ],
+                ),
+              ),
             ),
           ),
+          const AssistantHistoryButton(),
           IconBtn(
             tooltip: 'Nouvelle conversation',
             icon: AppIcons.plus,
