@@ -149,6 +149,12 @@ abstract final class AppIcons {
     'M7 2.5l1.3 3.7L12 7.5 8.3 8.8 7 12.5 5.7 8.8 2 7.5l3.7-1.3zM12.5 '
     '10.5v3M11 12h3',
   );
+  static const schema = AppIconData(
+    'M2.5 2.5h5v4h-5zM8.5 9.5h5v4h-5zM5 6.5v5h3.5',
+  );
+  static const fitToWindow = AppIconData(
+    'M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10',
+  );
   static const send = AppIconData('M8 13V3M4 7l4-4 4 4', strokeWidth: 1.75);
   static const stop = AppIconData('M5 5h6v6H5z', filled: true);
 }

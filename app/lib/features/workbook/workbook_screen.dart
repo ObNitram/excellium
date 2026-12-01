@@ -20,6 +20,8 @@ import '../calendar/calendar_view.dart';
 import '../editing/edit_bar.dart';
 import '../grid/sheet_grid.dart';
 import '../kanban/kanban_board.dart';
+import '../schema/schema_diagram.dart';
+import '../schema/schema_providers.dart';
 import '../styling/style_bar.dart';
 import '../views/view_bar.dart';
 import '../views/view_providers.dart';
@@ -51,6 +53,7 @@ class _WorkbookScreenState extends ConsumerState<WorkbookScreen> {
 
     final zoom = ref.watch(zoomProvider);
     final assistantIsOpen = ref.watch(assistantPanelOpenProvider);
+    final schemaIsShown = ref.watch(schemaDiagramOpenProvider);
     return Scaffold(
       // A separate focus scope: when the focused field disappears (a whole
       // column gets selected), the focus comes back here and the shortcuts keep
@@ -72,34 +75,42 @@ class _WorkbookScreenState extends ConsumerState<WorkbookScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        const PixelHeight(child: StyleBar()),
-                        const PixelHeight(child: EditBar()),
-                        if (active != null)
-                          PixelHeight(
-                            key: ValueKey(active.id),
-                            child: ViewBar(sheet: active),
-                          ),
-                        Expanded(
-                          child: sheets.when(
-                            loading: () => const Center(
-                              child: CircularProgressIndicator(),
+                        // The diagram covers the whole workbook: the bars of
+                        // the sheet give way to it, and the tabs lead back to
+                        // a sheet.
+                        if (schemaIsShown)
+                          const Expanded(child: SchemaDiagram())
+                        else ...[
+                          const PixelHeight(child: StyleBar()),
+                          const PixelHeight(child: EditBar()),
+                          if (active != null)
+                            PixelHeight(
+                              key: ValueKey(active.id),
+                              child: ViewBar(sheet: active),
                             ),
-                            error: (error, _) => Center(
-                              child: Text(
-                                'Le classeur n\'a pas pu être chargé : $error',
+                          Expanded(
+                            child: sheets.when(
+                              loading: () => const Center(
+                                child: CircularProgressIndicator(),
                               ),
-                            ),
-                            data: (_) => active == null
-                                ? const SizedBox.shrink()
-                                : _Zoomed(
-                                    zoom: zoom,
-                                    child: _SheetBody(
-                                      key: ValueKey(active.id),
-                                      sheet: active,
+                              error: (error, _) => Center(
+                                child: Text(
+                                  'Le classeur n\'a pas pu être chargé : '
+                                  '$error',
+                                ),
+                              ),
+                              data: (_) => active == null
+                                  ? const SizedBox.shrink()
+                                  : _Zoomed(
+                                      zoom: zoom,
+                                      child: _SheetBody(
+                                        key: ValueKey(active.id),
+                                        sheet: active,
+                                      ),
                                     ),
-                                  ),
+                            ),
                           ),
-                        ),
+                        ],
                         const PixelHeight(child: SheetTabs()),
                       ],
                     ),
@@ -214,8 +225,8 @@ class _Zoomed extends StatelessWidget {
 class _TitleBar extends StatelessWidget {
   const _TitleBar();
 
-  /// Below this width, the button of the assistant keeps only its icon.
-  static const double _narrowWidth = 900;
+  /// Below this width, the buttons on the right keep only their icon.
+  static const double _narrowWidth = 960;
 
   @override
   Widget build(BuildContext context) {
@@ -264,8 +275,43 @@ class _TitleBar extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 8),
+          _SchemaButton(showsLabel: !isNarrow),
+          const SizedBox(width: 6),
           _AssistantButton(showsLabel: !isNarrow),
         ],
+      ),
+    );
+  }
+}
+
+class _SchemaButton extends ConsumerWidget {
+  const _SchemaButton({required this.showsLabel});
+
+  final bool showsLabel;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final isShown = ref.watch(schemaDiagramOpenProvider);
+    final tooltip = isShown
+        ? 'Revenir aux feuilles'
+        : 'Afficher le schéma du classeur';
+    final toggle = ref.read(schemaDiagramOpenProvider.notifier).toggle;
+    if (!showsLabel) {
+      return IconBtn(
+        tooltip: tooltip,
+        icon: AppIcons.schema,
+        on: isShown,
+        onPressed: toggle,
+      );
+    }
+    return Tooltip(
+      message: tooltip,
+      child: BarButton(
+        label: 'Schéma',
+        icon: AppIcons.schema,
+        dropdown: false,
+        accent: isShown,
+        onPressed: toggle,
       ),
     );
   }

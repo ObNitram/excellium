@@ -15,6 +15,7 @@ import '../files/workbook_file_actions.dart';
 import '../grid/column_type_ui.dart';
 import '../grid/grid_providers.dart';
 import '../grid/sheet_grid.dart' show deleteRow;
+import '../schema/schema_providers.dart';
 import '../views/view_providers.dart';
 import 'sheet_actions.dart';
 import 'workbook_providers.dart';
@@ -182,6 +183,7 @@ List<Widget> _file(
 Future<void> _newSheet(WidgetRef ref) async {
   final created = await ref.read(workbookServiceProvider).createSheet();
   ref.read(chosenSheetIdProvider.notifier).choose(created.id);
+  ref.read(schemaDiagramOpenProvider.notifier).close();
 }
 
 List<Widget> _edit(
@@ -257,32 +259,44 @@ List<Widget> _display(
   final kind = sheet == null
       ? LayoutKind.grid
       : watch.watch(viewSpecProvider(sheet.id)).layout.kind;
+  final schemaIsShown = watch.watch(schemaDiagramOpenProvider);
+  final schema = act.read(schemaDiagramOpenProvider.notifier);
   void layout(LayoutKind next) {
     if (sheet == null) return;
     act.read(viewSpecProvider(sheet.id).notifier).setLayout(ViewLayout(next));
+    // A layout is that of a sheet: choosing one leads back to it.
+    schema.close();
   }
 
   return [
     _item(
       label: 'Grille',
       icon: AppIcons.grid,
-      checked: kind == LayoutKind.grid,
+      checked: kind == LayoutKind.grid && !schemaIsShown,
       close: close,
       onTap: () => layout(LayoutKind.grid),
     ),
     _item(
       label: 'Kanban',
       icon: AppIcons.kanban,
-      checked: kind == LayoutKind.kanban,
+      checked: kind == LayoutKind.kanban && !schemaIsShown,
       close: close,
       onTap: () => layout(LayoutKind.kanban),
     ),
     _item(
       label: 'Calendrier',
       icon: AppIcons.calendar,
-      checked: kind == LayoutKind.calendar,
+      checked: kind == LayoutKind.calendar && !schemaIsShown,
       close: close,
       onTap: () => layout(LayoutKind.calendar),
+    ),
+    _divider,
+    _item(
+      label: 'Schéma du classeur',
+      icon: AppIcons.schema,
+      checked: schemaIsShown,
+      close: close,
+      onTap: schema.toggle,
     ),
     _divider,
     _item(
