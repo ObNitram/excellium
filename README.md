@@ -180,7 +180,7 @@ Le modèle désigne les feuilles et les colonnes par leur identifiant, et les li
 
 | Pour | Outils |
 |---|---|
-| Lire | `get_workbook_structure` (feuilles et colonnes), `read_rows` (cellules, valeurs des formules, libellés des références, cases de calcul ; au choix toutes les lignes ou seulement celles que la vue affiche ; 50 lignes par lecture, 500 si le modèle le demande) |
+| Lire | `get_workbook_structure` (feuilles et colonnes), `read_rows` (cellules, valeurs des formules, libellés des références, cases de calcul ; au choix toutes les lignes ou seulement celles que la vue affiche ; 50 lignes par lecture, 500 si le modèle le demande, et de quoi lire la suite) |
 | Feuilles | `create_sheet`, `rename_sheet`, `delete_sheet` |
 | Colonnes | `add_column`, `rename_column`, `change_column_type`, `set_column_reference` (la feuille liée d'une colonne Référence, la relation 1 – n ou n – n et les colonnes de recherche), `delete_column`, `set_style` (toute la colonne ou certaines de ses cellules) |
 | Lignes et cellules | `add_rows`, `set_cells`, `delete_rows` |

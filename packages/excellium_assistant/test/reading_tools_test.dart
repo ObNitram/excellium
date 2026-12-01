@@ -260,8 +260,8 @@ void main() {
       });
 
       group('dans la vue', () {
-        test('dit combien de lignes de la vue manquent, à lire avec un '
-            'max_rows plus élevé', () async {
+        test('dit combien de lignes de la vue manquent, et par où '
+            'continuer', () async {
           await fill(120);
           book.views[big.id] = ViewSpec(
             query: RowQuery(sort: SortSpec(number.id, ascending: false)),
@@ -270,11 +270,129 @@ void main() {
           final first = await read({'only_rows_in_view': true});
           expect(numbers(first), [for (var row = 120; row > 70; row--) row]);
           expect(first['rows_not_returned'], 69);
+          expect(first['next_skip_rows'], 50);
           expect(first.containsKey('next_row'), isFalse);
 
           final all = await read({'only_rows_in_view': true, 'max_rows': 119});
           expect(numbers(all), hasLength(119));
           expect(all.containsKey('rows_not_returned'), isFalse);
+          expect(all.containsKey('next_skip_rows'), isFalse);
+        });
+
+        /// Follows "next_skip_rows" to the end.
+        Future<List<List<Object?>>> readOn([
+          Map<String, Object?> input = const {},
+        ]) async {
+          final parts = <List<Object?>>[];
+          Object? skipRows;
+          do {
+            final output = await read({
+              'only_rows_in_view': true,
+              'skip_rows': ?skipRows,
+              ...input,
+            });
+            parts.add(numbers(output));
+            skipRows = output['next_skip_rows'];
+          } while (skipRows != null && parts.length < 20);
+          return parts;
+        }
+
+        test('se lit jusqu\'au bout, dans l\'ordre de la vue, sans trou ni '
+            'doublon', () async {
+          await fill(120);
+          book.views[big.id] = ViewSpec(
+            query: RowQuery(sort: SortSpec(number.id, ascending: false)),
+          );
+
+          final parts = await readOn();
+
+          expect(parts.map((part) => part.length), [50, 50, 19]);
+          expect(parts.expand((part) => part), [
+            for (var row = 120; row >= 1; row--)
+              if (row != 2) row,
+          ]);
+        });
+
+        test('au-delà de 500 lignes aussi, que max_rows ne peut pas '
+            'atteindre', () async {
+          await fill(621);
+
+          final parts = await readOn({'max_rows': 500});
+
+          expect(parts.map((part) => part.length), [500, 120]);
+          expect(parts.expand((part) => part), [
+            1,
+            for (var row = 3; row <= 621; row++) row,
+          ]);
+        });
+
+        test('ne saute que des lignes que le filtre laisse passer', () async {
+          await fill(120);
+          book.views[big.id] = ViewSpec(
+            query: RowQuery(filters: {number.id: const NumberRange(min: 61)}),
+          );
+
+          final rest = await read({'only_rows_in_view': true, 'skip_rows': 50});
+
+          expect(numbers(rest), [for (var row = 111; row <= 120; row++) row]);
+          expect(rest.containsKey('next_skip_rows'), isFalse);
+        });
+
+        test('compte les lignes vides dans ce qui est sauté seulement si elles '
+            'sont demandées', () async {
+          await fill(4);
+
+          Future<List<Object?>> skipOne({required bool withEmptyRows}) async =>
+              numbers(
+                await read({
+                  'only_rows_in_view': true,
+                  'skip_rows': 1,
+                  'include_empty_rows': withEmptyRows,
+                }),
+              );
+
+          expect(await skipOne(withEmptyRows: false), [3, 4]);
+          expect(await skipOne(withEmptyRows: true), [2, 3, 4]);
+        });
+
+        test('sauter toutes les lignes, ou plus, ne rend rien', () async {
+          await fill(20);
+
+          for (final skipRows in [19, 1000]) {
+            final output = await read({
+              'only_rows_in_view': true,
+              'skip_rows': skipRows,
+            });
+            expect(numbers(output), isEmpty);
+            expect(output.containsKey('rows_not_returned'), isFalse);
+            expect(output.containsKey('next_skip_rows'), isFalse);
+          }
+        });
+
+        test('un nombre négatif ne saute rien', () async {
+          await fill(5);
+
+          final output = await read({
+            'only_rows_in_view': true,
+            'skip_rows': -3,
+            'max_rows': 2,
+          });
+
+          expect(numbers(output), [1, 3]);
+          expect(output['next_skip_rows'], 2);
+        });
+
+        test('ce qui n\'est pas un nombre est refusé', () async {
+          await fill(3);
+
+          expect(
+            await book.rejection('read_rows', {
+              'sheet_id': big.id.value,
+              'only_rows_in_view': true,
+              'skip_rows': 'dix',
+            }),
+            '"skip_rows" must be a whole number.',
+          );
         });
 
         test('ne compte que les lignes que le filtre laisse passer', () async {
@@ -311,6 +429,23 @@ void main() {
           expect(output.containsKey('rows_not_returned'), isFalse);
         });
       });
+
+      test('hors de la vue, skip_rows est ignoré', () async {
+        await fill(5);
+
+        expect(numbers(await read({'skip_rows': 2})), [1, 3, 4, 5]);
+      });
+
+      test(
+        'la description ne renvoie plus à un max_rows plus élevé, sans effet '
+        'à partir de 500',
+        () {
+          final description = book.tool('read_rows').description;
+
+          expect(description, isNot(contains('higher "max_rows"')));
+          expect(description, contains('"next_skip_rows"'));
+        },
+      );
 
       test('hors de la vue, les lignes manquantes se signalent par '
           'next_row seulement', () async {

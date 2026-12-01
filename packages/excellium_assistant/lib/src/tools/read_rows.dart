@@ -17,9 +17,10 @@ AssistantTool readRows(WorkbookToolContext context) => AssistantTool(
       '"columns". Entirely empty rows are left out unless asked for. When '
       'the sheet has more rows than returned, "next_row" is the number to '
       'pass as "first_row" to read on; with "only_rows_in_view", '
-      '"rows_not_returned" tells instead how many are missing, to be read '
-      'with a higher "max_rows". "calc_cells" lists the calc cells below the '
-      'table, with what they compute. $cellValuesReadFormat',
+      '"rows_not_returned" tells instead how many are missing, and '
+      '"next_skip_rows" is the number to pass as "skip_rows" to read on. '
+      '"calc_cells" lists the calc cells below the table, with what they '
+      'compute. $cellValuesReadFormat',
   inputSchema: ToolSchema.object(
     properties: {
       'sheet_id': ToolSchema.string('Identifier of the sheet.'),
@@ -40,6 +41,12 @@ AssistantTool readRows(WorkbookToolContext context) => AssistantTool(
         'current view of the sheet, in the order of the grid; "first_row" is '
         'then ignored. Defaults to false: every row, by number.',
       ),
+      'skip_rows': ToolSchema.integer(
+        'With "only_rows_in_view": how many rows to skip, in the order of the '
+        'grid, before the first one returned. Ignored otherwise. Defaults '
+        'to 0.',
+        minimum: 0,
+      ),
     },
     required: ['sheet_id'],
   ),
@@ -52,6 +59,9 @@ AssistantTool readRows(WorkbookToolContext context) => AssistantTool(
     final includesEmptyRows =
         input.optionalBoolean('include_empty_rows') ?? false;
     final readsTheView = input.optionalBoolean('only_rows_in_view') ?? false;
+    final rowsInViewToSkip = readsTheView
+        ? input.optionalInteger('skip_rows') ?? 0
+        : 0;
 
     final reading = await SheetReading.load(context, sheet.id);
     final candidateRows = readsTheView
@@ -62,10 +72,15 @@ AssistantTool readRows(WorkbookToolContext context) => AssistantTool(
     int? nextRowNumber;
     // In the order of a view, a row number does not tell where to resume.
     var rowsInViewNotReturned = 0;
+    var skippedRowsInView = 0;
     for (final row in candidateRows) {
       final rowNumber = row.position + 1;
       if (!readsTheView && rowNumber < firstRowNumber) continue;
       if (row.isEmpty && !includesEmptyRows) continue;
+      if (skippedRowsInView < rowsInViewToSkip) {
+        skippedRowsInView++;
+        continue;
+      }
       if (returnedRows.length == rowLimit) {
         if (readsTheView) {
           rowsInViewNotReturned++;
@@ -96,7 +111,10 @@ AssistantTool readRows(WorkbookToolContext context) => AssistantTool(
       'rows': returnedRows,
       'row_count': reading.rows.length,
       'next_row': ?nextRowNumber,
-      if (rowsInViewNotReturned > 0) 'rows_not_returned': rowsInViewNotReturned,
+      if (rowsInViewNotReturned > 0) ...{
+        'rows_not_returned': rowsInViewNotReturned,
+        'next_skip_rows': skippedRowsInView + returnedRows.length,
+      },
       'calc_cells': [
         for (final column in reading.columns)
           for (final MapEntry(key: lineIndex, value: content)
