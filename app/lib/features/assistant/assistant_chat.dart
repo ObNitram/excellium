@@ -147,7 +147,7 @@ final class AssistantReply extends ChatEntry {
   final AssistantEffort? effort;
   final bool isInProgress;
 
-  /// Whether the user stopped it, in which case the model may forget it.
+  /// Whether the user stopped it, in which case the model forgets it.
   final bool wasStopped;
 
   /// Set when the reply stopped before its end.
@@ -248,8 +248,8 @@ final class AssistantChatState {
   DateTime? get cacheExpiresAt {
     final reply = lastMeasuredReply;
     if (reply == null) return null;
-    // The model may forget a stopped reply: only its first request is sure to
-    // have read again what the next message will send.
+    // The model forgets a stopped reply: only its first request read again what
+    // the next message will send.
     final request = reply.wasStopped
         ? reply.requests.first
         : reply.requests.last;

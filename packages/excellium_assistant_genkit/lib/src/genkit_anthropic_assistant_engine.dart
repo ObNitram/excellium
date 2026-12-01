@@ -8,6 +8,7 @@ import 'package:http/http.dart' as http;
 import 'package:schemantic/schemantic.dart';
 
 import 'prompt_caching_client.dart';
+import 'stoppable_client.dart';
 import 'usage_metering_client.dart';
 
 /// Runs the assistant on Anthropic's models, through Genkit, inside the
@@ -179,7 +180,12 @@ final class _GenkitAnthropicConversation implements AssistantConversation {
     Genkit? genkit;
     try {
       httpClient = UsageMeteringClient(
-        PromptCachingClient(engine.createHttpClient()),
+        PromptCachingClient(
+          StoppableClient(
+            engine.createHttpClient(),
+            stopped: cancellation.token.whenCancelled,
+          ),
+        ),
         onUsage: emit,
         clock: engine.clock,
       );
@@ -211,6 +217,9 @@ final class _GenkitAnthropicConversation implements AssistantConversation {
         if (chunk.text.isNotEmpty) emit(AssistantTextDelta(chunk.text));
       }
       final result = await reply.onResult;
+      // A stopped reply is forgotten. It may end long after it was stopped,
+      // when its last tool does: the conversation has gone on without it.
+      if (cancellation.isCancelled) return;
       // After a failure these are the messages up to the last complete
       // exchange, so the conversation can go on from there.
       _history = [
