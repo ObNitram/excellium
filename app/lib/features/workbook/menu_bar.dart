@@ -157,7 +157,7 @@ List<Widget> _file(
       label: 'Nouvelle feuille',
       icon: AppIcons.plus,
       close: close,
-      onTap: () => _newSheet(act),
+      onTap: () => addSheet(act),
     ),
     _divider,
     _item(
@@ -178,12 +178,6 @@ List<Widget> _file(
           : () => deleteSheet(screen, act, sheet),
     ),
   ];
-}
-
-Future<void> _newSheet(WidgetRef ref) async {
-  final created = await ref.read(workbookServiceProvider).createSheet();
-  ref.read(chosenSheetIdProvider.notifier).choose(created.id);
-  ref.read(schemaDiagramOpenProvider.notifier).close();
 }
 
 List<Widget> _edit(
@@ -361,7 +355,7 @@ List<Widget> _insert(
       label: 'Feuille',
       icon: AppIcons.plus,
       close: close,
-      onTap: () => _newSheet(act),
+      onTap: () => addSheet(act),
     ),
   ];
 }
