@@ -16,25 +16,18 @@ class AssistantCacheTimer extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final (:expiresAt, :effort) = ref.watch(
-      assistantChatProvider.select(
-        (chat) => (
-          expiresAt: chat.cacheExpiresAt,
-          effort: chat.lastMeasuredReply?.effort,
-        ),
-      ),
-    );
-    if (expiresAt == null) return const SizedBox.shrink();
+    final cache = ref.watch(assistantChatProvider.select((chat) => chat.cache));
+    if (cache == null) return const SizedBox.shrink();
     // The provider does not find in its cache what was sent with another
     // effort.
-    if (effort != ref.watch(chosenAssistantEffortProvider)) {
+    if (cache.effort != ref.watch(chosenAssistantEffortProvider)) {
       return const _Clock(
         tooltip:
             'Effort modifié : le prochain message renverra la conversation '
             'hors cache.',
       );
     }
-    return _RemainingMinutes(expiresAt, clock: ref.watch(clockProvider));
+    return _RemainingMinutes(cache.expiresAt, clock: ref.watch(clockProvider));
   }
 }
 

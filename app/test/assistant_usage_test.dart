@@ -327,6 +327,7 @@ void main() {
         await chooseEffort(tester, 'Très élevé');
 
         await reopen(tester, 'Avec Sonnet');
+        expect(shownOn(tester, find.byTooltip('Modèle')), 'Claude Sonnet 5.5');
         expect(shownEffort(tester), 'Effort : faible');
         await askAndWait(tester, 'Suite');
 
@@ -905,32 +906,170 @@ void main() {
       expect(minutes(tester), isIn(['4m', '5m']));
     });
 
-    testWidgets('une réponse arrêtée compte depuis sa première requête', (
-      tester,
-    ) async {
-      final neverEnds = Completer<void>();
-      engine.reply = (turn) async* {
-        yield usage(
-          0,
-          read: 7000,
-          cacheExpiresAt: noon.add(const Duration(minutes: 2, seconds: 30)),
-        );
-        yield usage(
-          1,
-          read: 7000,
-          cacheExpiresAt: noon.add(const Duration(minutes: 4, seconds: 30)),
-        );
-        yield const AssistantTextDelta('Je commence.');
-        await neverEnds.future;
-      };
-      await open(tester);
-      await ask(tester, 'Un');
-      await pumpUntilFound(tester, inAssistant('Je commence.'));
-      expect(minutes(tester), '4m');
+    group('réponse arrêtée', () {
+      DateTime inMinutes(int minutes) =>
+          noon.add(Duration(minutes: minutes, seconds: 30));
 
-      await tester.tap(find.byTooltip('Arrêter la réponse'));
-      await tester.pumpAndSettle();
-      expect(minutes(tester), '2m');
+      /// "Gardée" goes to its end, and leaves 7800 tokens in the cache for 2
+      /// minutes. The first request of "Arrêtée" reads [readByTheFirst] tokens
+      /// of it, its second request goes on, and it never ends.
+      void replyWith({required int readByTheFirst, int firstExpiresIn = 3}) {
+        final neverEnds = Completer<void>();
+        engine.reply = (turn) async* {
+          if (turn.userText == 'Gardée') {
+            yield usage(0, written: 7000, cacheExpiresAt: inMinutes(1));
+            yield usage(
+              1,
+              read: 7000,
+              written: 800,
+              cacheExpiresAt: inMinutes(2),
+            );
+            return;
+          }
+          yield usage(
+            0,
+            read: readByTheFirst,
+            written: 9000 - readByTheFirst,
+            cacheExpiresAt: inMinutes(firstExpiresIn),
+          );
+          yield usage(
+            1,
+            read: 9000,
+            written: 100,
+            cacheExpiresAt: inMinutes(4),
+          );
+          yield const AssistantTextDelta('Je commence.');
+          await neverEnds.future;
+        };
+      }
+
+      Future<void> startAndStop(
+        WidgetTester tester, {
+        required String? minutesBeforeStopping,
+      }) async {
+        await ask(tester, 'Arrêtée');
+        await pumpUntilFound(tester, inAssistant('Je commence.'));
+        expect(minutes(tester), minutesBeforeStopping);
+        await tester.tap(find.byTooltip('Arrêter la réponse'));
+        await tester.pumpAndSettle();
+      }
+
+      testWidgets('compte depuis sa première requête, si elle a relu toute la '
+          'conversation dans le cache', (tester) async {
+        replyWith(readByTheFirst: 7800);
+        await open(tester);
+        await askAndWait(tester, 'Gardée');
+        expect(minutes(tester), '2m');
+
+        await startAndStop(tester, minutesBeforeStopping: '4m');
+
+        expect(minutes(tester), '3m');
+      });
+
+      for (final (what, read) in [
+        ('rien relu', 0),
+        ('relu que les outils et les consignes', 6400),
+        ('pas tout relu', 7799),
+      ]) {
+        testWidgets('laisse l\'échéance d\'avant, si sa première requête n\'a '
+            '$what', (tester) async {
+          replyWith(readByTheFirst: read);
+          await open(tester);
+          await askAndWait(tester, 'Gardée');
+
+          await startAndStop(tester, minutesBeforeStopping: '4m');
+
+          expect(minutes(tester), '2m');
+        });
+      }
+
+      for (final read in [0, 6400]) {
+        testWidgets('la toute première n\'allume pas l\'horloge, même si elle '
+            'a relu $read tokens d\'outils et de consignes', (tester) async {
+          replyWith(readByTheFirst: read);
+          await open(tester);
+
+          await startAndStop(tester, minutesBeforeStopping: '4m');
+
+          expect(clock, findsNothing);
+        });
+      }
+
+      testWidgets('envoyée après l\'expiration, ne rallume pas '
+          'l\'horloge', (tester) async {
+        replyWith(readByTheFirst: 6400);
+        await open(tester);
+        await askAndWait(tester, 'Gardée');
+        now = inMinutes(2).add(const Duration(seconds: 1));
+        await tester.pump(const Duration(seconds: 1));
+        expect(tooltip(tester), expired);
+
+        await startAndStop(tester, minutesBeforeStopping: '1m');
+
+        expect(minutes(tester), isNull);
+        expect(tooltip(tester), expired);
+      });
+
+      testWidgets('avec un autre effort, laisse ce que l\'ancien a en '
+          'cache', (tester) async {
+        replyWith(readByTheFirst: 0);
+        await open(tester);
+        await askAndWait(tester, 'Gardée');
+        await chooseEffort(tester, 'Maximal');
+
+        await startAndStop(tester, minutesBeforeStopping: '4m');
+
+        expect(tooltip(tester), effortChanged);
+        await chooseEffort(tester, 'Moyen (par défaut)');
+        expect(minutes(tester), '2m');
+      });
+
+      testWidgets('deux de suite comptent depuis la dernière qui a tout '
+          'relu', (tester) async {
+        replyWith(readByTheFirst: 7800);
+        await open(tester);
+        await askAndWait(tester, 'Gardée');
+        await startAndStop(tester, minutesBeforeStopping: '4m');
+        replyWith(readByTheFirst: 6400, firstExpiresIn: 1);
+
+        await ask(tester, 'Arrêtée aussi');
+        await tester.pump();
+        await tester.tap(find.byTooltip('Arrêter la réponse'));
+        await tester.pumpAndSettle();
+
+        expect(minutes(tester), '3m');
+      });
+
+      testWidgets('la réponse suivante, menée à son terme, remet l\'horloge à '
+          'l\'heure', (tester) async {
+        replyWith(readByTheFirst: 0);
+        await open(tester);
+        await startAndStop(tester, minutesBeforeStopping: '4m');
+        expect(clock, findsNothing);
+
+        await askAndWait(tester, 'Gardée');
+
+        expect(minutes(tester), '2m');
+      });
+
+      for (final (what, read, expected) in [
+        ('une fois rouverte, si elle a tout relu', 7800, '3m'),
+        ('une fois rouverte, sinon', 6400, '2m'),
+      ]) {
+        testWidgets('se compte de même $what', (tester) async {
+          replyWith(readByTheFirst: read);
+          await open(tester);
+          await askAndWait(tester, 'Gardée');
+          await ask(tester, 'Arrêtée');
+          await pumpUntilFound(tester, inAssistant('Je commence.'));
+          // Leaving the conversation stops its reply.
+          await startNewConversation(tester);
+
+          await reopen(tester, 'Gardée');
+
+          expect(minutes(tester), expected);
+        });
+      }
     });
 
     testWidgets('une réponse en échec garde l\'échéance de sa dernière '
@@ -995,33 +1134,6 @@ void main() {
       await openInANewSession(tester);
       await reopen(tester, 'Un');
       expect(tooltip(tester), expired);
-    });
-
-    testWidgets('une réponse arrêtée reste comptée depuis sa première requête '
-        'une fois rouverte', (tester) async {
-      final neverEnds = Completer<void>();
-      engine.reply = (turn) async* {
-        yield usage(
-          0,
-          read: 7000,
-          cacheExpiresAt: noon.add(const Duration(minutes: 2, seconds: 30)),
-        );
-        yield usage(
-          1,
-          read: 7000,
-          cacheExpiresAt: noon.add(const Duration(minutes: 4, seconds: 30)),
-        );
-        yield const AssistantTextDelta('Je commence.');
-        await neverEnds.future;
-      };
-      await open(tester);
-      await ask(tester, 'Un');
-      await pumpUntilFound(tester, inAssistant('Je commence.'));
-      // Leaving the conversation stops its reply.
-      await startNewConversation(tester);
-      await reopen(tester, 'Un');
-
-      expect(minutes(tester), '2m');
     });
 
     testWidgets('fermer le panneau arrête l\'horloge, le rouvrir la remet à '

@@ -699,7 +699,7 @@ void main() {
       final reply = read.single as AssistantReply;
       expect(reply.requests, isEmpty);
       expect(reply.tokens, const AssistantTokenUsage());
-      expect(AssistantChatState(entries: read).cacheExpiresAt, isNull);
+      expect(AssistantChatState(entries: read).cache, isNull);
     });
 
     test('une consommation illisible est laissée de côté, pas la réponse', () {
