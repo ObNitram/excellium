@@ -1,5 +1,6 @@
 import 'assistant_tool.dart';
 import 'tools/add_column.dart';
+import 'tools/add_reference_column.dart';
 import 'tools/add_rows.dart';
 import 'tools/change_column_type.dart';
 import 'tools/clear_view.dart';
@@ -33,6 +34,7 @@ List<AssistantTool> workbookTools(WorkbookToolContext context) => [
   renameSheet(context),
   deleteSheet(context),
   addColumn(context),
+  addReferenceColumn(context),
   renameColumn(context),
   changeColumnType(context),
   deleteColumn(context),

@@ -16,8 +16,9 @@ String columnTypeName(ColumnType type) => switch (type) {
   ColumnType.formula => 'formula',
 };
 
-/// A Reference column is useless until it is linked to a sheet, which no tool
-/// does yet: the model cannot create one.
+/// A Reference column is useless until it is linked to a sheet:
+/// `add_reference_column` creates it with its link, and the tools that take
+/// any type cannot make one.
 const List<ColumnType> columnTypesTheModelCanChoose = [
   ColumnType.text,
   ColumnType.number,
@@ -44,6 +45,7 @@ ColumnType columnTypeTheModelChose(String name) {
   }
   throw ToolRejection(
     '"$name" is not a column type this tool can set. Use one of: '
-    '${columnTypesTheModelCanChoose.map(columnTypeName).join(', ')}.',
+    '${columnTypesTheModelCanChoose.map(columnTypeName).join(', ')}.'
+    '${name == columnTypeName(ColumnType.reference) ? ' To add a reference column, use add_reference_column.' : ''}',
   );
 }

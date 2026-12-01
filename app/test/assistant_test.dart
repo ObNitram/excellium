@@ -914,6 +914,27 @@ void main() {
       expect(find.text('Ville'), findsOneWidget);
     });
 
+    testWidgets('une colonne Référence créée apparaît dans la grille, liée à '
+        'la feuille demandée', (tester) async {
+      engine.reply = (turn) => turn.call('add_reference_column', {
+        'sheet_id': book.team.id.value,
+        'linked_sheet_id': book.tasks.id.value,
+        'name': 'Tâche principale',
+      });
+      await open(tester);
+      await tester.tap(find.text('Équipe'));
+      await tester.pumpAndSettle();
+
+      await askAndWait(tester, 'Ajoute une colonne liée aux tâches');
+
+      expect(inAssistant('Ajout d\'une colonne Référence'), findsOneWidget);
+      expect(find.text('Tâche principale'), findsOneWidget);
+      final added = (await book.columns(book.team)).last;
+      expect(added.type, ColumnType.reference);
+      expect(added.reference?.targetSheetId, book.tasks.id);
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('supprimer une colonne triée retire aussi le tri de la '
         'vue', (tester) async {
       engine.reply = (turn) async* {

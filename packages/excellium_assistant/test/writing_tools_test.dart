@@ -144,6 +144,149 @@ void main() {
     });
   });
 
+  group('add_reference_column', () {
+    test('ajoute à droite une colonne liée à une autre feuille, une ligne '
+        'par cellule', () async {
+      final output = await book.run('add_reference_column', {
+        'sheet_id': book.team.id.value,
+        'linked_sheet_id': book.tasks.id.value,
+        'name': 'Tâche principale',
+      });
+
+      final added = (await book.columns(book.team)).last;
+      expect(added.label, 'Tâche principale');
+      expect(added.type, ColumnType.reference);
+      expect(added.reference, ReferenceConfig(targetSheetId: book.tasks.id));
+      expect(output, {
+        'column_id': added.id.value,
+        'letter': 'C',
+        'name': 'Tâche principale',
+        'type': 'reference',
+        'linked_sheet_id': book.tasks.id.value,
+        'several_rows_per_cell': false,
+      });
+      expect(await book.columnTexts('Tâche principale', book.team), [
+        '',
+        '',
+        '',
+      ]);
+    });
+
+    test('peut autoriser plusieurs lignes par cellule et choisir les '
+        'colonnes de recherche', () async {
+      final nom = await book.column('Nom', book.team);
+      final pole = await book.column('Pôle', book.team);
+
+      final output = await book.run('add_reference_column', {
+        'sheet_id': book.tasks.id.value,
+        'linked_sheet_id': book.team.id.value,
+        'name': 'Participants',
+        'several_rows_per_cell': true,
+        'search_column_ids': [pole.id.value, nom.id.value],
+      });
+
+      expect(output['several_rows_per_cell'], isTrue);
+      expect(
+        (await book.column('Participants')).reference,
+        ReferenceConfig(
+          targetSheetId: book.team.id,
+          cardinality: Cardinality.many,
+          searchColumnIds: [pole.id, nom.id],
+        ),
+      );
+    });
+
+    test('sans nom, la colonne porte sa lettre', () async {
+      final output = await book.run('add_reference_column', {
+        'sheet_id': book.team.id.value,
+        'linked_sheet_id': book.tasks.id.value,
+      });
+
+      expect(output['name'], 'C');
+    });
+
+    test('la structure du classeur décrit ensuite le lien', () async {
+      await book.run('add_reference_column', {
+        'sheet_id': book.team.id.value,
+        'linked_sheet_id': book.tasks.id.value,
+        'name': 'Tâches suivies',
+        'several_rows_per_cell': true,
+      });
+
+      final structure = await book.run('get_workbook_structure');
+      final teamColumns =
+          ((structure['sheets']! as List).first as Map)['columns']! as List;
+      expect(teamColumns.last, {
+        'id': await book.columnId('Tâches suivies', book.team),
+        'letter': 'C',
+        'name': 'Tâches suivies',
+        'type': 'reference',
+        'linked_sheet_id': book.tasks.id.value,
+        'several_rows_per_cell': true,
+      });
+    });
+
+    test('refuse de lier une feuille à elle-même, sans ajouter de '
+        'colonne', () async {
+      expect(
+        await book.rejection('add_reference_column', {
+          'sheet_id': book.team.id.value,
+          'linked_sheet_id': book.team.id.value,
+        }),
+        'A reference column points to the rows of another sheet: sheet '
+        '"Équipe" cannot be linked to itself.',
+      );
+      expect(await book.columns(book.team), hasLength(2));
+    });
+
+    test('refuse une feuille liée inconnue', () async {
+      expect(
+        await book.rejection('add_reference_column', {
+          'sheet_id': book.team.id.value,
+          'linked_sheet_id': 'nope',
+        }),
+        contains('No sheet has the identifier "nope"'),
+      );
+      expect(await book.columns(book.team), hasLength(2));
+    });
+
+    test('refuse une colonne de recherche qui n\'est pas dans la feuille '
+        'liée', () async {
+      expect(
+        await book.rejection('add_reference_column', {
+          'sheet_id': book.tasks.id.value,
+          'linked_sheet_id': book.team.id.value,
+          'search_column_ids': [await book.columnId('Budget')],
+        }),
+        contains('Sheet "Équipe" has no column with the identifier'),
+      );
+      expect(await book.columns(), hasLength(10));
+    });
+
+    test('refuse un appel sans feuille liée', () async {
+      expect(
+        await book.rejection('add_reference_column', {
+          'sheet_id': book.team.id.value,
+        }),
+        '"linked_sheet_id" is required.',
+      );
+    });
+
+    test('s\'annule d\'un coup dans un groupe', () async {
+      await book.service.history.group(
+        () => book.run('add_reference_column', {
+          'sheet_id': book.team.id.value,
+          'linked_sheet_id': book.tasks.id.value,
+          'name': 'Tâche principale',
+        }),
+      );
+
+      expect(await book.service.undo(), isTrue);
+      expect(await book.columns(book.team), hasLength(2));
+      expect(book.service.history.canUndo, isFalse);
+    });
+  });
+
   group('rename_column', () {
     test('renomme la colonne', () async {
       final output = await book.run('rename_column', {
@@ -205,13 +348,16 @@ void main() {
       expect((await book.column('Budget')).type, ColumnType.formula);
     });
 
-    test('refuse le type Référence', () async {
+    test('refuse le type Référence en renvoyant vers son outil', () async {
       expect(
         await book.rejection('change_column_type', {
           'column_id': await book.columnId('Budget'),
           'type': 'reference',
         }),
-        contains('"reference" is not a column type this tool can set'),
+        allOf(
+          contains('"reference" is not a column type this tool can set'),
+          contains('use add_reference_column'),
+        ),
       );
       expect((await book.column('Budget')).type, ColumnType.number);
     });

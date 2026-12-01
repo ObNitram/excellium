@@ -55,6 +55,8 @@ Map<String, Object?> _describeColumn(ColumnDef column, List<SheetRow> rows) => {
       column.type == ColumnType.multiCategory)
     'categories': categoriesOf(column, rows),
   if (column.type == ColumnType.formula) 'formula': column.formula,
-  if (column.type == ColumnType.reference)
+  if (column.type == ColumnType.reference) ...{
     'linked_sheet_id': column.reference?.targetSheetId?.value,
+    'several_rows_per_cell': column.reference?.cardinality == Cardinality.many,
+  },
 };
