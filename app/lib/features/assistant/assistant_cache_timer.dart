@@ -7,9 +7,9 @@ import '../../app/theme.dart';
 import '../../shared/app_icons.dart';
 import 'assistant_chat.dart';
 
-/// Tells how long the next message can still read the conversation from the
-/// cache of the provider, and warns when it no longer can. Not shown as long
-/// as nothing of the conversation is in the cache.
+/// How many minutes the next message can still read the conversation from the
+/// cache of the provider. Discreet on purpose: the explanations are in the
+/// tooltip. Not shown as long as nothing of the conversation is in the cache.
 class AssistantCacheTimer extends ConsumerWidget {
   const AssistantCacheTimer({super.key});
 
@@ -27,31 +27,30 @@ class AssistantCacheTimer extends ConsumerWidget {
     // The provider does not find in its cache what was sent with another
     // effort.
     if (effort != ref.watch(chosenAssistantEffortProvider)) {
-      return const _CacheLine(
-        'Effort modifié : le prochain message renverra la conversation hors '
-        'cache.',
+      return const _Clock(
+        tooltip:
+            'Effort modifié : le prochain message renverra la conversation '
+            'hors cache.',
       );
     }
-    return _Countdown(expiresAt);
+    return _RemainingMinutes(expiresAt);
   }
 }
 
-class _Countdown extends StatefulWidget {
-  const _Countdown(this.expiresAt);
+class _RemainingMinutes extends StatefulWidget {
+  const _RemainingMinutes(this.expiresAt);
 
   final DateTime expiresAt;
 
   @override
-  State<_Countdown> createState() => _CountdownState();
+  State<_RemainingMinutes> createState() => _RemainingMinutesState();
 }
 
-class _CountdownState extends State<_Countdown> {
-  static const _warningPeriod = Duration(minutes: 1);
-
+class _RemainingMinutesState extends State<_RemainingMinutes> {
   Timer? _everySecond;
 
-  /// Read again from the clock each time: the computer may have been asleep.
-  Duration get _remaining => widget.expiresAt.difference(DateTime.now());
+  /// `null` once the cache has expired.
+  int? _wholeMinutes;
 
   @override
   void initState() {
@@ -60,7 +59,7 @@ class _CountdownState extends State<_Countdown> {
   }
 
   @override
-  void didUpdateWidget(_Countdown old) {
+  void didUpdateWidget(_RemainingMinutes old) {
     super.didUpdateWidget(old);
     if (old.expiresAt != widget.expiresAt) _start();
   }
@@ -73,68 +72,82 @@ class _CountdownState extends State<_Countdown> {
 
   void _start() {
     _everySecond?.cancel();
-    if (_remaining <= Duration.zero) return;
+    _wholeMinutes = _readClock();
+    if (_wholeMinutes == null) return;
+    // The clock is read every second rather than once a minute: the computer
+    // may have been asleep meanwhile.
     _everySecond = Timer.periodic(const Duration(seconds: 1), (timer) {
-      if (_remaining <= Duration.zero) timer.cancel();
-      setState(() {});
+      final wholeMinutes = _readClock();
+      if (wholeMinutes == null) timer.cancel();
+      if (wholeMinutes != _wholeMinutes) {
+        setState(() => _wholeMinutes = wholeMinutes);
+      }
     });
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final remaining = _remaining;
-    if (remaining <= Duration.zero) {
-      return const _CacheLine(
-        'Cache expiré : le prochain message renverra la conversation hors '
-        'cache.',
-      );
-    }
-    return remaining <= _warningPeriod
-        ? _CacheLine(
-            'Le cache expire dans ${_minutesAndSeconds(remaining)}',
-            isWarning: true,
-          )
-        : _CacheLine('Cache actif encore ${_minutesAndSeconds(remaining)}');
+  int? _readClock() {
+    final remaining = widget.expiresAt.difference(DateTime.now());
+    return remaining > Duration.zero ? remaining.inMinutes : null;
   }
+
+  @override
+  Widget build(BuildContext context) => switch (_wholeMinutes) {
+    null => const _Clock(
+      tooltip:
+          'Cache expiré : le prochain message renverra la conversation hors '
+          'cache.',
+    ),
+    final wholeMinutes => _Clock(
+      label: wholeMinutes == 0 ? '<1m' : '${wholeMinutes}m',
+      tooltip:
+          'Cache actif jusqu\'à ${_timeOfDay(widget.expiresAt)} : d\'ici là, '
+          'le prochain message relit la conversation à prix réduit. Chaque '
+          'requête repousse cette échéance.',
+    ),
+  };
 }
 
-/// "4:07". A second that has started is still shown.
-String _minutesAndSeconds(Duration duration) {
-  final seconds = (duration.inMilliseconds / 1000).ceil();
-  return '${seconds ~/ 60}:${(seconds % 60).toString().padLeft(2, '0')}';
-}
+/// "14:05".
+String _timeOfDay(DateTime at) =>
+    '${at.hour}:${at.minute.toString().padLeft(2, '0')}';
 
-class _CacheLine extends StatelessWidget {
-  const _CacheLine(this.text, {this.isWarning = false});
+class _Clock extends StatelessWidget {
+  const _Clock({required this.tooltip, this.label});
 
-  final String text;
-  final bool isWarning;
+  final String tooltip;
+
+  /// `null` when the next message will not read the cache.
+  final String? label;
 
   @override
   Widget build(BuildContext context) {
-    final color = isWarning ? AppColors.danger : AppColors.textMuted;
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 6),
-      child: Tooltip(
-        message:
-            'Tant que le cache est actif, le prochain message relit la '
-            'conversation à prix réduit. Chaque requête relance le minuteur.',
-        child: Row(
-          children: [
-            AppIcon(AppIcons.duration, size: 12, color: color),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(
-                text,
-                style: TextStyle(
-                  fontSize: 12,
-                  color: color,
-                  fontWeight: isWarning ? FontWeight.w600 : FontWeight.w400,
-                  fontFeatures: const [FontFeature.tabularFigures()],
+    final label = this.label;
+    final color = label == null ? AppColors.disabled : AppColors.textMuted;
+    return Tooltip(
+      message: tooltip,
+      child: Semantics(
+        label: tooltip,
+        excludeSemantics: true,
+        child: Container(
+          height: AppSizes.control,
+          padding: const EdgeInsets.symmetric(horizontal: 6),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            spacing: 5,
+            children: [
+              AppIcon(AppIcons.duration, size: 14, color: color),
+              if (label != null)
+                Text(
+                  label,
+                  maxLines: 1,
+                  style: TextStyle(
+                    fontSize: 13,
+                    color: color,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
                 ),
-              ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
