@@ -24,7 +24,11 @@ class Popover extends StatefulWidget {
     this.height,
     this.above = false,
     this.dx = 0,
+    this.controller,
   });
+
+  /// To open the panel from elsewhere than its button.
+  final PopoverController? controller;
 
   /// `toggle` opens or closes the panel.
   final Widget Function(BuildContext context, VoidCallback toggle, bool isOpen)
@@ -51,6 +55,16 @@ class Popover extends StatefulWidget {
 
   @override
   State<Popover> createState() => _PopoverState();
+}
+
+/// Opens the panel of a [Popover] from elsewhere than its button: a right
+/// click on what the button belongs to, for example.
+class PopoverController {
+  _PopoverState? _popover;
+
+  /// Opens the panel, or closes it when it is open. Does nothing while no
+  /// [Popover] is given this controller.
+  void toggle() => _popover?._toggle();
 }
 
 class _PopoverState extends State<Popover> {
@@ -95,7 +109,24 @@ class _PopoverState extends State<Popover> {
   }
 
   @override
+  void initState() {
+    super.initState();
+    widget.controller?._popover = this;
+  }
+
+  @override
+  void didUpdateWidget(Popover old) {
+    super.didUpdateWidget(old);
+    if (old.controller == widget.controller) return;
+    if (old.controller?._popover == this) old.controller?._popover = null;
+    widget.controller?._popover = this;
+  }
+
+  @override
   void dispose() {
+    if (widget.controller?._popover == this) {
+      widget.controller?._popover = null;
+    }
     _scope.dispose();
     super.dispose();
   }

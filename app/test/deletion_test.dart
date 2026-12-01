@@ -4,7 +4,7 @@ import 'package:excellium_app/features/workbook/workbook_providers.dart';
 import 'package:excellium_app/shared/controls.dart';
 import 'package:excellium_app/shared/name_field.dart';
 import 'package:excellium_core/excellium_core.dart';
-import 'package:flutter/gestures.dart' show PointerDeviceKind;
+import 'package:flutter/gestures.dart' show PointerDeviceKind, kSecondaryButton;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -314,6 +314,137 @@ void main() {
       );
       expect(panel.bottom, lessThanOrEqualTo(tab.top));
       expect(panel.top, greaterThan(0));
+    });
+
+    testWidgets('chaque onglet montre la flèche de son menu, actif ou non', (
+      tester,
+    ) async {
+      await openTasks(tester);
+
+      expect(find.byTooltip('Options de la feuille Tâches'), findsOne);
+      expect(find.byTooltip('Options de la feuille Équipe'), findsOne);
+    });
+
+    testWidgets('le menu d\'un onglet inactif renomme et supprime sa feuille '
+        'sans l\'afficher', (tester) async {
+      await openTasks(tester);
+
+      await tester.tap(find.byTooltip('Options de la feuille Équipe'));
+      await tester.pumpAndSettle();
+      expect(container.read(activeSheetProvider)!.name, 'Tâches');
+      await tester.tap(inPanel('Renommer'));
+      await tester.pumpAndSettle();
+      expectRenaming(tester, 'Équipe');
+      await submit(tester, 'Personnes');
+      expect(await sheetNames(), ['Personnes', 'Tâches']);
+      expect(container.read(activeSheetProvider)!.name, 'Tâches');
+
+      await tester.tap(find.byTooltip('Options de la feuille Personnes'));
+      await tester.pumpAndSettle();
+      await tester.tap(inPanel('Supprimer la feuille'));
+      await tester.pumpAndSettle();
+      expect(find.text('Supprimer la feuille « Personnes » ?'), findsOneWidget);
+      await confirm(tester);
+
+      expect(await sheetNames(), ['Tâches']);
+      expect(container.read(activeSheetProvider)!.name, 'Tâches');
+      expect(cell('A1'), findsOneWidget);
+    });
+
+    group('clic droit', () {
+      final menu = find.byKey(const Key('popover-panel'));
+
+      Finder nameOfTab(String name) => find.descendant(
+        of: find.byType(SheetTabs),
+        matching: find.text(name),
+      );
+
+      Future<void> rightClick(WidgetTester tester, Finder target) async {
+        await tester.tap(
+          target,
+          buttons: kSecondaryButton,
+          kind: PointerDeviceKind.mouse,
+        );
+        await tester.pumpAndSettle();
+      }
+
+      testWidgets('sur le nom d\'un onglet, ouvre son menu là où sa flèche '
+          'l\'ouvre', (tester) async {
+        await openTasks(tester);
+        await tester.tap(find.byTooltip('Options de la feuille Tâches'));
+        await tester.pumpAndSettle();
+        final openedByTheArrow = tester.getRect(menu);
+        await tester.tap(find.byTooltip('Options de la feuille Tâches'));
+        await tester.pumpAndSettle();
+        expect(menu, findsNothing);
+
+        await rightClick(tester, nameOfTab('Tâches'));
+
+        expect(tester.getRect(menu), openedByTheArrow);
+        expect(inPanel('Renommer'), findsOne);
+        expect(inPanel('Supprimer la feuille'), findsOne);
+      });
+
+      testWidgets('sur un onglet inactif, ouvre son menu sans afficher sa '
+          'feuille, et ce menu agit sur elle', (tester) async {
+        await openTasks(tester);
+
+        await rightClick(tester, nameOfTab('Équipe'));
+        expect(container.read(activeSheetProvider)!.name, 'Tâches');
+        await tester.tap(inPanel('Renommer'));
+        await tester.pumpAndSettle();
+        expectRenaming(tester, 'Équipe');
+        await submit(tester, 'Personnes');
+
+        expect(await sheetNames(), ['Personnes', 'Tâches']);
+        expect(container.read(activeSheetProvider)!.name, 'Tâches');
+      });
+
+      testWidgets('sur la flèche, ouvre le menu, et le referme la fois '
+          'suivante', (tester) async {
+        await openTasks(tester);
+        final arrow = find.byTooltip('Options de la feuille Tâches');
+
+        await rightClick(tester, arrow);
+        expect(inPanel('Renommer'), findsOne);
+
+        await rightClick(tester, arrow);
+        expect(menu, findsNothing);
+      });
+
+      testWidgets('sur le nom d\'un onglet dont le menu est déjà ouvert, le '
+          'laisse ouvert', (tester) async {
+        await openTasks(tester);
+        await rightClick(tester, nameOfTab('Tâches'));
+        expect(menu, findsOne);
+
+        await rightClick(tester, nameOfTab('Tâches'));
+
+        expect(inPanel('Renommer'), findsOne);
+      });
+
+      testWidgets('sur un autre onglet, ferme le menu ouvert et ouvre le '
+          'sien', (tester) async {
+        await openTasks(tester);
+        await rightClick(tester, nameOfTab('Tâches'));
+        final first = tester.getRect(menu);
+
+        await rightClick(tester, nameOfTab('Équipe'));
+
+        expect(menu, findsOne);
+        expect(tester.getRect(menu).left, lessThan(first.left));
+      });
+
+      testWidgets('un clic gauche sur le nom affiche toujours la feuille, '
+          'sans ouvrir de menu', (tester) async {
+        await openTasks(tester);
+
+        await tester.tap(nameOfTab('Équipe'));
+        await tester.pumpAndSettle();
+
+        expect(menu, findsNothing);
+        expect(container.read(activeSheetProvider)!.name, 'Équipe');
+      });
     });
 
     testWidgets('supprimer une feuille demande confirmation', (tester) async {

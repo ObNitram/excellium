@@ -436,7 +436,7 @@ Si le navigateur ne laisse aucun stockage durable, ou si `drift_worker.js` ne se
 
 Fait :
 
-- feuilles en onglets : ajout, déplacement par glisser-déposer, renommage (double-clic ou menu de l'onglet), suppression ;
+- feuilles en onglets : ajout, déplacement par glisser-déposer, renommage (double-clic ou menu de l'onglet), suppression ; chaque onglet ouvre son menu par sa flèche ou par un clic droit, sans afficher sa feuille ;
 - colonnes typées avec changement de type et conversion des valeurs, renommage (double-clic sur l'en-tête), largeur réglable, déplacement par glisser-déposer, suppression (menu de la colonne), hauteur des lignes réglable, suppression d'une ligne (clic sur son numéro) ;
 - sélection d'une cellule ou d'une colonne entière (clic sur l'en-tête) ;
 - barre de titre avec les menus Fichier, Édition, Affichage, Insertion, Format, Données et Assistant ;

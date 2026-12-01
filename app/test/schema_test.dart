@@ -187,9 +187,7 @@ void main() {
       expect(find.byType(SchemaDiagram), findsNothing);
       expect(container.read(activeSheetProvider)!.name, 'Tâches');
       expect(colorOfTab('Tâches'), AppColors.accent);
-      // Back on a sheet, only the active tab offers its menu.
-      expect(find.byTooltip('Options de la feuille Tâches'), findsOneWidget);
-      expect(find.byTooltip('Options de la feuille Équipe'), findsNothing);
+      expect(colorOfTab('Équipe'), isNot(AppColors.accent));
     });
 
     testWidgets('l\'onglet déjà actif y ramène aussi', (tester) async {
@@ -375,6 +373,25 @@ void main() {
 
       expect(find.byTooltip('Options de la feuille Équipe'), findsOneWidget);
       expect(find.byTooltip('Options de la feuille Tâches'), findsOneWidget);
+    });
+
+    testWidgets('un clic droit sur un onglet y ouvre aussi son menu, sans '
+        'quitter le schéma', (tester) async {
+      await open(tester);
+
+      await tester.tap(
+        find.descendant(
+          of: find.byType(SheetTabs),
+          matching: find.text('Tâches'),
+        ),
+        buttons: kSecondaryButton,
+        kind: PointerDeviceKind.mouse,
+      );
+      await tester.pumpAndSettle();
+
+      expect(inPanel('Renommer'), findsOneWidget);
+      expect(inPanel('Supprimer la feuille'), findsOneWidget);
+      expect(find.byType(SchemaDiagram), findsOneWidget);
     });
 
     testWidgets('renommer depuis le menu d\'un onglet se fait dans '

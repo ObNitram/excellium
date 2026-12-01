@@ -18,7 +18,7 @@ import 'workbook_providers.dart';
 
 /// The add button is to the right of the tabs. A tab is moved by dragging it
 /// onto another, renamed in place with a double-click, and deleted from its
-/// menu.
+/// menu, which its arrow or a right click opens.
 class SheetTabs extends ConsumerWidget {
   const SheetTabs({super.key});
 
@@ -27,8 +27,7 @@ class SheetTabs extends ConsumerWidget {
     final sheets = ref.watch(sheetsProvider).value ?? const [];
     final active = ref.watch(activeSheetProvider);
     // While the diagram of the workbook is shown, no sheet is on screen: no
-    // tab is the active one, and each of them offers its menu, to rename or
-    // delete a table without leaving the diagram.
+    // tab is the active one.
     final schemaIsShown = ref.watch(schemaDiagramOpenProvider);
     final service = ref.read(workbookServiceProvider);
 
@@ -62,7 +61,6 @@ class SheetTabs extends ConsumerWidget {
                       builder: (context, candidates, _) => _SheetTab(
                         sheet: sheet,
                         selected: sheet.id == active?.id && !schemaIsShown,
-                        offersItsMenu: schemaIsShown || sheet.id == active?.id,
                         dropping: candidates.isNotEmpty,
                         // A workbook always has at least one sheet.
                         deletable: sheets.length > 1,
@@ -86,21 +84,18 @@ class SheetTabs extends ConsumerWidget {
 }
 
 /// A click displays the sheet, a double-click renames it, and the arrow of the
-/// tab opens its menu (rename, delete).
+/// tab, or a right click anywhere on it, opens its menu (rename, delete)
+/// without displaying the sheet.
 class _SheetTab extends ConsumerStatefulWidget {
   const _SheetTab({
     required this.sheet,
     required this.selected,
-    required this.offersItsMenu,
     required this.dropping,
     required this.deletable,
   });
 
   final Sheet sheet;
   final bool selected;
-
-  /// The active tab does, and every tab while the diagram is shown.
-  final bool offersItsMenu;
 
   /// Whether another tab is being dropped onto this one.
   final bool dropping;
@@ -112,6 +107,7 @@ class _SheetTab extends ConsumerStatefulWidget {
 
 class _SheetTabState extends ConsumerState<_SheetTab> {
   final _doubleTap = DoubleTap();
+  final _menu = PopoverController();
 
   @override
   void dispose() {
@@ -141,10 +137,7 @@ class _SheetTabState extends ConsumerState<_SheetTab> {
       height: AppSizes.tabsHeight,
       alignment: Alignment.center,
       // The arrow of the menu takes the place of the right margin.
-      padding: EdgeInsets.only(
-        left: 18,
-        right: widget.offersItsMenu && !floating ? 0 : 18,
-      ),
+      padding: EdgeInsets.only(left: 18, right: floating ? 18 : 0),
       child: Text(
         sheet.name,
         style: TextStyle(
@@ -191,72 +184,77 @@ class _SheetTabState extends ConsumerState<_SheetTab> {
               child: Semantics(
                 button: true,
                 selected: selected,
-                child: AppInkWell(onTap: _onTap, child: label(floating: false)),
+                child: AppInkWell(
+                  onTap: _onTap,
+                  onSecondaryTap: _menu.toggle,
+                  child: label(floating: false),
+                ),
               ),
             ),
-          if (widget.offersItsMenu)
-            Popover(
-              width: 220,
-              above: true,
-              anchorBuilder: (context, toggle, isOpen) => Tooltip(
-                message: 'Options de la feuille ${sheet.name}',
-                // Without this Material, the hover would be painted under the
-                // background of the tab.
-                child: Material(
-                  type: MaterialType.transparency,
-                  child: _ArrowInkWell(
-                    onTap: toggle,
-                    child: Container(
-                      width: 32,
-                      height: AppSizes.tabsHeight,
-                      alignment: Alignment.centerLeft,
-                      padding: const EdgeInsets.only(left: 8),
-                      child: AppIcon(
-                        AppIcons.chevronDown,
-                        size: 10,
-                        color: color,
-                      ),
+          Popover(
+            controller: _menu,
+            width: 220,
+            above: true,
+            anchorBuilder: (context, toggle, isOpen) => Tooltip(
+              message: 'Options de la feuille ${sheet.name}',
+              // Without this Material, the hover would be painted under the
+              // background of the tab.
+              child: Material(
+                type: MaterialType.transparency,
+                child: _ArrowInkWell(
+                  onTap: toggle,
+                  onSecondaryTap: toggle,
+                  child: Container(
+                    width: 32,
+                    height: AppSizes.tabsHeight,
+                    alignment: Alignment.centerLeft,
+                    padding: const EdgeInsets.only(left: 8),
+                    child: AppIcon(
+                      AppIcons.chevronDown,
+                      size: 10,
+                      color: color,
                     ),
                   ),
                 ),
               ),
-              panelBuilder: (context, close) => Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  PanelItem(
-                    icon: AppIcons.rename,
-                    label: 'Renommer',
-                    onTap: () {
-                      close();
-                      _rename();
-                    },
-                  ),
-                  PanelItem(
-                    icon: AppIcons.delete,
-                    label: 'Supprimer la feuille',
-                    danger: true,
-                    onTap: widget.deletable
-                        ? () {
-                            close();
-                            deleteSheet(this.context, ref, sheet);
-                          }
-                        : null,
-                  ),
-                  if (!widget.deletable)
-                    const Padding(
-                      padding: EdgeInsets.fromLTRB(10, 2, 10, 8),
-                      child: Text(
-                        'Un classeur garde toujours au moins une feuille.',
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: AppColors.textMuted,
-                        ),
+            ),
+            panelBuilder: (context, close) => Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                PanelItem(
+                  icon: AppIcons.rename,
+                  label: 'Renommer',
+                  onTap: () {
+                    close();
+                    _rename();
+                  },
+                ),
+                PanelItem(
+                  icon: AppIcons.delete,
+                  label: 'Supprimer la feuille',
+                  danger: true,
+                  onTap: widget.deletable
+                      ? () {
+                          close();
+                          deleteSheet(this.context, ref, sheet);
+                        }
+                      : null,
+                ),
+                if (!widget.deletable)
+                  const Padding(
+                    padding: EdgeInsets.fromLTRB(10, 2, 10, 8),
+                    child: Text(
+                      'Un classeur garde toujours au moins une feuille.',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: AppColors.textMuted,
                       ),
                     ),
-                ],
-              ),
+                  ),
+              ],
             ),
+          ),
         ],
       ),
     );
@@ -299,7 +297,7 @@ class _NameEditor extends ConsumerWidget {
 /// rounded square around the arrow, like that of the buttons, which leaves the
 /// lines of the tab visible.
 class _ArrowInkWell extends AppInkWell {
-  const _ArrowInkWell({super.onTap, super.child})
+  const _ArrowInkWell({super.onTap, super.onSecondaryTap, super.child})
     : super(borderRadius: const BorderRadius.all(Radius.circular(6)));
 
   /// Middle of the 10 px arrow, placed 8 px from the left edge.
