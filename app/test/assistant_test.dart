@@ -914,24 +914,45 @@ void main() {
       expect(find.text('Ville'), findsOneWidget);
     });
 
-    testWidgets('une colonne Référence créée apparaît dans la grille, liée à '
-        'la feuille demandée', (tester) async {
-      engine.reply = (turn) => turn.call('add_reference_column', {
-        'sheet_id': book.team.id.value,
-        'linked_sheet_id': book.tasks.id.value,
-        'name': 'Tâche principale',
-      });
+    testWidgets('une colonne Référence créée, liée puis remplie montre la '
+        'ligne liée dans la grille', (tester) async {
+      engine.reply = (turn) async* {
+        yield* turn.call('add_column', {
+          'sheet_id': book.team.id.value,
+          'name': 'Tâche principale',
+          'type': 'reference',
+        });
+        final columnId = turn.lastOutput['column_id'];
+        yield* turn.call('set_column_reference', {
+          'column_id': columnId,
+          'linked_sheet_id': book.tasks.id.value,
+        });
+        yield* turn.call('set_cells', {
+          'sheet_id': book.team.id.value,
+          'cells': [
+            {'row': 2, 'column_id': columnId, 'value': 1},
+          ],
+        });
+      };
       await open(tester);
       await tester.tap(find.text('Équipe'));
       await tester.pumpAndSettle();
+      expect(find.text('Maquette'), findsNothing);
 
-      await askAndWait(tester, 'Ajoute une colonne liée aux tâches');
+      await askAndWait(tester, 'Indique la tâche principale de Hugo');
 
-      expect(inAssistant('Ajout d\'une colonne Référence'), findsOneWidget);
+      expect(
+        inAssistant('Liaison d\'une colonne à une feuille'),
+        findsOneWidget,
+      );
       expect(find.text('Tâche principale'), findsOneWidget);
+      expect(find.text('Maquette'), findsOneWidget);
       final added = (await book.columns(book.team)).last;
-      expect(added.type, ColumnType.reference);
       expect(added.reference?.targetSheetId, book.tasks.id);
+      expect(
+        (await book.rows(book.team))[1][added.id],
+        ReferenceValue([(await book.rows()).first.id]),
+      );
       expect(tester.takeException(), isNull);
     });
 

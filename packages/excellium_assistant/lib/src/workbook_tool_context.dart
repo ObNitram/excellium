@@ -6,6 +6,9 @@ import 'assistant_tool.dart';
 /// ([rowId]) or a calc cell below the table ([calcCellIndex], zero-based).
 typedef UserSelection = ({ColumnId columnId, RowId? rowId, int? calcCellIndex});
 
+/// The sheet a Reference column points to, with its rows.
+typedef LinkedSheet = ({Sheet sheet, List<SheetRow> rows});
+
 /// What the workbook tools work with.
 ///
 /// Reads go through the lookups below. Every change goes through [service],
@@ -86,6 +89,20 @@ final class WorkbookToolContext {
     throw ToolRejection(
       'Sheet "${sheet.name}" has no column with the identifier "$id".',
     );
+  }
+
+  /// `null` unless [column] is a Reference column linked to a sheet.
+  Future<LinkedSheet?> linkedSheetOf(ColumnDef column) async {
+    final linkedSheetId = column.reference?.targetSheetId;
+    if (column.type != ColumnType.reference || linkedSheetId == null) {
+      return null;
+    }
+    for (final sheet in await sheets()) {
+      if (sheet.id == linkedSheetId) {
+        return (sheet: sheet, rows: await rows(sheet.id));
+      }
+    }
+    return null;
   }
 
   /// [numbers] are those displayed in the grid. Returned in ascending order,

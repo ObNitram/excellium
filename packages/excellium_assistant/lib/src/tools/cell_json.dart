@@ -1,6 +1,7 @@
 import 'package:excellium_core/excellium_core.dart';
 
 import '../assistant_tool.dart';
+import '../workbook_tool_context.dart';
 import 'column_types.dart';
 
 /// Part of the description of every tool that reads cells.
@@ -17,8 +18,9 @@ const String cellValuesWrittenFormat =
     'means 12.5 %), "YYYY-MM-DD" for a date, "H:MM" for a duration, true or '
     'false for a boolean, the name of the category for a single category, a '
     'list of names for several categories (a new name creates the category), '
-    'and null to leave a cell empty. Reference and formula cells cannot be '
-    'set.';
+    'the number of a row of the linked sheet for a reference (a list of row '
+    'numbers when the column allows several rows per cell), and null to '
+    'leave a cell empty. Formula cells are computed and cannot be set.';
 
 /// [type] tells a single category from a list of one. A reference has no JSON
 /// form of its own: see `read_rows`.
@@ -38,14 +40,22 @@ Object? cellValueToJson(CellValue? value, ColumnType type) => switch (value) {
 };
 
 /// `null` empties the cell. Throws a [ToolRejection] that tells the model what
-/// [column] expects.
-CellValue? cellValueFromJson(Object? json, ColumnDef column) {
+/// [column] expects. [linkedSheet] is what a Reference column points to (see
+/// `WorkbookToolContext.linkedSheetOf`).
+CellValue? cellValueFromJson(
+  Object? json,
+  ColumnDef column, {
+  LinkedSheet? linkedSheet,
+}) {
   final type = column.type;
-  if (type == ColumnType.reference || type == ColumnType.formula) {
+  if (type == ColumnType.formula) {
     throw ToolRejection(
-      'Column "${column.label}" is a ${columnTypeName(type)} column: its '
-      'cells cannot be set.',
+      'Column "${column.label}" is a formula column: its cells are computed '
+      'and cannot be set. set_column_formula changes its formula.',
     );
+  }
+  if (type == ColumnType.reference) {
+    return _referenceFromJson(json, column, linkedSheet);
   }
   switch (json) {
     case null:
@@ -86,6 +96,67 @@ CellValue? cellValueFromJson(Object? json, ColumnDef column) {
   }
 }
 
+/// The rows of the linked sheet are named by their number, alone or in a list.
+/// What `read_rows` returns for the cell, a list of {row, label}, is accepted
+/// too.
+ReferenceValue? _referenceFromJson(
+  Object? json,
+  ColumnDef column,
+  LinkedSheet? linkedSheet,
+) {
+  if (json == null) return null;
+  if (linkedSheet == null) {
+    throw ToolRejection(
+      'Column "${column.label}" is a reference column that is not linked to '
+      'a sheet yet: link it with set_column_reference first.',
+    );
+  }
+  final linkedSheetName = linkedSheet.sheet.name;
+
+  final rowNumbers = <int>[];
+  for (final item in json is List<Object?> ? json : [json]) {
+    final rowNumber = switch (item) {
+      final int number => number,
+      final double number when number == number.roundToDouble() =>
+        number.toInt(),
+      {'row': final int number} => number,
+      _ => throw ToolRejection(
+        'Column "${column.label}" points to rows of sheet '
+        '"$linkedSheetName": it takes the number of one of its rows, or a '
+        'list of row numbers.',
+      ),
+    };
+    if (!rowNumbers.contains(rowNumber)) rowNumbers.add(rowNumber);
+  }
+  if (rowNumbers.isEmpty) return null;
+  if (rowNumbers.length > 1 &&
+      column.reference?.cardinality != Cardinality.many) {
+    throw ToolRejection(
+      'Column "${column.label}" takes a single row of sheet '
+      '"$linkedSheetName" per cell. set_column_reference can allow several.',
+    );
+  }
+
+  final rowsByNumber = {
+    for (final row in linkedSheet.rows) row.position + 1: row,
+  };
+  return ReferenceValue([
+    for (final rowNumber in rowNumbers)
+      switch (rowsByNumber[rowNumber]) {
+        null => throw ToolRejection(
+          'Sheet "$linkedSheetName" has no row $rowNumber: its rows go from '
+          '1 to ${linkedSheet.rows.length}.',
+        ),
+        // As in the application, which never offers an empty row to pick.
+        SheetRow(isEmpty: true) => throw ToolRejection(
+          'Row $rowNumber of sheet "$linkedSheetName" is empty: a cell '
+          'cannot point to it.',
+        ),
+        final row => row.id,
+      },
+  ]);
+}
+
 /// Quoted when it is a string, so that the model recognizes what it sent.
 String jsonEncodable(Object json) => json is String ? '"$json"' : '$json';
 
@@ -97,6 +168,6 @@ String _expected(ColumnType type) => switch (type) {
   ColumnType.multiCategory => 'a list of category names',
   ColumnType.singleCategory => 'a category name',
   ColumnType.text => 'a string',
-  ColumnType.reference ||
-  ColumnType.formula => 'a value set in the application',
+  ColumnType.reference => 'the number of a row of the linked sheet',
+  ColumnType.formula => 'nothing: its cells are computed',
 };

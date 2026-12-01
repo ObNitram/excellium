@@ -10,6 +10,8 @@ AssistantTool createSheet(WorkbookToolContext context) => AssistantTool(
       'Adds a sheet at the end of the workbook and shows it to the user. The '
       'sheet gets the given columns, in order, and '
       '${WorkbookService.defaultRowCount} empty rows to fill with add_rows. '
+      'A formula column then gets its formula from set_column_formula, and '
+      'a reference column its linked sheet from set_column_reference. '
       'Returns the identifiers of the sheet and of its columns.',
   inputSchema: ToolSchema.object(
     properties: {
@@ -40,7 +42,7 @@ AssistantTool createSheet(WorkbookToolContext context) => AssistantTool(
           name: column.string('name'),
           type: switch (column.optionalString('type')) {
             null => ColumnType.text,
-            final typeName => columnTypeTheModelChose(typeName),
+            final typeName => columnTypeNamed(typeName),
           },
         ),
     ];

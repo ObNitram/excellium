@@ -47,6 +47,11 @@ AssistantTool addRows(WorkbookToolContext context) => AssistantTool(
             )),
     ];
 
+    final linkedSheets = {
+      for (final column in columns)
+        column.id: await context.linkedSheetOf(column),
+    };
+
     final rowsToAdd = <Map<ColumnId, CellValue>>[];
     for (final (index, row) in input.list('rows').indexed) {
       if (row is! List<Object?> || row.length != columns.length) {
@@ -57,7 +62,11 @@ AssistantTool addRows(WorkbookToolContext context) => AssistantTool(
       }
       final values = <ColumnId, CellValue>{};
       for (final (position, column) in columns.indexed) {
-        final value = cellValueFromJson(row[position], column);
+        final value = cellValueFromJson(
+          row[position],
+          column,
+          linkedSheet: linkedSheets[column.id],
+        );
         if (value != null) values[column.id] = value;
       }
       if (values.isEmpty) {

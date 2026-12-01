@@ -7,9 +7,10 @@ import 'column_types.dart';
 AssistantTool addColumn(WorkbookToolContext context) => AssistantTool(
   name: 'add_column',
   description:
-      'Adds a column at the right end of a sheet. Its cells start empty; a '
-      'formula column gets its formula from set_column_formula. Returns the '
-      'identifier of the column.',
+      'Adds a column at the right end of a sheet. Its cells start empty. A '
+      'formula column then gets its formula from set_column_formula, and a '
+      'reference column its linked sheet from set_column_reference. Returns '
+      'the identifier of the column.',
   inputSchema: ToolSchema.object(
     properties: {
       'sheet_id': ToolSchema.string('Identifier of the sheet.'),
@@ -29,7 +30,7 @@ AssistantTool addColumn(WorkbookToolContext context) => AssistantTool(
     final name = input.optionalString('name') ?? '';
     final type = switch (input.optionalString('type')) {
       null => ColumnType.text,
-      final typeName => columnTypeTheModelChose(typeName),
+      final typeName => columnTypeNamed(typeName),
     };
 
     final added = await context.atomically(() async {

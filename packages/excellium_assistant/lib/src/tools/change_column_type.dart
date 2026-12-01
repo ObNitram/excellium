@@ -8,9 +8,9 @@ AssistantTool changeColumnType(WorkbookToolContext context) => AssistantTool(
       'Changes the type of the cells of a column. Existing values are '
       'converted when they make sense in the new type ("12" becomes the '
       'number 12); the others are erased, and "erased_cell_count" tells how '
-      'many. A formula column holds no value of its own: turning a column '
-      'into one erases all its values, and set_column_formula then gives it '
-      'its formula.',
+      'many. Turning a column into a formula or a reference column erases '
+      'all its values: set_column_formula then gives it its formula, or '
+      'set_column_reference its linked sheet.',
   inputSchema: ToolSchema.object(
     properties: {
       'column_id': ToolSchema.string('Identifier of the column.'),
@@ -21,7 +21,7 @@ AssistantTool changeColumnType(WorkbookToolContext context) => AssistantTool(
   activityLabel: 'Changement du type d\'une colonne',
   run: (input) async {
     final column = await context.column(input.string('column_id'));
-    final type = columnTypeTheModelChose(input.string('type'));
+    final type = columnTypeNamed(input.string('type'));
 
     Future<int> countFilledCells() async =>
         (await context.rows(column.sheetId))
