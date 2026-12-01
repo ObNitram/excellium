@@ -387,6 +387,7 @@ void main() {
       await open(tester, select: 'A1');
       await click(tester, typeButton);
       await click(tester, inPanel('Référence'));
+      await click(tester, find.text('Changer le type'));
       expect((await book.column('Tâche')).type, ColumnType.reference);
       expect(panel, findsOne);
       expect(inPanel('Équipe'), findsWidgets);
@@ -398,6 +399,7 @@ void main() {
       await open(tester, select: 'A1');
       await click(tester, typeButton);
       await click(tester, inPanel('Formule'));
+      await click(tester, find.text('Changer le type'));
 
       expect(panel, findsNothing);
       expect(container.read(selectionProvider), isA<ColumnSelected>());
