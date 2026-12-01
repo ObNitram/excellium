@@ -13,6 +13,7 @@ import '../../shared/providers.dart';
 import '../../shared/workbook_fields.dart';
 import '../../shared/segmented.dart';
 import '../columns/column_buttons.dart';
+import '../columns/delete_category.dart';
 import '../grid/grid_providers.dart';
 import 'calc_editor.dart';
 import 'cell_entry.dart';
@@ -423,8 +424,7 @@ class _EditBarState extends ConsumerState<EditBar> {
 
   Widget _categories(SelectedCell cell, CellValue? value) {
     final service = ref.read(workbookServiceProvider);
-    final rows = ref.watch(rowsProvider(cell.row.sheetId)).value ?? const [];
-    final all = categoriesOf(cell.column, rows);
+    final all = cell.column.options;
     final current = value is CategoryValue
         ? value.categories
         : const <String>[];
@@ -454,6 +454,7 @@ class _EditBarState extends ConsumerState<EditBar> {
             selected: current.contains(category),
             onTap: () =>
                 service.toggleCellCategory(cell.row, cell.column, category),
+            onDelete: () => deleteCategory(context, cell.column, category),
           ),
         SizedBox(
           width: 170,
@@ -641,11 +642,17 @@ class _CategoryToggle extends StatelessWidget {
     required this.label,
     required this.selected,
     required this.onTap,
+    required this.onDelete,
   });
 
   final String label;
   final bool selected;
+
+  /// Gives the category to the cell, or takes it away from it.
   final VoidCallback onTap;
+
+  /// Removes the category from the column, not only from the cell.
+  final VoidCallback onDelete;
 
   @override
   Widget build(BuildContext context) {
@@ -666,7 +673,7 @@ class _CategoryToggle extends StatelessWidget {
           borderRadius: BorderRadius.circular(14),
           child: Container(
             height: AppSizes.smallControl,
-            padding: EdgeInsets.only(left: selected ? 8 : 12, right: 12),
+            padding: EdgeInsets.only(left: selected ? 8 : 12, right: 3),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -681,6 +688,16 @@ class _CategoryToggle extends StatelessWidget {
                     color: color,
                     fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
                   ),
+                ),
+                const SizedBox(width: 4),
+                IconBtn(
+                  tooltip: 'Supprimer la catégorie $label',
+                  icon: AppIcons.delete,
+                  size: 22,
+                  iconSize: 12,
+                  color: AppColors.textMuted,
+                  hoverColor: AppColors.hoverOnTint,
+                  onPressed: onDelete,
                 ),
               ],
             ),

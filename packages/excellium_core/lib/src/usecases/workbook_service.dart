@@ -68,6 +68,24 @@ final class WorkbookService {
     }
   });
 
+  /// A category is always one of those of its column: [values] that bring new
+  /// ones add them to it, in the order they come. To be called in the
+  /// transaction that writes the values.
+  Future<void> _addCategoriesOf(
+    ColumnDef column,
+    Iterable<CellValue?> values,
+  ) async {
+    // The copy of the caller is enough to tell that there is nothing to add,
+    // which is the usual case: a column is not written for nothing.
+    final known = column.options;
+    if (withCategoriesOf(known, values).length == known.length) return;
+    await _updateColumn(
+      column,
+      (current) =>
+          current.copyWith(options: withCategoriesOf(current.options, values)),
+    );
+  }
+
   Future<T> _withoutRecordingInHistory<T>(Future<T> Function() action) async {
     _nestedChangeDepth++;
     try {
@@ -292,6 +310,7 @@ final class WorkbookService {
       }
       target ??= await _store.rows.addRow(sheetId);
       for (final MapEntry(key: columnId, :value) in values.entries) {
+        await _addCategoriesOf(columns[columnId]!, [value]);
         await _store.rows.setCell(target.id, columnId, value);
       }
       return (await _store.rows.getRows(sheetId))
@@ -312,6 +331,51 @@ final class WorkbookService {
     );
     return true;
   }, changed: (done) => done);
+
+  /// Removes [category] from those of [column] and from the cells that hold
+  /// it: a cell of a single-category column becomes empty, a cell of a
+  /// multiple-category one loses it. The saved views that filtered on it no
+  /// longer do. Returns `false` if [column] has no such category.
+  Future<bool> deleteCategory(ColumnDef column, String category) =>
+      _change(() async {
+        final name = category.trim();
+        return _store.transaction(() async {
+          var wasACategory = false;
+          await _updateColumn(column, (current) {
+            wasACategory = current.options.contains(name);
+            return current.copyWith(
+              options: [
+                for (final other in current.options)
+                  if (other != name) other,
+              ],
+            );
+          });
+          if (!wasACategory) return false;
+
+          for (final row in await _store.rows.getRows(column.sheetId)) {
+            final value = row[column.id];
+            if (value is! CategoryValue || !value.categories.contains(name)) {
+              continue;
+            }
+            final remaining = [
+              for (final other in value.categories)
+                if (other != name) other,
+            ];
+            await _store.rows.setCell(
+              row.id,
+              column.id,
+              remaining.isEmpty ? null : CategoryValue(remaining),
+            );
+          }
+          for (final view in await _store.views.getViews(column.sheetId)) {
+            final cleaned = view.spec.withoutCategory(column.id, name);
+            if (cleaned != view.spec) {
+              await _store.views.updateView(view.copyWith(spec: cleaned));
+            }
+          }
+          return true;
+        });
+      }, changed: (done) => done);
 
   Future<void> moveSheet(int from, int to) => _change(() async {
     final sheets = await _store.sheets.getSheets();
@@ -391,7 +455,7 @@ final class WorkbookService {
         ),
       );
 
-  /// Also adds the category to those defined on the column if it is new.
+  /// Also adds the category to those of the column if it is new.
   Future<void> toggleCellCategory(
     SheetRow row,
     ColumnDef column,
@@ -400,14 +464,7 @@ final class WorkbookService {
     final name = category.trim();
     if (name.isEmpty) return Future.value();
     return _store.transaction(() async {
-      if (!column.options.contains(name)) {
-        await _updateColumn(
-          column,
-          (current) => current.options.contains(name)
-              ? current
-              : current.copyWith(options: [...current.options, name]),
-        );
-      }
+      await _addCategoriesOf(column, [CategoryValue.single(name)]);
       await _store.rows.setCell(
         row.id,
         column.id,
@@ -420,8 +477,8 @@ final class WorkbookService {
     });
   });
 
-  /// Also the order of the kanban steps. Categories found only in cells get
-  /// defined on the column along the way.
+  /// Also the order of the kanban steps. [ordered] holds every category of
+  /// the column.
   Future<void> reorderCategories(ColumnDef column, List<String> ordered) =>
       _change(
         () => _updateColumn(
@@ -491,7 +548,9 @@ final class WorkbookService {
       });
 
   /// A value that makes no sense in the new type is erased. The whole operation
-  /// is atomic: a column never holds values of another type.
+  /// is atomic: a column never holds values of another type. The values that
+  /// become categories make up the categories of the column, in the order of
+  /// the rows.
   Future<void> changeColumnType(ColumnDef column, ColumnType type) =>
       _change(() async {
         if (column.type == type) return Future.value();
@@ -507,14 +566,17 @@ final class WorkbookService {
             ),
           );
           final rows = await _store.rows.getRows(column.sheetId);
+          final converted = <CellValue?>[];
           for (final row in rows) {
             final before = row[column.id];
             if (before == null) continue;
             final after = convertCellValue(before, type);
+            converted.add(after);
             if (after != before) {
               await _store.rows.setCell(row.id, column.id, after);
             }
           }
+          await _addCategoriesOf(column, converted);
         });
       });
 
@@ -532,7 +594,7 @@ final class WorkbookService {
         // Confirming without changing anything is not a change: nothing to
         // undo.
         if (value != row[column.id]) {
-          await _change(() => _store.rows.setCell(row.id, column.id, value));
+          await _setCellAndItsCategories(row, column, value);
         }
         return null;
     }
@@ -552,8 +614,19 @@ final class WorkbookService {
       );
     }
     if (value == row[column.id]) return;
-    await _change(() => _store.rows.setCell(row.id, column.id, value));
+    await _setCellAndItsCategories(row, column, value);
   }
+
+  Future<void> _setCellAndItsCategories(
+    SheetRow row,
+    ColumnDef column,
+    CellValue? value,
+  ) => _change(
+    () => _store.transaction(() async {
+      await _addCategoriesOf(column, [value]);
+      await _store.rows.setCell(row.id, column.id, value);
+    }),
+  );
 
   static String _nextSheetName(List<Sheet> existing) {
     final names = {for (final sheet in existing) sheet.name};

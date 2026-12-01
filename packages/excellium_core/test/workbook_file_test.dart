@@ -86,6 +86,7 @@ void main() {
       'À faire',
       'Terminé',
     ]);
+    await service.reorderCategories((await columns())[6], ['Design', 'Urgent']);
     await service.setFormula((await columns())[9], '[Budget] × 2');
     await service.setCalcCell((await columns())[1], 0, '=SOMME([Budget])');
     await service.setCalcCell((await columns())[1], 3, 'Total');
@@ -681,6 +682,62 @@ void main() {
       expect(row.cells, isEmpty);
       expect(row.height, SheetRow.minHeight);
       expect((await store.views.getViews(sheet.id)).single.spec, ViewSpec.full);
+      // A value that is not carried over brings no category either.
+      expect(columns[2].options, isEmpty);
+    });
+
+    test('les catégories que seules des cellules citent deviennent des '
+        'catégories de leur colonne, après celles qu\'elle avait', () async {
+      const s1 = SheetId('s1');
+      await service.createSheet();
+      await service.replaceWorkbook(
+        WorkbookContent([
+          SheetContent(
+            sheet: const Sheet(id: s1, name: 'Tâches', position: 0),
+            columns: const [
+              ColumnDef(
+                id: ColumnId('statut'),
+                sheetId: s1,
+                position: 0,
+                type: ColumnType.singleCategory,
+                options: ['Terminé'],
+              ),
+              ColumnDef(
+                id: ColumnId('tags'),
+                sheetId: s1,
+                position: 1,
+                type: ColumnType.multiCategory,
+              ),
+            ],
+            rows: [
+              SheetRow(
+                id: const RowId('r1'),
+                sheetId: s1,
+                position: 0,
+                cells: {
+                  const ColumnId('statut'): CategoryValue.single('Bloqué'),
+                  const ColumnId('tags'): CategoryValue(['Design', 'Urgent']),
+                },
+              ),
+              SheetRow(
+                id: const RowId('r2'),
+                sheetId: s1,
+                position: 1,
+                cells: {
+                  const ColumnId('statut'): CategoryValue.single('Terminé'),
+                  const ColumnId('tags'): CategoryValue(['Urgent', 'Client']),
+                },
+              ),
+            ],
+            views: const [],
+          ),
+        ]),
+      );
+
+      final sheet = (await store.sheets.getSheets()).single;
+      final columns = await store.columns.getColumns(sheet.id);
+      expect(columns[0].options, ['Terminé', 'Bloqué']);
+      expect(columns[1].options, ['Design', 'Urgent', 'Client']);
     });
 
     test('un classeur sans feuille est refusé, rien ne change', () async {

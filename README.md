@@ -403,7 +403,14 @@ Une confirmation annonce ce qui sera supprimé ; Ctrl+Z annule la suppression. E
 - supprimer une feuille vide les colonnes Référence qui la visaient ;
 - supprimer une colonne la retire des vues enregistrées et des recherches des colonnes Référence ;
 - supprimer une ligne la retire des cellules Référence qui la visaient ;
+- supprimer une catégorie (corbeille de sa pastille dans la barre d'édition, ou de son étape dans le kanban) la retire de sa colonne et des cellules qui la portaient, ainsi que des filtres des vues ; la confirmation annonce combien de lignes la portent ;
 - il reste toujours au moins une feuille, et au moins une colonne par feuille.
+
+## Catégories
+
+Une catégorie est toujours déclarée sur sa colonne (`ColumnDef.options`) : c'est la colonne, et elle seule, qui dit quelles catégories existent et dans quel ordre, pour les pastilles de la barre d'édition, les filtres, les groupes et les étapes du kanban. Une catégorie reste donc disponible même quand plus aucune cellule ne la porte, jusqu'à ce qu'on la supprime.
+
+Écrire dans une cellule une catégorie que la colonne n'a pas l'y ajoute, dans la même modification : la saisie, une carte créée ou déplacée dans le kanban, une écriture de l'assistant, et la conversion d'une colonne vers un type catégorie, dont les valeurs deviennent les catégories dans l'ordre des lignes. Ouvrir un fichier déclare de même les catégories que seules ses cellules citaient, et la migration de la base vers la version 5 l'a fait pour les classeurs existants.
 
 ## Où sont les données
 
@@ -444,7 +451,7 @@ Fait :
 - zoom de la feuille de 50 à 200 % (menu, Ctrl++ / Ctrl+- / Ctrl+0) ;
 - barre de style, limitée aux réglages qui ont un sens pour le type : police (Inter, Liberation Serif, JetBrains Mono) et taille, gras, italique, souligné, couleur du texte, couleur de fond, bordure, alignement, retour à la ligne, format des nombres (décimales, €, pourcentage), booléen en case à cocher, interrupteur ou texte, pourcentage en valeur ou en barre de progression ; par colonne ou par cellule ;
 - Σ écrit sous la colonne une case de calcul (somme, moyenne…) ;
-- barre d'édition adaptée au type : texte, nombre, pourcentage, date, durée, catégories en pastilles, Vrai / Faux, recherche d'une ligne dans la feuille liée (avec choix des colonnes de recherche et relation 1 – n ou n – n) ;
+- barre d'édition adaptée au type : texte, nombre, pourcentage, date, durée, catégories en pastilles (chacune avec sa corbeille pour la supprimer de la colonne), Vrai / Faux, recherche d'une ligne dans la feuille liée (avec choix des colonnes de recherche et relation 1 – n ou n – n) ;
 - saisie dans la case : un clic sur une cellule de texte, de nombre, de pourcentage, de date ou de durée y fait apparaître son texte et le curseur, comme dans la maquette. Le texte est sélectionné (taper le remplace) et la barre d'édition montre la même saisie. Entrée valide et passe à la ligne suivante ; sélectionner autre chose valide aussi ; Échap abandonne. Une saisie refusée encadre la case en rouge ;
 - pour les autres cases, le clic donne la saisie à la barre d'édition : champ « Nouvelle catégorie », formule (le curseur se place à la fin), case de calcul ;
 - tri et filtres depuis le menu de la colonne, critères rappelés dans la barre de vue ;
@@ -452,7 +459,7 @@ Fait :
 - regroupement de la grille selon une colonne Catégorie ou Référence, avec groupes repliables, ajout de ligne dans un groupe et une opération par colonne sur les lignes de groupe ;
 - colonne de type Formule ; cases de calcul sous la table, alignées sur les colonnes, dans un volet réglable, replié à l'ouverture ;
 - affichages Grille, Kanban (à partir d'une colonne Catégorie unique) et Calendrier (à partir d'une colonne Date), avec glisser-déposer des lignes ;
-- dans le kanban, création d'une carte (une ligne) dans une étape et d'une étape (une catégorie de la colonne) ;
+- dans le kanban, création d'une carte (une ligne) dans une étape, création et suppression d'une étape (une catégorie de la colonne) ;
 - enregistrer une copie du classeur dans un fichier `.excellium` et ouvrir un tel fichier (menu Fichier) ;
 - persistance SQLite, avec migration du schéma, sur le bureau comme dans un navigateur ;
 - schéma du classeur : diagramme UML des feuilles, de leurs colonnes et des liens entre feuilles, dont on déplace les tables, que l'on zoome, et où l'on renomme une table ou une colonne et change le type d'une colonne (voir « Schéma du classeur ») ;

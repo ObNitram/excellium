@@ -57,8 +57,7 @@ void main() {
       expect(columns.first['id'], await book.columnId('Tâche'));
     });
 
-    test('donne les catégories définies puis celles trouvées dans les '
-        'cellules', () {
+    test('donne les catégories de chaque colonne de catégories', () {
       expect(columnNamed('Statut')['categories'], [
         'À faire',
         'En cours',

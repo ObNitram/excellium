@@ -282,7 +282,6 @@ void main() {
 
         final after = (await columns(tasks))[1];
         expect(after.options, ['À faire', 'Terminé', 'En recette']);
-        expect(categoriesOf(after, await rows(tasks)), after.options);
       },
     );
 

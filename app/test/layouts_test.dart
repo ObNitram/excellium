@@ -161,6 +161,139 @@ void main() {
     });
   });
 
+  group('étapes du kanban', () {
+    Future<void> openKanban(WidgetTester tester) async {
+      await openTasks(tester);
+      await chooseLayout(tester, 'Kanban');
+    }
+
+    Future<void> askToDelete(WidgetTester tester, String step) async {
+      await tester.tap(find.byTooltip('Supprimer l\'étape $step'));
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> answer(WidgetTester tester, String buttonLabel) async {
+      await tester.tap(
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.text(buttonLabel),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('une étape reste affichée quand sa dernière carte la '
+        'quitte', (tester) async {
+      // As the assistant does, or a change of type: a category the column did
+      // not have is written in a cell.
+      await book.service.setValue(
+        (await book.rows())[1],
+        await book.column('Statut'),
+        CategoryValue.single('Bloqué'),
+      );
+      await openKanban(tester);
+      expect(find.text('Bloqué'), findsOneWidget);
+
+      await dragTo(
+        tester,
+        tester.getCenter(find.text('Import CSV')),
+        tester.getCenter(find.text('Terminé')) + const Offset(0, 60),
+      );
+
+      expect(await book.cell(1, 'Statut'), CategoryValue.single('Terminé'));
+      expect(find.text('Bloqué'), findsOneWidget);
+      expect((await book.column('Statut')).options, [
+        'À faire',
+        'En cours',
+        'Terminé',
+        'Bloqué',
+      ]);
+    });
+
+    testWidgets('chaque étape a sa corbeille, sauf « Sans étape »', (
+      tester,
+    ) async {
+      final status = await book.column('Statut');
+      await book.store.rows.setCell((await book.rows())[2].id, status.id, null);
+      await openKanban(tester);
+
+      for (final step in ['À faire', 'En cours', 'Terminé']) {
+        expect(find.byTooltip('Supprimer l\'étape $step'), findsOneWidget);
+      }
+      expect(find.text('Sans étape'), findsOneWidget);
+      expect(find.byTooltip('Supprimer l\'étape Sans étape'), findsNothing);
+    });
+
+    testWidgets('la question annonce ce que devient la carte de l\'étape ; '
+        '« Annuler » garde l\'étape', (tester) async {
+      await openKanban(tester);
+
+      await askToDelete(tester, 'À faire');
+      expect(find.text('Supprimer la catégorie « À faire » ?'), findsOneWidget);
+      expect(
+        find.text(
+          'La ligne qui la porte n\'aura plus de catégorie. Ctrl+Z annule la '
+          'suppression.',
+        ),
+        findsOneWidget,
+      );
+      expect((await book.column('Statut')).options, contains('À faire'));
+
+      await answer(tester, 'Annuler');
+      expect(find.text('À faire'), findsOneWidget);
+      expect(await book.cell(1, 'Statut'), CategoryValue.single('À faire'));
+    });
+
+    testWidgets('« Supprimer » retire l\'étape ; sa carte passe dans « Sans '
+        'étape », et annuler rend le tout', (tester) async {
+      await openKanban(tester);
+      await askToDelete(tester, 'À faire');
+
+      await answer(tester, 'Supprimer');
+
+      expect(find.text('À faire'), findsNothing);
+      expect((await book.column('Statut')).options, ['En cours', 'Terminé']);
+      expect(await book.cell(1, 'Statut'), isNull);
+      expect(find.text('Sans étape'), findsOneWidget);
+      expect(
+        find.bySemanticsLabel(RegExp('^Carte Import CSV')),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.byTooltip('Annuler (Ctrl+Z)'));
+      await tester.pumpAndSettle();
+      expect(find.text('À faire'), findsOneWidget);
+      expect(find.text('Sans étape'), findsNothing);
+      expect(await book.cell(1, 'Statut'), CategoryValue.single('À faire'));
+      expect((await book.column('Statut')).options, [
+        'À faire',
+        'En cours',
+        'Terminé',
+      ]);
+    });
+
+    testWidgets('une étape sans carte se supprime en le disant', (
+      tester,
+    ) async {
+      await book.service.addCategory(await book.column('Statut'), 'Bloqué');
+      await openKanban(tester);
+
+      await askToDelete(tester, 'Bloqué');
+      expect(
+        find.text('Aucune ligne ne la porte. Ctrl+Z annule la suppression.'),
+        findsOneWidget,
+      );
+      await answer(tester, 'Supprimer');
+
+      expect(find.text('Bloqué'), findsNothing);
+      expect((await book.column('Statut')).options, [
+        'À faire',
+        'En cours',
+        'Terminé',
+      ]);
+    });
+  });
+
   group('créer depuis le kanban', () {
     Future<void> openKanban(WidgetTester tester) async {
       await openTasks(tester);
