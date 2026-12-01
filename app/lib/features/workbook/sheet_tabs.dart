@@ -26,7 +26,9 @@ class SheetTabs extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final sheets = ref.watch(sheetsProvider).value ?? const [];
     final active = ref.watch(activeSheetProvider);
-    // While the diagram of the workbook is shown, no sheet is on screen.
+    // While the diagram of the workbook is shown, no sheet is on screen: no
+    // tab is the active one, and each of them offers its menu, to rename or
+    // delete a table without leaving the diagram.
     final schemaIsShown = ref.watch(schemaDiagramOpenProvider);
     final service = ref.read(workbookServiceProvider);
 
@@ -60,6 +62,7 @@ class SheetTabs extends ConsumerWidget {
                       builder: (context, candidates, _) => _SheetTab(
                         sheet: sheet,
                         selected: sheet.id == active?.id && !schemaIsShown,
+                        offersItsMenu: schemaIsShown || sheet.id == active?.id,
                         dropping: candidates.isNotEmpty,
                         // A workbook always has at least one sheet.
                         deletable: sheets.length > 1,
@@ -74,11 +77,7 @@ class SheetTabs extends ConsumerWidget {
             tooltip: 'Ajouter une feuille',
             icon: AppIcons.plus,
             size: 36,
-            onPressed: () async {
-              final created = await service.createSheet();
-              ref.read(chosenSheetIdProvider.notifier).choose(created.id);
-              ref.read(schemaDiagramOpenProvider.notifier).close();
-            },
+            onPressed: () => addSheet(ref),
           ),
         ],
       ),
@@ -87,17 +86,21 @@ class SheetTabs extends ConsumerWidget {
 }
 
 /// A click displays the sheet, a double-click renames it, and the arrow of the
-/// active tab opens its menu (rename, delete).
+/// tab opens its menu (rename, delete).
 class _SheetTab extends ConsumerStatefulWidget {
   const _SheetTab({
     required this.sheet,
     required this.selected,
+    required this.offersItsMenu,
     required this.dropping,
     required this.deletable,
   });
 
   final Sheet sheet;
   final bool selected;
+
+  /// The active tab does, and every tab while the diagram is shown.
+  final bool offersItsMenu;
 
   /// Whether another tab is being dropped onto this one.
   final bool dropping;
@@ -137,7 +140,11 @@ class _SheetTabState extends ConsumerState<_SheetTab> {
     Widget label({required bool floating}) => Container(
       height: AppSizes.tabsHeight,
       alignment: Alignment.center,
-      padding: EdgeInsets.only(left: 18, right: selected && !floating ? 0 : 18),
+      // The arrow of the menu takes the place of the right margin.
+      padding: EdgeInsets.only(
+        left: 18,
+        right: widget.offersItsMenu && !floating ? 0 : 18,
+      ),
       child: Text(
         sheet.name,
         style: TextStyle(
@@ -187,7 +194,7 @@ class _SheetTabState extends ConsumerState<_SheetTab> {
                 child: AppInkWell(onTap: _onTap, child: label(floating: false)),
               ),
             ),
-          if (selected)
+          if (widget.offersItsMenu)
             Popover(
               width: 220,
               above: true,

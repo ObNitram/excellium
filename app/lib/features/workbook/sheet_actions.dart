@@ -4,6 +4,14 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../shared/confirm.dart';
 import '../../shared/providers.dart';
+import 'workbook_providers.dart';
+
+/// The new sheet becomes the one on screen. While the diagram of the workbook
+/// is shown, the diagram stays: the sheet shows up there as a new table.
+Future<void> addSheet(WidgetRef ref) async {
+  final created = await ref.read(workbookServiceProvider).createSheet();
+  ref.read(chosenSheetIdProvider.notifier).choose(created.id);
+}
 
 /// Asks for confirmation. The message announces what will be lost, including in
 /// the other sheets.

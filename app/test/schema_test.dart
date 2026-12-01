@@ -1,3 +1,4 @@
+import 'package:excellium_app/app/theme.dart';
 import 'package:excellium_app/features/assistant/api_key_store.dart';
 import 'package:excellium_app/features/assistant/assistant_panel.dart';
 import 'package:excellium_app/features/editing/edit_bar.dart';
@@ -8,6 +9,7 @@ import 'package:excellium_app/features/schema/schema_providers.dart';
 import 'package:excellium_app/features/styling/style_bar.dart';
 import 'package:excellium_app/features/views/view_bar.dart';
 import 'package:excellium_app/features/views/view_providers.dart';
+import 'package:excellium_app/features/workbook/sheet_tabs.dart';
 import 'package:excellium_app/features/workbook/workbook_providers.dart';
 import 'package:excellium_app/shared/popover.dart';
 import 'package:excellium_app/shared/providers.dart';
@@ -166,15 +168,28 @@ void main() {
     testWidgets('aucun onglet n\'est actif pendant le schéma ; en choisir un '
         'ramène à sa feuille', (tester) async {
       final container = await open(tester);
-      // The menu of a tab only shows on the active one.
-      expect(find.byTooltip('Options de la feuille Équipe'), findsNothing);
+      // The name of the active tab is written in the accent color.
+      Color? colorOfTab(String name) => tester
+          .widget<Text>(
+            find.descendant(
+              of: find.byType(SheetTabs),
+              matching: find.text(name),
+            ),
+          )
+          .style
+          ?.color;
+      expect(colorOfTab('Équipe'), isNot(AppColors.accent));
+      expect(colorOfTab('Tâches'), isNot(AppColors.accent));
 
       await tester.tap(find.text('Tâches').last);
       await tester.pumpAndSettle();
 
       expect(find.byType(SchemaDiagram), findsNothing);
       expect(container.read(activeSheetProvider)!.name, 'Tâches');
+      expect(colorOfTab('Tâches'), AppColors.accent);
+      // Back on a sheet, only the active tab offers its menu.
       expect(find.byTooltip('Options de la feuille Tâches'), findsOneWidget);
+      expect(find.byTooltip('Options de la feuille Équipe'), findsNothing);
     });
 
     testWidgets('l\'onglet déjà actif y ramène aussi', (tester) async {
@@ -185,22 +200,6 @@ void main() {
 
       expect(find.byType(SchemaDiagram), findsNothing);
       expect(cell('A1'), findsOneWidget);
-    });
-
-    testWidgets('ajouter une feuille, par le bouton des onglets ou le menu '
-        'Fichier, ramène à cette feuille', (tester) async {
-      final container = await open(tester);
-
-      await tester.tap(find.byTooltip('Ajouter une feuille'));
-      await tester.pumpAndSettle();
-      expect(find.byType(SchemaDiagram), findsNothing);
-      expect(container.read(activeSheetProvider)!.name, 'Feuille 3');
-
-      await tester.tap(find.byTooltip(openTooltip));
-      await tester.pumpAndSettle();
-      await chooseInMenu(tester, 'Fichier', 'Nouvelle feuille');
-      expect(find.byType(SchemaDiagram), findsNothing);
-      expect(container.read(activeSheetProvider)!.name, 'Feuille 4');
     });
 
     testWidgets('choisir un affichage de feuille dans le menu ramène à la '
@@ -256,6 +255,193 @@ void main() {
         tester.getRect(find.byType(SchemaDiagram)).right,
         tester.getRect(find.byType(AssistantPanel)).left,
       );
+    });
+  });
+
+  group('tables ajoutées, renommées et supprimées depuis les onglets', () {
+    /// Where the diagram is drawn, below its bar.
+    Rect diagramWindow(WidgetTester tester) =>
+        tester.getRect(find.byType(InteractiveViewer));
+
+    bool isWhollyIn(Rect window, Rect frame) =>
+        window.contains(frame.topLeft) && window.contains(frame.bottomRight);
+
+    Future<List<String>> sheetNames() async => [
+      for (final sheet in await book.store.sheets.getSheets()) sheet.name,
+    ];
+
+    Finder tabNameField() => find.descendant(
+      of: find.byType(SheetTabs),
+      matching: find.byType(TextField),
+    );
+
+    Future<void> chooseInTabMenu(
+      WidgetTester tester,
+      String sheetName,
+      String entry,
+    ) async {
+      await tester.tap(find.byTooltip('Options de la feuille $sheetName'));
+      await tester.pumpAndSettle();
+      await tester.tap(inPanel(entry));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('ajouter une feuille, par le bouton des onglets ou par les '
+        'menus, garde le schéma et y montre la nouvelle table', (tester) async {
+      final container = await open(tester);
+
+      await tester.tap(find.byTooltip('Ajouter une feuille'));
+      await tester.pumpAndSettle();
+      expect(find.byType(SchemaDiagram), findsOneWidget);
+      expect(table('Feuille 3'), findsOneWidget);
+
+      await chooseInMenu(tester, 'Fichier', 'Nouvelle feuille');
+      expect(find.byType(SchemaDiagram), findsOneWidget);
+      expect(table('Feuille 4'), findsOneWidget);
+
+      await chooseInMenu(tester, 'Insertion', 'Feuille');
+      expect(find.byType(SchemaDiagram), findsOneWidget);
+      expect(table('Feuille 5'), findsOneWidget);
+
+      // The last sheet added is the one found when leaving the diagram.
+      expect(container.read(activeSheetProvider)!.name, 'Feuille 5');
+      await tester.tap(find.text('Revenir aux feuilles'));
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('Options de la feuille Feuille 5'), findsOneWidget);
+    });
+
+    testWidgets('les tables déjà là restent à l\'écran pendant que la '
+        'nouvelle arrive', (tester) async {
+      await open(tester);
+
+      await tester.tap(find.byTooltip('Ajouter une feuille'));
+      for (
+        var image = 1;
+        image <= 20 && table('Feuille 3').evaluate().isEmpty;
+        image++
+      ) {
+        await tester.pump();
+        expect(table('Tâches'), findsOneWidget, reason: 'image $image');
+        expect(table('Équipe'), findsOneWidget, reason: 'image $image');
+      }
+      expect(table('Feuille 3'), findsOneWidget);
+    });
+
+    testWidgets('une table ajoutée hors de la fenêtre y est amenée, sans '
+        'changer le zoom', (tester) async {
+      await open(tester);
+      for (var step = 0; step < 4; step++) {
+        await chooseInMenu(tester, 'Affichage', 'Zoom avant');
+      }
+      final zoom = zoomShown(tester);
+
+      await tester.tap(find.byTooltip('Ajouter une feuille'));
+      await tester.pumpAndSettle();
+
+      expect(
+        isWhollyIn(diagramWindow(tester), frameOf(tester, 'Feuille 3')),
+        isTrue,
+        reason: '${frameOf(tester, 'Feuille 3')} dans ${diagramWindow(tester)}',
+      );
+      expect(zoomShown(tester), zoom);
+    });
+
+    testWidgets('une table ajoutée dans la fenêtre laisse le schéma où il '
+        'est', (tester) async {
+      await open(tester);
+      // Moving a table makes every table keep its place.
+      await tester.dragFrom(
+        handleOf(tester, 'Équipe'),
+        const Offset(0, 40),
+        kind: PointerDeviceKind.mouse,
+      );
+      await tester.pumpAndSettle();
+      final tasks = frameOf(tester, 'Tâches');
+      final team = frameOf(tester, 'Équipe');
+
+      await tester.tap(find.byTooltip('Ajouter une feuille'));
+      await tester.pumpAndSettle();
+
+      expect(
+        isWhollyIn(diagramWindow(tester), frameOf(tester, 'Feuille 3')),
+        isTrue,
+      );
+      expect(frameOf(tester, 'Tâches'), tasks);
+      expect(frameOf(tester, 'Équipe'), team);
+    });
+
+    testWidgets('chaque onglet y offre son menu', (tester) async {
+      await open(tester);
+
+      expect(find.byTooltip('Options de la feuille Équipe'), findsOneWidget);
+      expect(find.byTooltip('Options de la feuille Tâches'), findsOneWidget);
+    });
+
+    testWidgets('renommer depuis le menu d\'un onglet se fait dans '
+        'l\'onglet, sans quitter le schéma', (tester) async {
+      await open(tester);
+
+      await chooseInTabMenu(tester, 'Tâches', 'Renommer');
+      expect(tabNameField(), findsOneWidget);
+      await tester.enterText(tabNameField(), 'Projets');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+
+      expect(await sheetNames(), ['Équipe', 'Projets']);
+      expect(find.byType(SchemaDiagram), findsOneWidget);
+      expect(table('Projets'), findsOneWidget);
+      expect(table('Tâches'), findsNothing);
+    });
+
+    testWidgets('supprimer depuis le menu d\'un onglet demande confirmation, '
+        'puis retire la table du schéma', (tester) async {
+      await open(tester);
+
+      await chooseInTabMenu(tester, 'Équipe', 'Supprimer la feuille');
+      expect(inDialog('Supprimer la feuille « Équipe » ?'), findsOneWidget);
+      expect(await sheetNames(), ['Équipe', 'Tâches']);
+
+      await tester.tap(inDialog('Supprimer'));
+      await tester.pumpAndSettle();
+
+      expect(await sheetNames(), ['Tâches']);
+      expect(find.byType(SchemaDiagram), findsOneWidget);
+      expect(table('Équipe'), findsNothing);
+      expect(table('Tâches'), findsOneWidget);
+    });
+
+    testWidgets('une table supprimée revient dans la fenêtre avec Ctrl+Z', (
+      tester,
+    ) async {
+      await open(tester);
+      await chooseInTabMenu(tester, 'Équipe', 'Supprimer la feuille');
+      await tester.tap(inDialog('Supprimer'));
+      await tester.pumpAndSettle();
+
+      await pressWithControl(tester, LogicalKeyboardKey.keyZ);
+
+      expect(await sheetNames(), ['Équipe', 'Tâches']);
+      expect(
+        isWhollyIn(diagramWindow(tester), frameOf(tester, 'Équipe')),
+        isTrue,
+      );
+    });
+
+    testWidgets('la dernière table ne se supprime pas', (tester) async {
+      await book.service.deleteSheet(book.team.id);
+      await open(tester);
+
+      await tester.tap(find.byTooltip('Options de la feuille Tâches'));
+      await tester.pumpAndSettle();
+
+      expect(
+        inPanel('Un classeur garde toujours au moins une feuille.'),
+        findsOneWidget,
+      );
+      await tester.tap(inPanel('Supprimer la feuille'));
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(await sheetNames(), ['Tâches']);
     });
   });
 

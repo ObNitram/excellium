@@ -65,6 +65,15 @@ class _SchemaDiagramState extends ConsumerState<SchemaDiagram> {
   /// Frame of all the tables, without margin.
   Rect _tablesBounds = Rect.zero;
 
+  /// The tables drawn last time: one that was not there is brought into view.
+  /// `null` until the diagram is drawn once.
+  Set<SheetId>? _drawnTables;
+
+  /// What the diagram keeps showing while the workbook is being read again:
+  /// the columns of a sheet just added take a moment to come, during which
+  /// every table would otherwise disappear.
+  WorkbookSchema? _lastCompleteSchema;
+
   @override
   void dispose() {
     _view.dispose();
@@ -136,6 +145,50 @@ class _SchemaDiagramState extends ConsumerState<SchemaDiagram> {
     }
   }
 
+  /// Moves the diagram just enough for [frame] to be in the window, at the
+  /// current zoom. A frame larger than the window shows its top left corner.
+  void _bringIntoView(Rect frame) {
+    if (_viewport.isEmpty) return;
+    const margin = SchemaSpacing.margin;
+    final shown = MatrixUtils.transformRect(_view.value, frame);
+
+    double shiftAlong(double start, double end, double windowExtent) {
+      final fits = end - start + 2 * margin <= windowExtent;
+      if (!fits || start < margin) return margin - start;
+      if (end > windowExtent - margin) return windowExtent - margin - end;
+      return 0;
+    }
+
+    final dx = shiftAlong(shown.left, shown.right, _viewport.width);
+    final dy = shiftAlong(shown.top, shown.bottom, _viewport.height);
+    if (dx == 0 && dy == 0) return;
+    _view.value = (Matrix4.identity()..translateByDouble(dx, dy, 0, 1))
+        .multiplied(_view.value);
+  }
+
+  /// A table that appears while the diagram is shown (a sheet added from the
+  /// tabs or the menus, by the assistant, or brought back by undoing) may land
+  /// outside the window: the diagram goes to it. When every table is new, the
+  /// workbook was replaced, and the diagram is fitted again.
+  void _showTablesAddedSinceLastDrawn(Map<SheetId, Rect> frames) {
+    final drawnBefore = _drawnTables;
+    _drawnTables = frames.keys.toSet();
+    if (drawnBefore == null) return;
+    final added = [
+      for (final MapEntry(key: sheetId, value: frame) in frames.entries)
+        if (!drawnBefore.contains(sheetId)) frame,
+    ];
+    if (added.isEmpty) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (added.length == frames.length) {
+        _fitToWindow();
+      } else {
+        _bringIntoView(_boundsOf(added));
+      }
+    });
+  }
+
   void _fitAfterThisFrame() =>
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _fitToWindow();
@@ -154,7 +207,8 @@ class _SchemaDiagramState extends ConsumerState<SchemaDiagram> {
       }
     });
 
-    final schema = ref.watch(workbookSchemaProvider);
+    final schema = _lastCompleteSchema =
+        ref.watch(workbookSchemaProvider) ?? _lastCompleteSchema;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -299,6 +353,7 @@ class _SchemaDiagramState extends ConsumerState<SchemaDiagram> {
       _awaitsFirstFit = false;
       _fitAfterThisFrame();
     }
+    _showTablesAddedSinceLastDrawn(frames);
 
     return Stack(
       children: [
