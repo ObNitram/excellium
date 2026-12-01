@@ -42,6 +42,35 @@ void main() {
     expect(finished.outcome, ToolCallOutcome.declined);
   });
 
+  test('la consommation d\'une requête est annoncée avec son rang', () {
+    const usage = AssistantRequestUsage(
+      AssistantTokenUsage(outputTokens: 5),
+      isComplete: true,
+    );
+
+    const event = AssistantUsageUpdated(2, usage);
+
+    expect(event.requestIndex, 2);
+    expect(event.usage, usage);
+  });
+
+  test('un modèle dont l\'effort ne se règle pas n\'en propose aucun', () {
+    const model = AssistantModel(id: 'simple', label: 'Simple');
+
+    expect(model.efforts, isEmpty);
+    expect(model.defaultEffort, isNull);
+  });
+
+  test('les efforts vont du plus faible au plus élevé', () {
+    expect(AssistantEffort.values.map((effort) => effort.name), [
+      'low',
+      'medium',
+      'high',
+      'veryHigh',
+      'maximum',
+    ]);
+  });
+
   test('un refus d\'outil se lit dans les journaux', () {
     expect('${const ToolRejection('No sheet.')}', 'ToolRejection(No sheet.)');
   });

@@ -1,0 +1,989 @@
+import 'dart:async';
+
+import 'package:excellium_app/app/theme.dart';
+import 'package:excellium_app/features/assistant/api_key_store.dart';
+import 'package:excellium_app/features/assistant/assistant_cache_timer.dart';
+import 'package:excellium_app/features/assistant/assistant_chat.dart';
+import 'package:excellium_app/shared/app_icons.dart';
+import 'package:excellium_assistant/excellium_assistant.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'assistant_support.dart';
+import 'support.dart';
+
+/// What the panel says of the model's work, under the message field: its
+/// effort, the cache of the conversation, and the tokens it consumed.
+void main() {
+  final noon = DateTime(2026, 12, 1, 12);
+
+  late Workbook book;
+  late ScriptedAssistantEngine engine;
+  late DateTime now;
+
+  setUp(() async {
+    book = await Workbook.create();
+    engine = ScriptedAssistantEngine();
+    now = noon;
+  });
+  tearDown(() => book.store.close());
+
+  /// On the "Tâches" sheet, with the panel open.
+  Future<ProviderContainer> open(
+    WidgetTester tester, {
+    Size size = const Size(1600, 1000),
+  }) async {
+    final container = await pumpApp(
+      tester,
+      book.store,
+      size: size,
+      assistantEngine: engine,
+      apiKeyStore: InMemoryApiKeyStore('sk-ant-api03-clef-de-test'),
+      clock: () => now,
+    );
+    await tester.tap(find.text('Tâches'));
+    await tester.pumpAndSettle();
+    await openAssistant(tester);
+    return container;
+  }
+
+  /// As a user who closes the application and comes back to it.
+  Future<void> openInANewSession(WidgetTester tester) async {
+    await tester.pumpWidget(const SizedBox());
+    await open(tester);
+  }
+
+  Future<void> reopen(WidgetTester tester, String title) async {
+    await tester.tap(find.byTooltip('Historique des conversations'));
+    await tester.pumpAndSettle();
+    await tester.tap(inPanel(title));
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> startNewConversation(WidgetTester tester) async {
+    await tester.tap(find.byTooltip('Nouvelle conversation'));
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> chooseModel(WidgetTester tester, AssistantModel model) async {
+    await tester.tap(find.byTooltip('Modèle'));
+    await tester.pumpAndSettle();
+    await tester.tap(inPanel(model.label));
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> toggleEffortMenu(WidgetTester tester) async {
+    await tester.tap(find.byTooltip('Effort'));
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> chooseEffort(WidgetTester tester, String label) async {
+    await toggleEffortMenu(tester);
+    await tester.tap(inPanel(label));
+    await tester.pumpAndSettle();
+  }
+
+  final tokenButton = find.byTooltip('Tokens utilisés par la conversation');
+
+  Future<void> toggleTokenPanel(WidgetTester tester) async {
+    await tester.tap(tokenButton);
+    await tester.pumpAndSettle();
+  }
+
+  /// Numbers are grouped with a space that does not break, unlike those typed
+  /// in the tests.
+  String withPlainSpaces(String text) =>
+      text.replaceAll(RegExp('[\u00a0\u202f]'), ' ');
+
+  String shownOn(WidgetTester tester, Finder button) => withPlainSpaces(
+    tester
+        .widget<Text>(find.descendant(of: button, matching: find.byType(Text)))
+        .data!,
+  );
+
+  /// What a request consumed, as the engine tells it.
+  AssistantUsageUpdated usage(
+    int requestIndex, {
+    int input = 0,
+    int written = 0,
+    int read = 0,
+    int output = 0,
+    int? thinking,
+    bool isComplete = true,
+    DateTime? cacheExpiresAt,
+  }) => AssistantUsageUpdated(
+    requestIndex,
+    AssistantRequestUsage(
+      AssistantTokenUsage(
+        uncachedInputTokens: input,
+        cacheWriteTokens: written,
+        cacheReadTokens: read,
+        outputTokens: output,
+        thinkingTokens: thinking,
+      ),
+      isComplete: isComplete,
+      cacheExpiresAt: cacheExpiresAt,
+    ),
+  );
+
+  group('effort', () {
+    testWidgets('chaque modèle commence sur son effort par défaut, annoncé '
+        'dans le menu', (tester) async {
+      await open(tester);
+      expect(shownOn(tester, find.byTooltip('Effort')), 'Effort : moyen');
+
+      await toggleEffortMenu(tester);
+      for (final label in [
+        'Faible',
+        'Moyen (par défaut)',
+        'Élevé',
+        'Très élevé',
+        'Maximal',
+      ]) {
+        expect(inPanel(label), findsOneWidget, reason: label);
+      }
+      await toggleEffortMenu(tester);
+
+      await chooseModel(tester, ScriptedAssistantEngine.sonnet);
+      expect(shownOn(tester, find.byTooltip('Effort')), 'Effort : élevé');
+      await toggleEffortMenu(tester);
+      expect(inPanel('Moyen'), findsOneWidget);
+      expect(inPanel('Élevé (par défaut)'), findsOneWidget);
+    });
+
+    testWidgets('sans y toucher, le message part avec l\'effort par '
+        'défaut', (tester) async {
+      await open(tester);
+      await askAndWait(tester, 'Bonjour');
+
+      expect(engine.turns.single.effort, AssistantEffort.medium);
+    });
+
+    for (final (label, effort) in [
+      ('Faible', AssistantEffort.low),
+      ('Élevé', AssistantEffort.high),
+      ('Très élevé', AssistantEffort.veryHigh),
+      ('Maximal', AssistantEffort.maximum),
+    ]) {
+      testWidgets('« $label » accompagne les messages suivants', (
+        tester,
+      ) async {
+        await open(tester);
+        await chooseEffort(tester, label);
+        expect(
+          shownOn(tester, find.byTooltip('Effort')),
+          'Effort : ${label.toLowerCase()}',
+        );
+        expect(find.byKey(const Key('popover-panel')), findsNothing);
+
+        await askAndWait(tester, 'Un');
+        await askAndWait(tester, 'Deux');
+
+        expect(engine.turns.map((turn) => turn.effort), [effort, effort]);
+      });
+    }
+
+    testWidgets('en changer garde la même conversation', (tester) async {
+      await open(tester);
+      await askAndWait(tester, 'Un');
+      await chooseEffort(tester, 'Faible');
+      await askAndWait(tester, 'Deux');
+
+      expect(engine.conversationCount, 1);
+      expect(engine.turns.map((turn) => turn.effort), [
+        AssistantEffort.medium,
+        AssistantEffort.low,
+      ]);
+      expect(inAssistant('Un'), findsOneWidget);
+    });
+
+    testWidgets('en changer pendant une réponse ne vaut que pour le message '
+        'suivant', (tester) async {
+      final mayEnd = Completer<void>();
+      engine.reply = (turn) async* {
+        yield const AssistantTextDelta('Je commence.');
+        if (turn.userText == 'Un') await mayEnd.future;
+      };
+      await open(tester);
+      await ask(tester, 'Un');
+      await pumpUntilFound(tester, inAssistant('Je commence.'));
+      await tester.tap(find.byTooltip('Effort'));
+      await tester.pump();
+      await tester.tap(inPanel('Maximal'));
+      await tester.pump();
+      mayEnd.complete();
+      await tester.pumpAndSettle();
+      await askAndWait(tester, 'Deux');
+
+      expect(engine.turns.map((turn) => turn.effort), [
+        AssistantEffort.medium,
+        AssistantEffort.maximum,
+      ]);
+    });
+
+    testWidgets('changer de modèle revient à l\'effort par défaut du nouveau '
+        'modèle', (tester) async {
+      await open(tester);
+      await chooseEffort(tester, 'Maximal');
+      await chooseModel(tester, ScriptedAssistantEngine.sonnet);
+      await askAndWait(tester, 'Bonjour');
+
+      expect(engine.turns.single.effort, AssistantEffort.high);
+    });
+
+    testWidgets('une nouvelle conversation garde l\'effort choisi', (
+      tester,
+    ) async {
+      await open(tester);
+      await chooseEffort(tester, 'Faible');
+      await askAndWait(tester, 'Un');
+      await startNewConversation(tester);
+      await askAndWait(tester, 'Deux');
+
+      expect(engine.turns.last.effort, AssistantEffort.low);
+    });
+
+    testWidgets('un modèle dont l\'effort ne se règle pas n\'a pas de bouton, '
+        'et décide seul', (tester) async {
+      engine.models = const [AssistantModel(id: 'simple', label: 'Simple')];
+      await open(tester);
+      expect(find.byTooltip('Effort'), findsNothing);
+      expect(tokenButton, findsOneWidget);
+
+      await askAndWait(tester, 'Bonjour');
+      expect(engine.turns.single.effort, isNull);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('le menu prévient du coût d\'un changement, seulement une fois '
+        'la conversation commencée', (tester) async {
+      const warning =
+          'En cours de conversation, changer d\'effort fait relire '
+          'l\'historique hors cache au prochain message.';
+      await open(tester);
+      await toggleEffortMenu(tester);
+      expect(inPanel(warning), findsNothing);
+      await toggleEffortMenu(tester);
+
+      await askAndWait(tester, 'Bonjour');
+      await toggleEffortMenu(tester);
+      expect(inPanel(warning), findsOneWidget);
+    });
+  });
+
+  group('tokens', () {
+    /// The lines of the panel, from top to bottom, each from left to right.
+    List<String> panelLines(WidgetTester tester) {
+      final texts = find
+          .descendant(
+            of: find.byKey(const Key('popover-panel')),
+            matching: find.byType(Text),
+          )
+          .evaluate();
+      final lines = <double, List<(double, String)>>{};
+      for (final element in texts) {
+        final box = element.renderObject! as RenderBox;
+        final center = box.localToGlobal(box.size.center(Offset.zero));
+        final line = lines.keys
+            .where((y) => (y - center.dy).abs() < 4)
+            .firstOrNull;
+        (lines[line ?? center.dy] ??= []).add((
+          center.dx,
+          withPlainSpaces((element.widget as Text).data!),
+        ));
+      }
+      final sorted = lines.entries.toList()
+        ..sort((one, other) => one.key.compareTo(other.key));
+      return [
+        for (final MapEntry(value: cells) in sorted)
+          (cells..sort((one, other) => one.$1.compareTo(other.$1)))
+              .map((cell) => cell.$2)
+              .join(' | '),
+      ];
+    }
+
+    const tableHeader = 'Requête | Hors cache | Écrit | Lu | Sortie | Total';
+
+    testWidgets('rien de compté avant la première réponse', (tester) async {
+      await open(tester);
+      expect(shownOn(tester, tokenButton), '0 token');
+
+      await toggleTokenPanel(tester);
+      expect(panelLines(tester), [
+        'TOKENS DE LA CONVERSATION',
+        'Aucun token compté pour l\'instant.',
+      ]);
+    });
+
+    testWidgets('le panneau détaille la conversation, puis chaque requête de '
+        'chaque réponse', (tester) async {
+      engine.reply = (turn) => Stream.fromIterable([
+        if (turn.userText == 'Un') ...[
+          usage(0, input: 3, written: 7000, output: 40, thinking: 10),
+          usage(1, input: 4, written: 800, read: 7003, output: 60, thinking: 5),
+        ] else
+          usage(0, input: 5, written: 100, read: 7807, output: 20),
+      ]);
+      await open(tester);
+      await askAndWait(tester, 'Un');
+      await askAndWait(tester, 'Deux\n  lignes');
+      expect(shownOn(tester, tokenButton), '22 k tokens');
+
+      await toggleTokenPanel(tester);
+      expect(panelLines(tester), [
+        'TOKENS DE LA CONVERSATION',
+        'Entrée | 22 722',
+        'hors cache | 12',
+        'écrite dans le cache | 7 900',
+        'lue dans le cache | 14 810 (65 %)',
+        'Sortie | 120',
+        'dont réflexion | 15',
+        'Total (3 requêtes) | 22 842',
+        'DÉTAIL PAR RÉPONSE',
+        '1. Un',
+        tableHeader,
+        '1 | 3 | 7 000 | 0 | 40 | 7 043',
+        '2 | 4 | 800 | 7 003 | 60 | 7 867',
+        'Total | 7 | 7 800 | 7 003 | 100 | 14 910',
+        '2. Deux lignes',
+        tableHeader,
+        '1 | 5 | 100 | 7 807 | 20 | 7 932',
+      ]);
+    });
+
+    testWidgets('sans réflexion annoncée par le fournisseur, elle n\'est pas '
+        'montrée à zéro', (tester) async {
+      engine.reply = (turn) => Stream.value(usage(0, input: 3, output: 40));
+      await open(tester);
+      await askAndWait(tester, 'Un');
+      await toggleTokenPanel(tester);
+
+      expect(inPanel('dont réflexion'), findsNothing);
+      expect(inPanel('Total (1 requête)'), findsOneWidget);
+    });
+
+    testWidgets('une requête en cours est mise à jour sur place, panneau '
+        'ouvert', (tester) async {
+      final mayEnd = Completer<void>();
+      engine.reply = (turn) async* {
+        yield usage(0, input: 1000, output: 1, isComplete: false);
+        await mayEnd.future;
+        yield usage(0, input: 1000, output: 50);
+      };
+      await open(tester);
+      await ask(tester, 'Un');
+      await tester.pump();
+      await tester.tap(tokenButton);
+      await tester.pump();
+      expect(inPanel('Total (1 requête)'), findsOneWidget);
+      expect(panelLines(tester), contains('1 | 1 000 | 0 | 0 | ≥ 1 | ≥ 1 001'));
+      expect(
+        inPanel(
+          '≥ : requête en cours ou interrompue, dont la sortie n\'est pas '
+          'entièrement comptée.',
+        ),
+        findsOneWidget,
+      );
+
+      mayEnd.complete();
+      await tester.pumpAndSettle();
+      expect(panelLines(tester), contains('1 | 1 000 | 0 | 0 | 50 | 1 050'));
+      expect(find.textContaining('≥'), findsNothing);
+      expect(shownOn(tester, tokenButton), '1 050 tokens');
+    });
+
+    testWidgets('une réponse arrêtée garde son décompte, marqué « ≥ »', (
+      tester,
+    ) async {
+      final neverEnds = Completer<void>();
+      engine.reply = (turn) async* {
+        yield usage(0, input: 100, output: 10);
+        yield usage(1, input: 200, output: 1, isComplete: false);
+        yield const AssistantTextDelta('Je commence.');
+        await neverEnds.future;
+      };
+      await open(tester);
+      await ask(tester, 'Un');
+      await pumpUntilFound(tester, inAssistant('Je commence.'));
+      await tester.tap(find.byTooltip('Arrêter la réponse'));
+      await tester.pumpAndSettle();
+      await toggleTokenPanel(tester);
+
+      expect(
+        panelLines(tester),
+        containsAllInOrder([
+          'Total (2 requêtes) | ≥ 311',
+          '1 | 100 | 0 | 0 | 10 | 110',
+          '2 | 200 | 0 | 0 | ≥ 1 | ≥ 201',
+          'Total | 300 | 0 | 0 | ≥ 11 | ≥ 311',
+        ]),
+      );
+    });
+
+    testWidgets('une réponse en échec garde ce qu\'elle a consommé', (
+      tester,
+    ) async {
+      engine.reply = (turn) async* {
+        yield usage(0, input: 100, output: 10);
+        throw const AssistantFailure(AssistantFailureKind.overloaded);
+      };
+      await open(tester);
+      await askAndWait(tester, 'Un');
+
+      expect(shownOn(tester, tokenButton), '110 tokens');
+    });
+
+    testWidgets('une réponse sans décompte est signalée, et garde son '
+        'numéro', (tester) async {
+      engine.reply = (turn) => turn.userText == 'Un'
+          ? Stream.error(
+              const AssistantFailure(AssistantFailureKind.unreachable),
+            )
+          : Stream.value(usage(0, input: 100, output: 10));
+      await open(tester);
+      await askAndWait(tester, 'Un');
+      await askAndWait(tester, 'Deux');
+      await toggleTokenPanel(tester);
+
+      expect(inPanel('1. Un'), findsNothing);
+      expect(inPanel('2. Deux'), findsOneWidget);
+      expect(
+        inPanel(
+          'Les réponses sans décompte (antérieures au suivi des tokens, ou en '
+          'échec avant d\'avoir commencé) ne sont pas incluses.',
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('une nouvelle conversation repart de zéro, et l\'ancienne '
+        'retrouve son décompte', (tester) async {
+      engine.reply = (turn) =>
+          Stream.value(usage(0, input: 100, output: 10, thinking: 4));
+      await open(tester);
+      await askAndWait(tester, 'Un');
+      await startNewConversation(tester);
+      expect(shownOn(tester, tokenButton), '0 token');
+
+      await reopen(tester, 'Un');
+      expect(shownOn(tester, tokenButton), '110 tokens');
+    });
+
+    testWidgets('dans une nouvelle session, le décompte est toujours là et '
+        'continue', (tester) async {
+      engine.reply = (turn) =>
+          Stream.value(usage(0, input: 100, output: 10, thinking: 4));
+      await open(tester);
+      await askAndWait(tester, 'Un');
+
+      await openInANewSession(tester);
+      await reopen(tester, 'Un');
+      await askAndWait(tester, 'Deux');
+
+      expect(shownOn(tester, tokenButton), '220 tokens');
+      await toggleTokenPanel(tester);
+      expect(panelLines(tester), containsAllInOrder(['1. Un', '2. Deux']));
+      expect(inPanel('dont réflexion'), findsOneWidget);
+    });
+
+    for (final (count, label) in [
+      (1, '1 token'),
+      (2, '2 tokens'),
+      (9999, '9 999 tokens'),
+      (10000, '10 k tokens'),
+      (642171, '642 k tokens'),
+      (999999, '999 k tokens'),
+      (1000000, '1,00 M tokens'),
+      (1139999, '1,13 M tokens'),
+      (12345678, '12,34 M tokens'),
+    ]) {
+      testWidgets('$count s\'abrège en « $label »', (tester) async {
+        engine.reply = (turn) => Stream.value(usage(0, input: count));
+        await open(tester);
+        await askAndWait(tester, 'Un');
+
+        expect(shownOn(tester, tokenButton), label);
+      });
+    }
+  });
+
+  group('horloge du cache', () {
+    final clock = find.descendant(
+      of: find.byType(AssistantCacheTimer),
+      matching: find.byType(AppIcon),
+    );
+
+    String? minutes(WidgetTester tester) => tester
+        .widgetList<Text>(
+          find.descendant(
+            of: find.byType(AssistantCacheTimer),
+            matching: find.byType(Text),
+          ),
+        )
+        .firstOrNull
+        ?.data;
+
+    String tooltip(WidgetTester tester) => tester
+        .widget<Tooltip>(
+          find.descendant(
+            of: find.byType(AssistantCacheTimer),
+            matching: find.byType(Tooltip),
+          ),
+        )
+        .message!;
+
+    Color? color(WidgetTester tester) => tester.widget<AppIcon>(clock).color;
+
+    const expired =
+        'Cache expiré : le prochain message renverra la conversation hors '
+        'cache.';
+    const effortChanged =
+        'Effort modifié : le prochain message renverra la conversation hors '
+        'cache.';
+
+    /// Time goes by, for the clock and for the timers.
+    Future<void> wait(WidgetTester tester, Duration duration) async {
+      for (
+        var left = duration;
+        left > Duration.zero;
+        left -= const Duration(seconds: 1)
+      ) {
+        now = now.add(const Duration(seconds: 1));
+        await tester.pump(const Duration(seconds: 1));
+      }
+    }
+
+    /// A reply of one request, sent now.
+    Stream<AssistantEvent> cachedReply() => Stream.value(
+      usage(
+        0,
+        written: 7000,
+        output: 10,
+        cacheExpiresAt: now.add(const Duration(minutes: 5)),
+      ),
+    );
+
+    setUp(() => engine.reply = (turn) => cachedReply());
+
+    testWidgets('absente tant que rien n\'est en cache', (tester) async {
+      await open(tester);
+      expect(clock, findsNothing);
+
+      engine.reply = (turn) => Stream.value(usage(0, input: 100, output: 10));
+      await askAndWait(tester, 'Un');
+      expect(clock, findsNothing);
+    });
+
+    testWidgets('compte les minutes entières qui restent, puis s\'éteint', (
+      tester,
+    ) async {
+      await open(tester);
+      await askAndWait(tester, 'Un');
+      expect(minutes(tester), '5m');
+
+      await wait(tester, const Duration(seconds: 1));
+      expect(minutes(tester), '4m');
+      await wait(tester, const Duration(seconds: 59));
+      expect(minutes(tester), '4m');
+      await wait(tester, const Duration(seconds: 1));
+      expect(minutes(tester), '3m');
+      await wait(tester, const Duration(minutes: 2, seconds: 59));
+      expect(minutes(tester), '1m');
+      await wait(tester, const Duration(seconds: 1));
+      expect(minutes(tester), '<1m');
+      expect(tooltip(tester), isNot(expired));
+      await wait(tester, const Duration(seconds: 58));
+      expect(minutes(tester), '<1m');
+
+      await wait(tester, const Duration(seconds: 1));
+      expect(minutes(tester), isNull);
+      expect(tooltip(tester), expired);
+      expect(color(tester), AppColors.disabled);
+    });
+
+    testWidgets('reste discrète : même couleur et même graisse jusqu\'à la '
+        'dernière minute', (tester) async {
+      await open(tester);
+      await askAndWait(tester, 'Un');
+      TextStyle? style() => tester
+          .widget<Text>(
+            find.descendant(
+              of: find.byType(AssistantCacheTimer),
+              matching: find.byType(Text),
+            ),
+          )
+          .style;
+      final atFirst = style();
+      expect(atFirst?.color, AppColors.textMuted);
+
+      await wait(tester, const Duration(minutes: 4, seconds: 30));
+
+      expect(minutes(tester), '<1m');
+      expect(style(), atFirst);
+      expect(color(tester), AppColors.textMuted);
+    });
+
+    testWidgets('l\'infobulle donne l\'heure d\'expiration', (tester) async {
+      now = DateTime(2026, 12, 1, 9, 3);
+      await open(tester);
+      await askAndWait(tester, 'Un');
+
+      expect(
+        tooltip(tester),
+        'Cache actif jusqu\'à 9:08 : d\'ici là, le prochain message relit la '
+        'conversation à prix réduit. Chaque requête repousse cette échéance.',
+      );
+    });
+
+    testWidgets('à droite du sélecteur d\'effort, à gauche des tokens, sur la '
+        'même ligne', (tester) async {
+      await open(tester);
+      await askAndWait(tester, 'Un');
+
+      final effort = tester.getRect(find.byTooltip('Effort'));
+      final timer = tester.getRect(find.byType(AssistantCacheTimer));
+      final tokens = tester.getRect(tokenButton);
+      expect(timer.left, effort.right);
+      expect(timer.right, lessThanOrEqualTo(tokens.left));
+      expect(timer.center.dy, effort.center.dy);
+      expect(tokens.center.dy, effort.center.dy);
+    });
+
+    testWidgets('chaque message la relance, même expirée', (tester) async {
+      await open(tester);
+      await askAndWait(tester, 'Un');
+      await wait(tester, const Duration(minutes: 3));
+      expect(minutes(tester), '2m');
+
+      await askAndWait(tester, 'Deux');
+      expect(minutes(tester), isIn(['4m', '5m']));
+
+      await wait(tester, const Duration(minutes: 6));
+      expect(tooltip(tester), expired);
+      await askAndWait(tester, 'Trois');
+      expect(minutes(tester), isIn(['4m', '5m']));
+      await wait(tester, const Duration(minutes: 2));
+      expect(minutes(tester), isIn(['2m', '3m']));
+    });
+
+    testWidgets('chaque requête d\'une même réponse la relance', (
+      tester,
+    ) async {
+      final mayGoOn = Completer<void>();
+      engine.reply = (turn) async* {
+        yield* cachedReply();
+        await mayGoOn.future;
+        yield usage(
+          1,
+          read: 7000,
+          cacheExpiresAt: now.add(const Duration(minutes: 5)),
+        );
+      };
+      await open(tester);
+      await ask(tester, 'Un');
+      await tester.pump();
+      await wait(tester, const Duration(minutes: 3));
+      expect(minutes(tester), '2m');
+
+      mayGoOn.complete();
+      await tester.pumpAndSettle();
+      expect(minutes(tester), isIn(['4m', '5m']));
+    });
+
+    testWidgets('après une mise en veille, elle se remet à l\'heure', (
+      tester,
+    ) async {
+      await open(tester);
+      await askAndWait(tester, 'Un');
+
+      // The time passed, but the timers were suspended with the computer.
+      now = now.add(const Duration(hours: 1));
+      await tester.pump(const Duration(seconds: 1));
+
+      expect(tooltip(tester), expired);
+    });
+
+    testWidgets('un effort modifié l\'éteint ; y revenir la rallume, au temps '
+        'qu\'il reste', (tester) async {
+      await open(tester);
+      await askAndWait(tester, 'Un');
+      await chooseEffort(tester, 'Maximal');
+      expect(minutes(tester), isNull);
+      expect(tooltip(tester), effortChanged);
+      expect(color(tester), AppColors.disabled);
+
+      await wait(tester, const Duration(minutes: 2));
+      await chooseEffort(tester, 'Moyen (par défaut)');
+      expect(minutes(tester), isIn(['2m', '3m']));
+    });
+
+    testWidgets('un message envoyé avec le nouvel effort la rallume', (
+      tester,
+    ) async {
+      await open(tester);
+      await askAndWait(tester, 'Un');
+      await chooseEffort(tester, 'Maximal');
+      await askAndWait(tester, 'Deux');
+
+      expect(minutes(tester), isIn(['4m', '5m']));
+    });
+
+    testWidgets('une réponse arrêtée compte depuis sa première requête', (
+      tester,
+    ) async {
+      final neverEnds = Completer<void>();
+      engine.reply = (turn) async* {
+        yield usage(
+          0,
+          read: 7000,
+          cacheExpiresAt: noon.add(const Duration(minutes: 2, seconds: 30)),
+        );
+        yield usage(
+          1,
+          read: 7000,
+          cacheExpiresAt: noon.add(const Duration(minutes: 4, seconds: 30)),
+        );
+        yield const AssistantTextDelta('Je commence.');
+        await neverEnds.future;
+      };
+      await open(tester);
+      await ask(tester, 'Un');
+      await pumpUntilFound(tester, inAssistant('Je commence.'));
+      expect(minutes(tester), '4m');
+
+      await tester.tap(find.byTooltip('Arrêter la réponse'));
+      await tester.pumpAndSettle();
+      expect(minutes(tester), '2m');
+    });
+
+    testWidgets('une réponse en échec garde l\'échéance de sa dernière '
+        'requête', (tester) async {
+      engine.reply = (turn) async* {
+        yield usage(
+          0,
+          written: 7000,
+          cacheExpiresAt: noon.add(const Duration(minutes: 2, seconds: 30)),
+        );
+        yield usage(
+          1,
+          read: 7000,
+          cacheExpiresAt: noon.add(const Duration(minutes: 4, seconds: 30)),
+        );
+        throw const AssistantFailure(AssistantFailureKind.overloaded);
+      };
+      await open(tester);
+      await askAndWait(tester, 'Un');
+
+      expect(minutes(tester), '4m');
+    });
+
+    testWidgets('une réponse qui n\'a rien envoyé laisse l\'échéance de la '
+        'précédente', (tester) async {
+      engine.reply = (turn) => turn.userText == 'Un'
+          ? cachedReply()
+          : Stream.error(
+              const AssistantFailure(AssistantFailureKind.unreachable),
+            );
+      await open(tester);
+      await askAndWait(tester, 'Un');
+      await wait(tester, const Duration(minutes: 2));
+      await askAndWait(tester, 'Deux');
+
+      expect(minutes(tester), isIn(['2m', '3m']));
+    });
+
+    testWidgets('disparaît avec une nouvelle conversation ou un autre '
+        'modèle', (tester) async {
+      await open(tester);
+      await askAndWait(tester, 'Un');
+      await startNewConversation(tester);
+      expect(clock, findsNothing);
+
+      await askAndWait(tester, 'Deux');
+      expect(clock, findsOneWidget);
+      await chooseModel(tester, ScriptedAssistantEngine.sonnet);
+      expect(clock, findsNothing);
+    });
+
+    testWidgets('rouverte dans une autre session, la conversation retrouve son '
+        'échéance', (tester) async {
+      await open(tester);
+      await askAndWait(tester, 'Un');
+      now = now.add(const Duration(minutes: 2));
+      await openInANewSession(tester);
+      await reopen(tester, 'Un');
+      expect(minutes(tester), '3m');
+
+      now = now.add(const Duration(days: 1));
+      await openInANewSession(tester);
+      await reopen(tester, 'Un');
+      expect(tooltip(tester), expired);
+    });
+
+    testWidgets('une réponse arrêtée reste comptée depuis sa première requête '
+        'une fois rouverte', (tester) async {
+      final neverEnds = Completer<void>();
+      engine.reply = (turn) async* {
+        yield usage(
+          0,
+          read: 7000,
+          cacheExpiresAt: noon.add(const Duration(minutes: 2, seconds: 30)),
+        );
+        yield usage(
+          1,
+          read: 7000,
+          cacheExpiresAt: noon.add(const Duration(minutes: 4, seconds: 30)),
+        );
+        yield const AssistantTextDelta('Je commence.');
+        await neverEnds.future;
+      };
+      await open(tester);
+      await ask(tester, 'Un');
+      await pumpUntilFound(tester, inAssistant('Je commence.'));
+      // Leaving the conversation stops its reply.
+      await startNewConversation(tester);
+      await reopen(tester, 'Un');
+
+      expect(minutes(tester), '2m');
+    });
+
+    testWidgets('fermer le panneau arrête l\'horloge, le rouvrir la remet à '
+        'l\'heure', (tester) async {
+      await open(tester);
+      await askAndWait(tester, 'Un');
+      await tester.tap(find.byTooltip('Fermer l\'assistant'));
+      await tester.pumpAndSettle();
+      await wait(tester, const Duration(minutes: 2));
+
+      await openAssistant(tester);
+
+      expect(minutes(tester), isIn(['2m', '3m']));
+    });
+  });
+
+  group('place', () {
+    Stream<AssistantEvent> bigReply() => Stream.fromIterable([
+      for (var index = 0; index < 8; index++)
+        usage(
+          index,
+          input: 12345678,
+          written: 12345678,
+          read: 123456789,
+          output: 1234567,
+          thinking: 1234567,
+          isComplete: index < 7,
+          cacheExpiresAt: noon.add(const Duration(minutes: 4, seconds: 30)),
+        ),
+    ]);
+
+    /// Whether the text of [button] is shown in full.
+    bool isCut(WidgetTester tester, Finder button) => tester
+        .renderObject<RenderParagraph>(
+          find.descendant(of: button, matching: find.byType(RichText)).first,
+        )
+        .didExceedMaxLines;
+
+    testWidgets('au plus étroit, le nom de l\'effort reste entier : il perd '
+        'son préfixe', (tester) async {
+      engine.reply = (turn) => bigReply();
+      final container = await open(tester);
+      await askAndWait(tester, 'Un');
+      container.read(assistantPanelWidthProvider.notifier).choose(280);
+      await tester.pumpAndSettle();
+
+      for (final label in [
+        'Faible',
+        'Moyen (par défaut)',
+        'Élevé',
+        'Très élevé',
+        'Maximal',
+      ]) {
+        await chooseEffort(tester, label);
+        await askAndWait(tester, label);
+        expect(
+          shownOn(tester, find.byTooltip('Effort')),
+          label.replaceAll(' (par défaut)', ''),
+        );
+        expect(isCut(tester, find.byTooltip('Effort')), isFalse, reason: label);
+      }
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('à la largeur par défaut, l\'effort et les tokens restent '
+        'entiers', (tester) async {
+      engine.reply = (turn) => Stream.value(
+        usage(
+          0,
+          input: 12345678,
+          cacheExpiresAt: noon.add(const Duration(minutes: 4, seconds: 30)),
+        ),
+      );
+      await open(tester);
+      await chooseEffort(tester, 'Très élevé');
+      await askAndWait(tester, 'Un');
+
+      expect(shownOn(tester, find.byTooltip('Effort')), 'Effort : très élevé');
+      expect(shownOn(tester, tokenButton), '12,34 M tokens');
+      expect(isCut(tester, find.byTooltip('Effort')), isFalse);
+      expect(isCut(tester, tokenButton), isFalse);
+    });
+
+    for (final size in const [
+      Size(1600, 1000),
+      Size(700, 560),
+      Size(480, 560),
+    ]) {
+      testWidgets('dans une fenêtre de ${size.width.toInt()} × '
+          '${size.height.toInt()}, le panneau des tokens reste dans la '
+          'fenêtre et défile jusqu\'au bout', (tester) async {
+        engine.reply = (turn) => bigReply();
+        await open(tester);
+        await askAndWait(tester, 'Un');
+        await askAndWait(tester, 'Deux');
+        tester.view.physicalSize = size;
+        await tester.pumpAndSettle();
+        await toggleTokenPanel(tester);
+        expect(tester.takeException(), isNull);
+
+        final panel = tester.getRect(find.byKey(const Key('popover-panel')));
+        expect(panel.left, greaterThanOrEqualTo(0));
+        expect(panel.top, greaterThanOrEqualTo(0));
+        expect(panel.right, lessThanOrEqualTo(size.width));
+        expect(panel.bottom, lessThanOrEqualTo(size.height));
+        final title = inPanel('TOKENS DE LA CONVERSATION');
+        expect(panel.contains(tester.getCenter(title)), isTrue);
+
+        final last = find.textContaining('≥ : requête en cours');
+        await tester.ensureVisible(last);
+        await tester.pumpAndSettle();
+        expect(panel.contains(tester.getCenter(last)), isTrue);
+      });
+    }
+
+    testWidgets('aucun chiffre n\'est coupé dans le tableau, même par '
+        'centaines de millions', (tester) async {
+      engine.reply = (turn) => bigReply();
+      await open(tester);
+      await askAndWait(tester, 'Un');
+      await toggleTokenPanel(tester);
+
+      final panel = tester.getRect(find.byKey(const Key('popover-panel')));
+      final figures = find.descendant(
+        of: find.byType(Table),
+        matching: find.byType(Text),
+      );
+      expect(figures, findsNWidgets(10 * 6));
+      for (final element in figures.evaluate()) {
+        final text = (element.widget as Text).data!;
+        final box = element.renderObject! as RenderBox;
+        // Through the scale of the cell.
+        final left = box.localToGlobal(Offset.zero).dx;
+        final right = box.localToGlobal(box.size.topRight(Offset.zero)).dx;
+        expect(left, greaterThan(panel.left), reason: text);
+        expect(right, lessThan(panel.right), reason: text);
+      }
+    });
+  });
+}

@@ -23,6 +23,11 @@ final class SentRequest {
 
   List<Map<String, Object?>> get messages => (body['messages']! as List).cast();
 
+  /// The text of the only block of the instructions.
+  String get instructions =>
+      ((body['system']! as List).single as Map<String, Object?>)['text']!
+          as String;
+
   /// The tool results the application sends back are JSON in a text block.
   List<Map<String, Object?>> get toolResults => [
     for (final block
@@ -76,10 +81,13 @@ final class _CountingClient extends http.BaseClient {
   }
 }
 
-/// A complete reply made of [blocks], which ends for [stopReason].
+/// A complete reply made of [blocks], which ends for [stopReason]. [usage] is
+/// what its first event tells, [finalUsage] its last one.
 http.StreamedResponse reply(
   List<ReplyBlock> blocks, {
   String stopReason = 'end_turn',
+  Map<String, Object?> usage = const {'input_tokens': 10, 'output_tokens': 1},
+  Map<String, Object?> finalUsage = const {'output_tokens': 5},
 }) {
   final events = <Map<String, Object?>>[
     {
@@ -92,7 +100,7 @@ http.StreamedResponse reply(
         'content': <Object?>[],
         'stop_reason': null,
         'stop_sequence': null,
-        'usage': {'input_tokens': 10, 'output_tokens': 1},
+        'usage': usage,
       },
     },
     for (final (index, block) in blocks.indexed) ...[
@@ -134,7 +142,7 @@ http.StreamedResponse reply(
     {
       'type': 'message_delta',
       'delta': {'stop_reason': stopReason, 'stop_sequence': null},
-      'usage': {'output_tokens': 5},
+      'usage': finalUsage,
     },
     {'type': 'message_stop'},
   ];

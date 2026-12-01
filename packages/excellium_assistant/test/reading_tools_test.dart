@@ -175,6 +175,151 @@ void main() {
       expect(rest.containsKey('next_row'), isFalse);
     });
 
+    group('nombre de lignes', () {
+      late Sheet big;
+      late ColumnDef number;
+
+      /// Every row holds its own number, except the second one, left empty.
+      Future<void> fill(int rowCount) async {
+        big = await book.service.createSheet(
+          name: 'Grande',
+          columnCount: 1,
+          rowCount: rowCount,
+        );
+        await book.service.changeColumnType(
+          (await book.columns(big)).single,
+          ColumnType.number,
+        );
+        number = (await book.columns(big)).single;
+        for (final row in await book.rows(big)) {
+          if (row.position == 1) continue;
+          await book.store.rows.setCell(
+            row.id,
+            number.id,
+            NumberValue(row.position + 1),
+          );
+        }
+      }
+
+      Future<Map<String, Object?>> read([
+        Map<String, Object?> input = const {},
+      ]) => book.run('read_rows', {'sheet_id': big.id.value, ...input});
+
+      List<Object?> numbers(Map<String, Object?> output) => [
+        for (final row in output['rows']! as List) (row as Map)['row'],
+      ];
+
+      test('50 par défaut, et de quoi lire la suite', () async {
+        await fill(120);
+
+        final first = await read();
+        expect(numbers(first), [1, for (var row = 3; row <= 51; row++) row]);
+        expect(first['next_row'], 52);
+        expect(first['row_count'], 120);
+
+        final second = await read({'first_row': first['next_row']});
+        expect(numbers(second), [for (var row = 52; row <= 101; row++) row]);
+        expect(second['next_row'], 102);
+
+        final last = await read({'first_row': second['next_row']});
+        expect(numbers(last), [for (var row = 102; row <= 120; row++) row]);
+        expect(last.containsKey('next_row'), isFalse);
+      });
+
+      test('une feuille de 50 lignes remplies se lit d\'un coup', () async {
+        await fill(51);
+
+        final output = await read();
+
+        expect(numbers(output), hasLength(50));
+        expect(output.containsKey('next_row'), isFalse);
+      });
+
+      test('plus à la demande, sans dépasser 500', () async {
+        await fill(503);
+
+        expect(numbers(await read({'max_rows': 80})), hasLength(80));
+        final most = await read({'max_rows': 10000});
+        expect(numbers(most), hasLength(500));
+        expect(most['next_row'], 502);
+      });
+
+      test('au moins une ligne', () async {
+        await fill(3);
+
+        expect(numbers(await read({'max_rows': 0})), [1]);
+      });
+
+      test('la description donne au modèle les deux limites', () {
+        final schema = book.tool('read_rows').inputSchema;
+        final description =
+            ((schema['properties']! as Map)['max_rows'] as Map)['description'];
+
+        expect(description, contains('Defaults to 50'));
+        expect(description, contains('highest value is 500'));
+      });
+
+      group('dans la vue', () {
+        test('dit combien de lignes de la vue manquent, à lire avec un '
+            'max_rows plus élevé', () async {
+          await fill(120);
+          book.views[big.id] = ViewSpec(
+            query: RowQuery(sort: SortSpec(number.id, ascending: false)),
+          );
+
+          final first = await read({'only_rows_in_view': true});
+          expect(numbers(first), [for (var row = 120; row > 70; row--) row]);
+          expect(first['rows_not_returned'], 69);
+          expect(first.containsKey('next_row'), isFalse);
+
+          final all = await read({'only_rows_in_view': true, 'max_rows': 119});
+          expect(numbers(all), hasLength(119));
+          expect(all.containsKey('rows_not_returned'), isFalse);
+        });
+
+        test('ne compte que les lignes que le filtre laisse passer', () async {
+          await fill(120);
+          book.views[big.id] = ViewSpec(
+            query: RowQuery(filters: {number.id: const NumberRange(min: 61)}),
+          );
+
+          final output = await read({'only_rows_in_view': true});
+
+          expect(numbers(output), [for (var row = 61; row <= 110; row++) row]);
+          expect(output['rows_not_returned'], 10);
+        });
+
+        test('compte les lignes vides seulement si elles sont '
+            'demandées', () async {
+          await fill(60);
+
+          Future<Object?> notReturned({required bool withEmptyRows}) async =>
+              (await read({
+                'only_rows_in_view': true,
+                'include_empty_rows': withEmptyRows,
+              }))['rows_not_returned'];
+
+          expect(await notReturned(withEmptyRows: false), 9);
+          expect(await notReturned(withEmptyRows: true), 10);
+        });
+
+        test('rien à signaler quand tout est rendu', () async {
+          await fill(20);
+
+          final output = await read({'only_rows_in_view': true});
+
+          expect(output.containsKey('rows_not_returned'), isFalse);
+        });
+      });
+
+      test('hors de la vue, les lignes manquantes se signalent par '
+          'next_row seulement', () async {
+        await fill(120);
+
+        expect((await read()).containsKey('rows_not_returned'), isFalse);
+      });
+    });
+
     test('avec only_rows_in_view, ne rend que les lignes de la vue, dans son '
         'ordre', () async {
       final budget = await book.column('Budget');

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:excellium_assistant/excellium_assistant.dart';
 import 'package:excellium_assistant_genkit/excellium_assistant_genkit.dart';
@@ -39,10 +40,12 @@ void main() {
     bool runsInBrowser = false,
     String modelId = 'claude-opus-5-5',
     String? memory,
+    DateTime Function() clock = DateTime.now,
   }) {
     final engine = GenkitAnthropicAssistantEngine(
       runsInBrowser: runsInBrowser,
       createHttpClient: anthropic.createClient,
+      clock: clock,
     );
     return engine.startConversation(
       model: engine.models.firstWhere((model) => model.id == modelId),
@@ -98,6 +101,20 @@ void main() {
     expect(engine.models.first.label, 'Claude Opus 5.5');
   });
 
+  test('chaque modèle propose tous les efforts, et annonce le sien par '
+      'défaut', () {
+    const engine = GenkitAnthropicAssistantEngine();
+
+    for (final model in engine.models) {
+      expect(model.efforts, AssistantEffort.values, reason: model.label);
+    }
+    expect(engine.models.map((model) => model.defaultEffort), [
+      AssistantEffort.medium,
+      AssistantEffort.high,
+      AssistantEffort.medium,
+    ]);
+  });
+
   group('requête', () {
     test('envoie le modèle choisi, les consignes, les outils et le '
         'message', () async {
@@ -115,7 +132,7 @@ void main() {
       final request = anthropic.requests.single;
       expect(request.body['model'], 'claude-sonnet-5-5');
       expect(request.body['stream'], isTrue);
-      expect(request.body['system'], 'You are the assistant.');
+      expect(request.instructions, 'You are the assistant.');
       expect(request.messages, [
         {
           'role': 'user',
@@ -146,7 +163,8 @@ void main() {
       expect(body.containsKey('thinking'), isFalse);
       expect(body.containsKey('temperature'), isFalse);
       expect(body.containsKey('tool_choice'), isFalse);
-      expect(body['max_tokens'], greaterThanOrEqualTo(16000));
+      // At the highest efforts, thinking alone may take tens of thousands.
+      expect(body['max_tokens'], greaterThanOrEqualTo(64000));
     });
 
     test('dans un navigateur, ajoute l\'en-tête qu\'Anthropic exige', () async {
@@ -397,7 +415,7 @@ void main() {
         'text': 'Merci',
       });
       // The instructions travel apart from the conversation, once.
-      expect(anthropic.requests.last.body['system'], 'You are the assistant.');
+      expect(anthropic.requests.last.instructions, 'You are the assistant.');
     });
 
     test('la clé accompagne chaque message : on peut la remplacer en '
@@ -701,7 +719,366 @@ void main() {
     });
   });
 
+  group('effort', () {
+    const namesForAnthropic = {
+      AssistantEffort.low: 'low',
+      AssistantEffort.medium: 'medium',
+      AssistantEffort.high: 'high',
+      AssistantEffort.veryHigh: 'xhigh',
+      AssistantEffort.maximum: 'max',
+    };
+
+    test('tous les efforts ont un nom pour Anthropic', () {
+      expect(namesForAnthropic.keys, AssistantEffort.values);
+    });
+
+    for (final MapEntry(key: effort, value: name)
+        in namesForAnthropic.entries) {
+      test('${effort.name} part sous le nom « $name »', () async {
+        final anthropic = FakeAnthropic([
+          (_) => reply([text('Bonjour.')]),
+        ]);
+
+        await converse(anthropic)
+            .send('Salut', apiKey: 'k', confirm: agree, effort: effort)
+            .drain<void>();
+
+        expect(anthropic.requests.single.body['output_config'], {
+          'effort': name,
+        });
+      });
+    }
+
+    test('sans effort, la requête laisse le modèle décider', () async {
+      final anthropic = FakeAnthropic([
+        (_) => reply([text('Bonjour.')]),
+      ]);
+
+      await events(converse(anthropic), 'Salut');
+
+      expect(
+        anthropic.requests.single.body.containsKey('output_config'),
+        isFalse,
+      );
+    });
+
+    test('vaut pour toutes les requêtes du message, et change d\'un message '
+        'à l\'autre sans toucher à ce qui a été dit', () async {
+      final anthropic = FakeAnthropic([
+        (_) => reply([toolUse('read')], stopReason: 'tool_use'),
+        (_) => reply([text('Lu.')]),
+        (_) => reply([text('Encore.')]),
+      ]);
+      final conversation = converse(anthropic, tools: [tool('read')]);
+      Future<void> send(String message, AssistantEffort effort) => conversation
+          .send(message, apiKey: 'k', confirm: agree, effort: effort)
+          .drain<void>();
+
+      await send('Lis', AssistantEffort.low);
+      await send('Encore', AssistantEffort.maximum);
+
+      expect(
+        [
+          for (final request in anthropic.requests)
+            (request.body['output_config']! as Map)['effort'],
+        ],
+        ['low', 'low', 'max'],
+      );
+      expect(
+        anthropic.requests.last.messages.take(3),
+        anthropic.requests[1].messages,
+      );
+    });
+  });
+
+  group('cache', () {
+    test('chaque requête le demande, sur les consignes et sur la '
+        'conversation', () async {
+      final anthropic = FakeAnthropic([
+        (_) => reply([toolUse('read')], stopReason: 'tool_use'),
+        (_) => reply([text('Lu.')]),
+      ]);
+
+      await events(converse(anthropic, tools: [tool('read')]), 'Lis');
+
+      expect(anthropic.requests, hasLength(2));
+      for (final request in anthropic.requests) {
+        expect(request.body['cache_control'], {'type': 'ephemeral'});
+        expect(request.body['system'], [
+          {
+            'type': 'text',
+            'text': 'You are the assistant.',
+            'cache_control': {'type': 'ephemeral'},
+          },
+        ]);
+      }
+    });
+
+    test('d\'une requête à la suivante, rien de ce qui précède ne change : le '
+        'cache y trouve tout ce qu\'il connaît', () async {
+      final anthropic = FakeAnthropic([
+        (_) => reply([toolUse('read')], stopReason: 'tool_use'),
+        (_) => reply([text('Lu : été.')]),
+        (_) => reply([toolUse('write')], stopReason: 'tool_use'),
+        (_) => reply([text('Écrit.')]),
+      ]);
+      final conversation = converse(
+        anthropic,
+        tools: [tool('read'), tool('write')],
+      );
+
+      await events(conversation, 'Lis');
+      await events(conversation, 'Écris');
+
+      expect(anthropic.requests, hasLength(4));
+      for (var index = 1; index < anthropic.requests.length; index++) {
+        final before = anthropic.requests[index - 1];
+        final after = anthropic.requests[index];
+        expect(
+          jsonEncode(after.body['tools']),
+          jsonEncode(before.body['tools']),
+        );
+        expect(
+          jsonEncode(after.body['system']),
+          jsonEncode(before.body['system']),
+        );
+        expect(
+          jsonEncode(after.messages.take(before.messages.length).toList()),
+          jsonEncode(before.messages),
+        );
+      }
+    });
+  });
+
+  group('consommation', () {
+    final noon = DateTime(2026, 12, 1, 12);
+
+    Future<List<AssistantUsageUpdated>> usages(
+      AssistantConversation conversation,
+    ) async => [
+      for (final event
+          in await conversation
+              .send('Vas-y', apiKey: 'k', confirm: agree)
+              .toList())
+        if (event is AssistantUsageUpdated) event,
+    ];
+
+    test('chaque requête de la réponse est annoncée à son début, puis à sa '
+        'fin, sous son rang', () async {
+      final anthropic = FakeAnthropic([
+        (_) => reply(
+          [toolUse('read')],
+          stopReason: 'tool_use',
+          usage: {
+            'input_tokens': 3,
+            'cache_creation_input_tokens': 7000,
+            'cache_read_input_tokens': 0,
+            'output_tokens': 1,
+          },
+          finalUsage: {'output_tokens': 40},
+        ),
+        (_) => reply(
+          [text('Lu.')],
+          usage: {
+            'input_tokens': 4,
+            'cache_creation_input_tokens': 800,
+            'cache_read_input_tokens': 7000,
+            'output_tokens': 2,
+          },
+          finalUsage: {
+            'output_tokens': 60,
+            'output_tokens_details': {'thinking_tokens': 25},
+          },
+        ),
+      ]);
+
+      final received = await usages(
+        converse(anthropic, tools: [tool('read')], clock: () => noon),
+      );
+
+      final expiresAt = noon.add(const Duration(minutes: 5));
+      AssistantRequestUsage usage(
+        int input,
+        int written,
+        int read,
+        int output, {
+        int? thinking,
+        required bool isComplete,
+      }) => AssistantRequestUsage(
+        AssistantTokenUsage(
+          uncachedInputTokens: input,
+          cacheWriteTokens: written,
+          cacheReadTokens: read,
+          outputTokens: output,
+          thinkingTokens: thinking,
+        ),
+        isComplete: isComplete,
+        cacheExpiresAt: expiresAt,
+      );
+      expect(
+        [for (final event in received) (event.requestIndex, event.usage)],
+        [
+          (0, usage(3, 7000, 0, 1, isComplete: false)),
+          (0, usage(3, 7000, 0, 40, isComplete: true)),
+          (1, usage(4, 800, 7000, 2, isComplete: false)),
+          (1, usage(4, 800, 7000, 60, thinking: 25, isComplete: true)),
+        ],
+      );
+    });
+
+    test('chaque requête relance l\'échéance du cache, depuis son '
+        'envoi', () async {
+      var now = noon;
+      final anthropic = FakeAnthropic([
+        (_) => reply(
+          [toolUse('slow')],
+          stopReason: 'tool_use',
+          usage: {
+            'input_tokens': 3,
+            'cache_creation_input_tokens': 7000,
+            'output_tokens': 1,
+          },
+        ),
+        (_) => reply(
+          [text('Lu.')],
+          usage: {
+            'input_tokens': 3,
+            'cache_read_input_tokens': 7000,
+            'output_tokens': 1,
+          },
+        ),
+      ]);
+
+      final received = await usages(
+        converse(
+          anthropic,
+          clock: () => now,
+          tools: [
+            tool(
+              'slow',
+              run: (_) async {
+                now = noon.add(const Duration(minutes: 2));
+                return {};
+              },
+            ),
+          ],
+        ),
+      );
+
+      expect(
+        [for (final event in received) event.usage.cacheExpiresAt],
+        [
+          for (final minutes in [5, 5, 7, 7])
+            noon.add(Duration(minutes: minutes)),
+        ],
+      );
+    });
+
+    test('le rang repart de zéro à chaque message', () async {
+      final anthropic = FakeAnthropic([
+        (_) => reply([text('Bonjour.')]),
+      ]);
+      final conversation = converse(anthropic);
+
+      final first = await usages(conversation);
+      final second = await usages(conversation);
+
+      expect(first.map((event) => event.requestIndex).toSet(), {0});
+      expect(second.map((event) => event.requestIndex).toSet(), {0});
+    });
+
+    test('une requête refusée puis retentée ne compte qu\'une fois', () async {
+      final anthropic = FakeAnthropic([
+        (_) => apiError(529, 'overloaded_error', 'Overloaded'),
+        (_) => reply([text('Bonjour.')]),
+      ]);
+
+      List<AssistantUsageUpdated> received;
+      try {
+        received = await usages(converse(anthropic));
+      } on AssistantFailure {
+        // Without a retry, nothing was consumed.
+        received = [];
+      }
+
+      final answered = anthropic.requests.length - 1;
+      expect(received, hasLength(2 * answered));
+      expect(received.map((event) => event.requestIndex).toSet(), {
+        if (answered > 0) 0,
+      });
+    }, timeout: const Timeout(Duration(seconds: 60)));
+
+    test('ce qui a été consommé avant un échec est annoncé', () async {
+      final anthropic = FakeAnthropic([
+        (_) => reply([toolUse('read')], stopReason: 'tool_use'),
+        (_) => apiError(400, 'invalid_request_error', 'oops'),
+      ]);
+      final received = <AssistantEvent>[];
+
+      await expectLater(
+        converse(
+          anthropic,
+          tools: [tool('read')],
+        ).send('Lis', apiKey: 'k', confirm: agree).forEach(received.add),
+        throwsA(isA<AssistantFailure>()),
+      );
+
+      expect(
+        received.whereType<AssistantUsageUpdated>().map(
+          (event) => event.usage.isComplete,
+        ),
+        [false, true],
+      );
+    });
+  });
+
   group('arrêt', () {
+    test('se désabonner pendant que la réponse s\'écrit garde l\'entrée déjà '
+        'comptée, et ignore la suite', () async {
+      final answer = StreamController<List<int>>();
+      addTearDown(answer.close);
+      final anthropic = FakeAnthropic([
+        (_) => http.StreamedResponse(
+          answer.stream,
+          200,
+          headers: {'content-type': 'text/event-stream'},
+        ),
+      ]);
+      answer.add(
+        utf8.encode(
+          'event: message_start\n'
+          'data: {"type":"message_start","message":{"id":"m","type":"message",'
+          '"role":"assistant","model":"claude-opus-5-5","content":[],'
+          '"stop_reason":null,"stop_sequence":null,'
+          '"usage":{"input_tokens":10,"output_tokens":1}}}\n\n',
+        ),
+      );
+      final received = <AssistantUsageUpdated>[];
+      final started = Completer<void>();
+
+      final subscription = converse(anthropic)
+          .send('Vas-y', apiKey: 'k', confirm: agree)
+          .listen((event) {
+            if (event is! AssistantUsageUpdated) return;
+            received.add(event);
+            started.complete();
+          });
+      await started.future;
+      await subscription.cancel();
+      answer.add(
+        utf8.encode(
+          'event: message_delta\n'
+          'data: {"type":"message_delta","delta":{"stop_reason":"end_turn"},'
+          '"usage":{"output_tokens":5}}\n\n',
+        ),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+
+      final usage = received.single.usage;
+      expect(usage.isComplete, isFalse);
+      expect(usage.tokens.inputTokens, 10);
+    });
+
     test('se désabonner arrête la réponse : le modèle n\'est plus '
         'appelé', () async {
       final toolStarted = Completer<void>();
