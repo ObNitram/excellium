@@ -15,8 +15,10 @@ import '../../shared/popover.dart';
 import 'api_key_dialog.dart';
 import 'api_key_store.dart';
 import 'assistant_chat.dart';
+import 'assistant_effort_button.dart';
 import 'assistant_failure_text.dart';
 import 'assistant_history_button.dart';
+import 'assistant_token_usage_button.dart';
 
 /// The conversation with the assistant, on the right of the workbook. Its
 /// left edge is dragged to set its width; a double-click on the edge restores
@@ -716,40 +718,57 @@ class _MessageFieldState extends ConsumerState<_MessageField> {
       assistantChatProvider.select((chat) => chat.isReplying),
     );
     return LinedBox(
-      padding: const EdgeInsets.fromLTRB(14, 10, 10, 12),
+      padding: const EdgeInsets.fromLTRB(14, 10, 10, 6),
       edges: const [Edges(top: Line(AppColors.gridLine))],
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.end,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        spacing: 4,
         children: [
-          Expanded(
-            child: Semantics(
-              label: 'Message à l\'assistant',
-              child: TextField(
-                controller: _input,
-                focusNode: _focus,
-                minLines: 1,
-                maxLines: 6,
-                textInputAction: TextInputAction.newline,
-                style: _messageStyle,
-                decoration: const InputDecoration(hintText: 'Votre demande…'),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Expanded(
+                child: Semantics(
+                  label: 'Message à l\'assistant',
+                  child: TextField(
+                    controller: _input,
+                    focusNode: _focus,
+                    minLines: 1,
+                    maxLines: 6,
+                    textInputAction: TextInputAction.newline,
+                    style: _messageStyle,
+                    decoration: const InputDecoration(
+                      hintText: 'Votre demande…',
+                    ),
+                  ),
+                ),
               ),
-            ),
+              const SizedBox(width: 6),
+              if (isReplying)
+                IconBtn(
+                  tooltip: 'Arrêter la réponse',
+                  icon: AppIcons.stop,
+                  bordered: true,
+                  onPressed: ref
+                      .read(assistantChatProvider.notifier)
+                      .stopReplying,
+                )
+              else
+                IconBtn(
+                  tooltip: 'Envoyer',
+                  icon: AppIcons.send,
+                  bordered: true,
+                  onPressed: _input.text.trim().isEmpty ? null : _send,
+                ),
+            ],
           ),
-          const SizedBox(width: 6),
-          if (isReplying)
-            IconBtn(
-              tooltip: 'Arrêter la réponse',
-              icon: AppIcons.stop,
-              bordered: true,
-              onPressed: ref.read(assistantChatProvider.notifier).stopReplying,
-            )
-          else
-            IconBtn(
-              tooltip: 'Envoyer',
-              icon: AppIcons.send,
-              bordered: true,
-              onPressed: _input.text.trim().isEmpty ? null : _send,
-            ),
+          const Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Flexible(child: AssistantEffortButton()),
+              Flexible(child: AssistantTokenUsageButton()),
+            ],
+          ),
         ],
       ),
     );

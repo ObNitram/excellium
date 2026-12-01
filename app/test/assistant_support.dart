@@ -67,6 +67,7 @@ class _ScriptedConversation implements AssistantConversation {
     String message, {
     required String apiKey,
     required ConfirmToolCall confirm,
+    AssistantEffort? effort,
   }) {
     final turn = ScriptedTurn(
       message: message,

@@ -7,6 +7,9 @@ import 'package:genkit_anthropic/genkit_anthropic.dart';
 import 'package:http/http.dart' as http;
 import 'package:schemantic/schemantic.dart';
 
+import 'prompt_caching_client.dart';
+import 'usage_metering_client.dart';
+
 /// Runs the assistant on Anthropic's models, through Genkit, inside the
 /// application: requests go straight from the user's computer to Anthropic's
 /// API, with the user's own key. Genkit drives the loop in which the model
@@ -27,9 +30,24 @@ final class GenkitAnthropicAssistantEngine implements AssistantEngine {
 
   @override
   List<AssistantModel> get models => const [
-    AssistantModel(id: 'claude-opus-5-5', label: 'Claude Opus 5.5'),
-    AssistantModel(id: 'claude-sonnet-5-5', label: 'Claude Sonnet 5.5'),
-    AssistantModel(id: 'claude-haiku-5-5', label: 'Claude Haiku 5.5'),
+    AssistantModel(
+      id: 'claude-opus-5-5',
+      label: 'Claude Opus 5.5',
+      efforts: AssistantEffort.values,
+      defaultEffort: AssistantEffort.medium,
+    ),
+    AssistantModel(
+      id: 'claude-sonnet-5-5',
+      label: 'Claude Sonnet 5.5',
+      efforts: AssistantEffort.values,
+      defaultEffort: AssistantEffort.high,
+    ),
+    AssistantModel(
+      id: 'claude-haiku-5-5',
+      label: 'Claude Haiku 5.5',
+      efforts: AssistantEffort.values,
+      defaultEffort: AssistantEffort.medium,
+    ),
   ];
 
   @override
@@ -86,9 +104,17 @@ final class GenkitAnthropicAssistantEngine implements AssistantEngine {
 /// calls.
 const int _highestModelTurnCount = 30;
 
-/// Thinking counts in it, and it is only a ceiling: what is not generated is
-/// not billed.
-const int _highestReplyTokenCount = 32000;
+/// Thinking counts in it, and takes a lot of room at the highest efforts. It is
+/// only a ceiling: what is not generated is not billed.
+const int _highestReplyTokenCount = 64000;
+
+String _effortName(AssistantEffort effort) => switch (effort) {
+  AssistantEffort.low => 'low',
+  AssistantEffort.medium => 'medium',
+  AssistantEffort.high => 'high',
+  AssistantEffort.veryHigh => 'xhigh',
+  AssistantEffort.maximum => 'max',
+};
 
 final class _GenkitAnthropicConversation implements AssistantConversation {
   _GenkitAnthropicConversation({
@@ -118,12 +144,14 @@ final class _GenkitAnthropicConversation implements AssistantConversation {
     String message, {
     required String apiKey,
     required ConfirmToolCall confirm,
+    AssistantEffort? effort,
   }) {
     final cancellation = CancellationController();
     late final StreamController<AssistantEvent> events;
     events = StreamController(
-      onListen: () =>
-          unawaited(_reply(message, apiKey, confirm, events, cancellation)),
+      onListen: () => unawaited(
+        _reply(message, apiKey, confirm, effort, events, cancellation),
+      ),
       onCancel: cancellation.cancel,
     );
     return events.stream;
@@ -133,11 +161,12 @@ final class _GenkitAnthropicConversation implements AssistantConversation {
     String message,
     String apiKey,
     ConfirmToolCall confirm,
+    AssistantEffort? effort,
     StreamController<AssistantEvent> events,
     CancellationController cancellation,
   ) async {
     void emit(AssistantEvent event) {
-      if (!cancellation.isCancelled) events.add(event);
+      if (!cancellation.isCancelled && !events.isClosed) events.add(event);
     }
 
     // Created inside the `try`: a client that cannot be made is a failure of
@@ -145,11 +174,19 @@ final class _GenkitAnthropicConversation implements AssistantConversation {
     http.Client? httpClient;
     Genkit? genkit;
     try {
-      httpClient = engine.createHttpClient();
+      httpClient = UsageMeteringClient(
+        PromptCachingClient(engine.createHttpClient()),
+        onUsage: emit,
+      );
       genkit = engine._createGenkit(apiKey: apiKey, httpClient: httpClient);
       final reply = genkit.generateStream<String, AnthropicOptions>(
         model: anthropic.model(model.id),
-        config: AnthropicOptions(maxTokens: _highestReplyTokenCount),
+        config: AnthropicOptions(
+          maxTokens: _highestReplyTokenCount,
+          outputConfig: effort == null
+              ? null
+              : AnthropicOutputConfig(effort: _effortName(effort)),
+        ),
         system: instructions,
         messages: [
           ..._history,

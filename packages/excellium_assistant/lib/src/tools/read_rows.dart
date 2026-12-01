@@ -6,7 +6,7 @@ import 'cell_json.dart';
 import 'column_types.dart';
 import 'sheet_reading.dart';
 
-const int _defaultRowLimit = 200;
+const int _defaultRowLimit = 50;
 const int _highestRowLimit = 500;
 
 AssistantTool readRows(WorkbookToolContext context) => AssistantTool(
@@ -16,8 +16,10 @@ AssistantTool readRows(WorkbookToolContext context) => AssistantTool(
       'displayed in the grid, and one value per column, in the order of '
       '"columns". Entirely empty rows are left out unless asked for. When '
       'the sheet has more rows than returned, "next_row" is the number to '
-      'pass as "first_row" to read on. "calc_cells" lists the calc cells '
-      'below the table, with what they compute. $cellValuesReadFormat',
+      'pass as "first_row" to read on; with "only_rows_in_view", '
+      '"rows_not_returned" tells instead how many are missing, to be read '
+      'with a higher "max_rows". "calc_cells" lists the calc cells below the '
+      'table, with what they compute. $cellValuesReadFormat',
   inputSchema: ToolSchema.object(
     properties: {
       'sheet_id': ToolSchema.string('Identifier of the sheet.'),
@@ -58,13 +60,18 @@ AssistantTool readRows(WorkbookToolContext context) => AssistantTool(
 
     final returnedRows = <Map<String, Object?>>[];
     int? nextRowNumber;
+    // In the order of a view, a row number does not tell where to resume.
+    var rowsInViewNotReturned = 0;
     for (final row in candidateRows) {
       final rowNumber = row.position + 1;
       if (!readsTheView && rowNumber < firstRowNumber) continue;
       if (row.isEmpty && !includesEmptyRows) continue;
       if (returnedRows.length == rowLimit) {
-        // In the order of a view, a row number does not tell where to resume.
-        if (!readsTheView) nextRowNumber = rowNumber;
+        if (readsTheView) {
+          rowsInViewNotReturned++;
+          continue;
+        }
+        nextRowNumber = rowNumber;
         break;
       }
       returnedRows.add({
@@ -89,6 +96,7 @@ AssistantTool readRows(WorkbookToolContext context) => AssistantTool(
       'rows': returnedRows,
       'row_count': reading.rows.length,
       'next_row': ?nextRowNumber,
+      if (rowsInViewNotReturned > 0) 'rows_not_returned': rowsInViewNotReturned,
       'calc_cells': [
         for (final column in reading.columns)
           for (final MapEntry(key: lineIndex, value: content)

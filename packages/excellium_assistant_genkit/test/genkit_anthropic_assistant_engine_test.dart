@@ -64,11 +64,12 @@ void main() {
       apiKey: apiKey,
       confirm: confirm ?? agree,
     ))
-      switch (event) {
+      ?switch (event) {
         AssistantTextDelta(:final text) => 'text: $text',
         AssistantToolStarted(:final tool) => 'started: ${tool.name}',
         AssistantToolFinished(:final tool, :final outcome) =>
           '${outcome.name}: ${tool.name}',
+        AssistantUsageUpdated() => null,
       },
   ];
 

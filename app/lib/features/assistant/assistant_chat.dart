@@ -100,6 +100,20 @@ class ChosenAssistantModel extends Notifier<AssistantModel> {
   void choose(AssistantModel model) => state = model;
 }
 
+/// Only kept for the session. Each model starts on its own default.
+final chosenAssistantEffortProvider =
+    NotifierProvider<ChosenAssistantEffort, AssistantEffort?>(
+      ChosenAssistantEffort.new,
+    );
+
+class ChosenAssistantEffort extends Notifier<AssistantEffort?> {
+  @override
+  AssistantEffort? build() =>
+      ref.watch(chosenAssistantModelProvider).defaultEffort;
+
+  void choose(AssistantEffort effort) => state = effort;
+}
+
 @immutable
 sealed class ChatEntry {
   const ChatEntry();
@@ -116,15 +130,36 @@ final class UserMessage extends ChatEntry {
 final class AssistantReply extends ChatEntry {
   const AssistantReply({
     this.parts = const [],
+    this.requests = const [],
     this.isInProgress = false,
     this.failure,
   });
 
   final List<ReplyPart> parts;
+
+  /// What each request of the reply consumed. Empty for a reply saved before
+  /// tokens were counted.
+  final List<AssistantRequestUsage> requests;
   final bool isInProgress;
 
   /// Set when the reply stopped before its end.
   final AssistantFailure? failure;
+
+  AssistantTokenUsage get tokens => requests.fold(
+    const AssistantTokenUsage(),
+    (total, request) => total + request.tokens,
+  );
+
+  AssistantReply copyWith({
+    List<ReplyPart>? parts,
+    List<AssistantRequestUsage>? requests,
+    AssistantFailure? failure,
+  }) => AssistantReply(
+    parts: parts ?? this.parts,
+    requests: requests ?? this.requests,
+    isInProgress: isInProgress,
+    failure: failure ?? this.failure,
+  );
 
   /// As it stays once nothing more will come.
   AssistantReply get ended => AssistantReply(
@@ -136,6 +171,7 @@ final class AssistantReply extends ChatEntry {
         else
           part,
     ],
+    requests: requests,
     failure: failure,
   );
 }
@@ -188,6 +224,11 @@ final class AssistantChatState {
   /// What the running tool waits for the user to agree to, if anything. The
   /// reply does not go on until [AssistantChat.answerConfirmation].
   final ToolConfirmation? pendingConfirmation;
+
+  AssistantTokenUsage get tokens => entries.whereType<AssistantReply>().fold(
+    const AssistantTokenUsage(),
+    (total, reply) => total + reply.tokens,
+  );
 }
 
 final assistantChatProvider =
@@ -421,13 +462,12 @@ class AssistantChat extends Notifier<AssistantChatState> {
             ),
             apiKey: apiKey,
             confirm: _askTheUser,
+            effort: ref.read(chosenAssistantEffortProvider),
           )
           .listen(
             _onReplyEvent,
             onError: (Object error) => _updateReply(
-              (reply) => AssistantReply(
-                parts: reply.parts,
-                isInProgress: true,
+              (reply) => reply.copyWith(
                 failure: error is AssistantFailure
                     ? error
                     : AssistantFailure(
@@ -454,6 +494,7 @@ class AssistantChat extends Notifier<AssistantChatState> {
   void _onReplyEvent(AssistantEvent event) {
     _updateReply((reply) {
       final parts = [...reply.parts];
+      final requests = [...reply.requests];
       switch (event) {
         case AssistantTextDelta(:final text):
           if (parts.lastOrNull case ReplyText(text: final written)) {
@@ -480,12 +521,14 @@ class AssistantChat extends Notifier<AssistantChatState> {
               },
             );
           }
+        case AssistantUsageUpdated(:final requestIndex, :final usage):
+          if (requestIndex < requests.length) {
+            requests[requestIndex] = usage;
+          } else {
+            requests.add(usage);
+          }
       }
-      return AssistantReply(
-        parts: parts,
-        isInProgress: true,
-        failure: reply.failure,
-      );
+      return reply.copyWith(parts: parts, requests: requests);
     });
   }
 

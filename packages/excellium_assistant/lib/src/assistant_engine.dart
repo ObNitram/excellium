@@ -1,6 +1,7 @@
 import 'package:meta/meta.dart';
 
 import 'assistant_tool.dart';
+import 'token_usage.dart';
 import 'tool_call.dart';
 
 /// Port of the model that drives the assistant.
@@ -28,13 +29,25 @@ abstract interface class AssistantEngine {
 
 @immutable
 final class AssistantModel {
-  const AssistantModel({required this.id, required this.label});
+  const AssistantModel({
+    required this.id,
+    required this.label,
+    this.efforts = const [],
+    this.defaultEffort,
+  });
 
   /// As the provider names it.
   final String id;
 
   /// As the user reads it.
   final String label;
+
+  /// From the lowest to the highest. Empty for a model whose effort cannot be
+  /// set.
+  final List<AssistantEffort> efforts;
+
+  /// The provider's own default. `null` when [efforts] is empty.
+  final AssistantEffort? defaultEffort;
 
   @override
   bool operator ==(Object other) =>
@@ -44,6 +57,9 @@ final class AssistantModel {
   int get hashCode => Object.hash(id, label);
 }
 
+/// How much the model thinks, and how many steps it takes, before it answers.
+enum AssistantEffort { low, medium, high, veryHigh, maximum }
+
 /// Remembers what was said, tool calls included, from one message to the next.
 abstract interface class AssistantConversation {
   /// The reply to [message], as it is produced. The model may call tools along
@@ -51,7 +67,8 @@ abstract interface class AssistantConversation {
   ///
   /// [apiKey] is given with each message rather than once: the user may
   /// replace a rejected key and go on with the same conversation. [confirm]
-  /// asks the user before a tool that wants their agreement.
+  /// asks the user before a tool that wants their agreement. [effort] may
+  /// change from one message to the next; `null` leaves it to the model.
   ///
   /// The stream ends with an [AssistantFailure] error when the reply could not
   /// be completed. Cancelling the subscription stops the reply; what the tools
@@ -60,6 +77,7 @@ abstract interface class AssistantConversation {
     String message, {
     required String apiKey,
     required ConfirmToolCall confirm,
+    AssistantEffort? effort,
   });
 
   /// Everything said so far, tool calls included, in a form that only the
@@ -91,6 +109,16 @@ final class AssistantToolFinished extends AssistantEvent {
 
   final AssistantTool tool;
   final ToolCallOutcome outcome;
+}
+
+/// What a request of the reply consumes. Comes when the request starts being
+/// answered and again when it ends, replacing what was known of it.
+final class AssistantUsageUpdated extends AssistantEvent {
+  const AssistantUsageUpdated(this.requestIndex, this.usage);
+
+  /// From 0, in the order of the requests of the reply.
+  final int requestIndex;
+  final AssistantRequestUsage usage;
 }
 
 enum AssistantFailureKind {
