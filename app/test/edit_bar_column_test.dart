@@ -348,6 +348,36 @@ void main() {
       expect(await book.cell(0, 'Tâche'), CategoryValue.single('Refonte'));
     }, variant: linux);
 
+    testWidgets('une saisie en cours que le nouveau type effacerait est '
+        'comptée dans la question', (tester) async {
+      final column = await book.column('Tâche');
+      for (final (index, row) in (await book.rows()).indexed) {
+        await book.store.rows.setCell(
+          row.id,
+          column.id,
+          TextValue('${index + 1}'),
+        );
+      }
+      await open(tester, select: 'A1');
+      await tester.enterText(barField(), 'abc');
+      await click(tester, typeButton);
+      await click(tester, inPanel('Nombre'));
+
+      expect(
+        find.text(
+          'Une valeur sur 3 ne peut pas être convertie en Nombre : elle sera '
+          'effacée. Ctrl+Z annule le changement.',
+        ),
+        findsOne,
+      );
+
+      await click(tester, find.text('Annuler'));
+      // The entry was saved before the question, as when leaving the cell.
+      expect(await book.cell(0, 'Tâche'), const TextValue('abc'));
+      expect((await book.column('Tâche')).type, ColumnType.text);
+      expect(panel, findsOne);
+    }, variant: linux);
+
     testWidgets('une saisie refusée est abandonnée', (tester) async {
       await open(tester, select: await at('Budget'));
       await tester.enterText(barField(), 'abc');

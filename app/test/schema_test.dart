@@ -1004,6 +1004,35 @@ void main() {
       expect((await book.column('Budget')).type, ColumnType.number);
     });
 
+    testWidgets('un type qui effacerait des valeurs demande confirmation ; '
+        '« Annuler » revient au choix des types', (tester) async {
+      await open(tester);
+
+      await tester.tap(inTable('Tâches', 'Texte'));
+      await tester.pumpAndSettle();
+      await tester.tap(inDialog('Nombre'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Changer le type de « Tâche » en Nombre ?'),
+        findsOneWidget,
+      );
+      expect(
+        find.text(
+          'Aucune des 3 valeurs de la colonne ne peut être convertie en '
+          'Nombre : elles seront effacées. Ctrl+Z annule le changement.',
+        ),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.text('Annuler'));
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsOneWidget);
+      expect(inDialog('Type de la colonne « Tâche »'), findsOneWidget);
+      expect((await book.column('Tâche')).type, ColumnType.text);
+      expect(await book.cell(0, 'Tâche'), const TextValue('Maquette'));
+      expect(inTable('Tâches', 'Texte'), findsOneWidget);
+    });
+
     testWidgets('choisir Référence garde la boîte ouverte pour lier la '
         'colonne, et le lien apparaît', (tester) async {
       await open(tester);
