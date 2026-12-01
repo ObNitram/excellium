@@ -161,6 +161,8 @@ Tant qu'aucune table n'a été déplacée, le placement est calculé (`app/lib/f
 
 Un panneau à droite du classeur (bouton « Assistant » de la barre de titre, ou menu Assistant) permet de demander à un modèle d'Anthropic de décrire le classeur ou de le modifier. Le modèle ne voit et ne change le classeur qu'à travers des outils ; il les appelle autant de fois qu'il le faut, puis répond.
 
+Le bord gauche du panneau se fait glisser pour régler sa largeur, entre 280 px et 70 % de la fenêtre ; un double-clic sur ce bord rétablit la largeur par défaut. La largeur choisie est gardée le temps de la session.
+
 - Les demandes partent de l'ordinateur de l'utilisateur vers l'API d'Anthropic, avec sa propre clé : il n'y a pas de serveur intermédiaire.
 - Les outils passent par `WorkbookService`, comme l'interface : les règles du classeur s'appliquent au modèle, et tout ce qu'il change pendant une réponse s'annule d'un seul Ctrl+Z.
 - Un outil ne fait jamais échouer la réponse : une valeur refusée ou un identifiant inconnu est expliqué au modèle, qui corrige son appel.

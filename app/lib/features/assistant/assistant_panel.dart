@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:excellium_assistant/excellium_assistant.dart';
+import 'package:flutter/gestures.dart' show DragStartBehavior;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -17,27 +18,80 @@ import 'assistant_chat.dart';
 import 'assistant_failure_text.dart';
 import 'assistant_history_button.dart';
 
-/// The conversation with the assistant, on the right of the workbook.
+/// The conversation with the assistant, on the right of the workbook. Its
+/// left edge is dragged to set its width; a double-click on the edge restores
+/// the default width.
 class AssistantPanel extends ConsumerWidget {
   const AssistantPanel({super.key});
 
-  static const double _widestWidth = 380;
+  static const double _defaultWidth = 380;
 
-  /// In a narrow window, the workbook keeps more than half of the width.
-  static const double _largestShareOfTheWindow = 0.45;
+  /// In a narrow window, the workbook keeps more than half of the width, as
+  /// long as the user did not choose otherwise.
+  static const double _largestDefaultShareOfTheWindow = 0.45;
+
+  /// However far the edge is dragged, the workbook stays in sight.
+  static const double _largestChosenShareOfTheWindow = 0.7;
+
+  /// Below it, the header and the message field no longer fit.
+  static const double _narrowestChosenWidth = 280;
+
+  /// Where the pointer grabs the edge, inside the panel.
+  static const double _edgeGripWidth = 6;
+
+  static double _widthIn(double windowWidth, {required double? chosenWidth}) {
+    if (chosenWidth == null) {
+      return math.min(
+        _defaultWidth,
+        windowWidth * _largestDefaultShareOfTheWindow,
+      );
+    }
+    final widest = windowWidth * _largestChosenShareOfTheWindow;
+    final narrowest = math.min(_narrowestChosenWidth, widest);
+    return math.max(narrowest, math.min(chosenWidth, widest));
+  }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final apiKey = ref.watch(anthropicApiKeyProvider);
     final chat = ref.watch(assistantChatProvider);
+    final windowWidth = MediaQuery.sizeOf(context).width;
+    final width = _widthIn(
+      windowWidth,
+      chosenWidth: ref.watch(assistantPanelWidthProvider),
+    );
     return LinedBox(
-      width: math.min(
-        _widestWidth,
-        MediaQuery.sizeOf(context).width * _largestShareOfTheWindow,
-      ),
+      width: width,
       color: AppColors.surface,
       edges: const [Edges(left: Line(AppColors.headerLine))],
-      child: Column(
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          _content(apiKey, chat),
+          Positioned(
+            left: 0,
+            top: 0,
+            bottom: 0,
+            width: _edgeGripWidth,
+            child: _EdgeGrip(
+              panelWidth: width,
+              // What is kept is what the window allows: a width asked far
+              // beyond would come back when the window grows.
+              onDragged: (askedWidth) => ref
+                  .read(assistantPanelWidthProvider.notifier)
+                  .choose(_widthIn(windowWidth, chosenWidth: askedWidth)),
+              onDoubleTap: ref
+                  .read(assistantPanelWidthProvider.notifier)
+                  .backToDefault,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _content(AsyncValue<String?> apiKey, AssistantChatState chat) =>
+      Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           const PixelHeight(child: _Header()),
@@ -63,6 +117,88 @@ class AssistantPanel extends ConsumerWidget {
           ),
           if (apiKey.value != null) const _MessageField(),
         ],
+      );
+}
+
+/// The left edge of the panel, which the pointer drags sideways.
+class _EdgeGrip extends StatefulWidget {
+  const _EdgeGrip({
+    required this.panelWidth,
+    required this.onDragged,
+    required this.onDoubleTap,
+  });
+
+  final double panelWidth;
+
+  /// With the width the pointer asks for, which may be beyond what the window
+  /// allows.
+  final ValueChanged<double> onDragged;
+  final VoidCallback onDoubleTap;
+
+  @override
+  State<_EdgeGrip> createState() => _EdgeGripState();
+}
+
+class _EdgeGripState extends State<_EdgeGrip> {
+  bool _hovered = false;
+
+  /// Where the pointer and the width were when the edge was grabbed: the edge
+  /// then follows the pointer, even after it went past a limit and came back.
+  ({double pointerX, double panelWidth})? _grab;
+
+  void _release() {
+    if (_grab != null) setState(() => _grab = null);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      container: true,
+      label: 'Régler la largeur de l\'assistant',
+      child: MouseRegion(
+        cursor: SystemMouseCursors.resizeColumn,
+        onEnter: (_) => setState(() => _hovered = true),
+        onExit: (_) => setState(() => _hovered = false),
+        // Resizing the panel leaves the message, or the cell, being typed as
+        // it is: on desktop, a click anywhere else would take the focus away
+        // from its field.
+        child: TextFieldTapRegion(
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            // The edge moves as far as the pointer since it was pressed, not
+            // since the drag was recognized.
+            dragStartBehavior: DragStartBehavior.down,
+            onHorizontalDragStart: (details) => setState(
+              () => _grab = (
+                pointerX: details.globalPosition.dx,
+                panelWidth: widget.panelWidth,
+              ),
+            ),
+            onHorizontalDragUpdate: (details) {
+              final grab = _grab;
+              if (grab == null) return;
+              // The panel is on the right: dragging to the left widens it.
+              widget.onDragged(
+                grab.panelWidth + grab.pointerX - details.globalPosition.dx,
+              );
+            },
+            onHorizontalDragEnd: (_) => _release(),
+            onHorizontalDragCancel: _release,
+            onDoubleTap: widget.onDoubleTap,
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: SizedBox(
+                width: 3,
+                height: double.infinity,
+                child: ColoredBox(
+                  color: _hovered || _grab != null
+                      ? AppColors.accent
+                      : Colors.transparent,
+                ),
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }
