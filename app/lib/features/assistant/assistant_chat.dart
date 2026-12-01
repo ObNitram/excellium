@@ -248,15 +248,27 @@ class AssistantChat extends Notifier<AssistantChatState> {
     );
   }
 
+  /// Removes a conversation from the history for good. The one on screen goes
+  /// with it: the panel starts a new one.
+  Future<void> deleteConversation(AssistantConversationId id) async {
+    if (id == state.conversationId) {
+      // The reply being written is not saved first: what is deleted right
+      // after is not worth writing.
+      _leaveShownConversation(keepInHistory: false);
+      state = const AssistantChatState();
+    }
+    await ref.read(storeProvider).assistantConversations.deleteConversation(id);
+  }
+
   /// Ends the reply being written, if there is one, and keeps what there is of
-  /// it in the history.
-  void _leaveShownConversation() {
+  /// it in the history unless [keepInHistory] is false.
+  void _leaveShownConversation({bool keepInHistory = true}) {
     final wasReplying = state.isReplying;
     _endReply();
     // The reply belongs to the conversation that is left: what remains of
     // `send` must not touch the next one.
     _replyEnd = null;
-    if (wasReplying) {
+    if (wasReplying && keepInHistory) {
       state = AssistantChatState(
         entries: [
           for (final entry in state.entries)

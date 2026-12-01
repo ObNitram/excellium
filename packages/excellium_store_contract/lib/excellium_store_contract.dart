@@ -991,6 +991,72 @@ void runStoreContractTests(
         await seen;
       });
 
+      test('supprimer une conversation la retire pour de bon, et elle '
+          'seule', () async {
+        final kept = conversation('a', lastMessageAt: DateTime(2026, 12, 1));
+        await store.assistantConversations.saveConversation(kept);
+        await store.assistantConversations.saveConversation(
+          conversation('b', lastMessageAt: DateTime(2026, 12, 2)),
+        );
+
+        await store.assistantConversations.deleteConversation(
+          const AssistantConversationId('b'),
+        );
+
+        expect(await listedIds(), ['a']);
+        expect(
+          await store.assistantConversations.getConversation(
+            const AssistantConversationId('b'),
+          ),
+          isNull,
+        );
+        expect(
+          await store.assistantConversations.getConversation(kept.summary.id),
+          kept,
+        );
+      });
+
+      test('supprimer une conversation inconnue ne change rien', () async {
+        await store.assistantConversations.saveConversation(conversation('a'));
+
+        await store.assistantConversations.deleteConversation(
+          const AssistantConversationId('inconnue'),
+        );
+
+        expect(await listedIds(), ['a']);
+      });
+
+      test('watchConversations émet après une suppression', () async {
+        await store.assistantConversations.saveConversation(
+          conversation('a', lastMessageAt: DateTime(2026, 12, 1)),
+        );
+        await store.assistantConversations.saveConversation(
+          conversation('b', lastMessageAt: DateTime(2026, 12, 2)),
+        );
+
+        final ids = store.assistantConversations.watchConversations().map(
+          (summaries) => [for (final summary in summaries) summary.id.value],
+        );
+        final seen = expectLater(ids, emitsThrough(equals(['a'])));
+        await store.assistantConversations.deleteConversation(
+          const AssistantConversationId('b'),
+        );
+        await seen;
+      });
+
+      test('restaurer un instantané ne fait pas revenir une conversation '
+          'supprimée depuis', () async {
+        await store.assistantConversations.saveConversation(conversation('a'));
+        final snapshot = await store.snapshot();
+
+        await store.assistantConversations.deleteConversation(
+          const AssistantConversationId('a'),
+        );
+        await store.restore(snapshot);
+
+        expect(await listedIds(), isEmpty);
+      });
+
       test('restaurer un instantané du classeur laisse les conversations '
           'telles qu\'elles sont', () async {
         await store.sheets.createSheet(name: 'Feuille');

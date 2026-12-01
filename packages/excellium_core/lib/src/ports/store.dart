@@ -117,6 +117,9 @@ abstract interface class AssistantConversationRepository {
 
   /// Adds the conversation, or replaces what was saved of it.
   Future<void> saveConversation(SavedAssistantConversation conversation);
+
+  /// For good: nothing brings it back. Does nothing if it was never saved.
+  Future<void> deleteConversation(AssistantConversationId id);
 }
 
 /// Its content is specific to each storage engine: only the store that took it,

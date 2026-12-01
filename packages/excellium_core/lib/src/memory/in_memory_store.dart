@@ -438,6 +438,11 @@ final class _AssistantConversations implements AssistantConversationRepository {
     _store._assistantConversations[conversation.summary.id] = conversation;
     _store._notify();
   }
+
+  @override
+  Future<void> deleteConversation(AssistantConversationId id) async {
+    if (_store._assistantConversations.remove(id) != null) _store._notify();
+  }
 }
 
 final class _MemorySnapshot implements WorkbookSnapshot {
