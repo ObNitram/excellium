@@ -8,12 +8,14 @@ import '../../shared/app_icons.dart';
 import '../../shared/app_ink_well.dart';
 import '../../shared/controls.dart';
 import '../../shared/drag_data.dart';
+import '../../shared/popover.dart';
 import '../../shared/providers.dart';
 import '../columns/delete_category.dart';
 import '../formulas/formula_text.dart';
 import '../grid/cell_format.dart';
 import '../grid/column_type_ui.dart';
 import '../grid/grid_providers.dart';
+import '../grid/sheet_grid.dart';
 import '../views/view_providers.dart';
 
 /// A single-category column provides the steps, and each row becomes a card in
@@ -88,6 +90,18 @@ class KanbanBoard extends ConsumerWidget {
       if (titleColumn != null) {
         selectionNotifier.select(created.id, titleColumn.id);
       }
+    }
+
+    // The row of the card, selected in the grid layout of this sheet.
+    void showInGrid(SheetRow row) {
+      ref
+          .read(viewSpecProvider(sheet.id).notifier)
+          .setLayout(const ViewLayout.grid());
+      final shownColumn = titleColumn ?? columns.firstOrNull;
+      if (shownColumn != null) {
+        selectionNotifier.select(row.id, shownColumn.id);
+      }
+      ref.read(rowToRevealProvider.notifier).reveal(row.id);
     }
 
     int hiddenIn(String step) =>
@@ -166,6 +180,8 @@ class KanbanBoard extends ConsumerWidget {
                               : () => ref
                                     .read(selectionProvider.notifier)
                                     .select(row.id, titleColumn!.id),
+                          onShowInGrid: () => showInGrid(row),
+                          onDelete: () => deleteRow(context, ref, row),
                         ),
                   ],
                 ),
@@ -635,13 +651,17 @@ class _InlineField extends StatelessWidget {
   }
 }
 
-class _Card extends StatelessWidget {
+/// A right click opens its menu, where the pointer is: show the row in the
+/// grid, or delete it.
+class _Card extends StatefulWidget {
   const _Card({
     required this.row,
     required this.title,
     required this.fields,
     required this.selected,
     required this.onTap,
+    required this.onShowInGrid,
+    required this.onDelete,
   });
 
   final SheetRow row;
@@ -649,9 +669,26 @@ class _Card extends StatelessWidget {
   final List<({AppIconData icon, String text})> fields;
   final bool selected;
   final VoidCallback? onTap;
+  final VoidCallback onShowInGrid;
+  final VoidCallback onDelete;
+
+  /// Two entries and the padding of the panel: known in advance, so that the
+  /// menu opens above the pointer at the bottom of the window.
+  static const double _menuHeight = 2 * 36 + 2 * Popover.padding + 2;
+
+  @override
+  State<_Card> createState() => _CardState();
+}
+
+class _CardState extends State<_Card> {
+  final _menu = PopoverController();
 
   @override
   Widget build(BuildContext context) {
+    final row = widget.row;
+    final title = widget.title;
+    final fields = widget.fields;
+    final selected = widget.selected;
     // The selected card is surrounded by a 2 px ring, drawn around it without
     // changing its size; the others have a light shadow.
     final card = Container(
@@ -703,20 +740,65 @@ class _Card extends StatelessWidget {
         ],
       ),
     );
-    return Draggable<RowDrag>(
-      data: RowDrag(row.id),
-      feedback: Material(
-        elevation: 6,
-        borderRadius: BorderRadius.circular(8),
-        child: card,
-      ),
-      childWhenDragging: Opacity(opacity: 0.4, child: card),
-      child: Semantics(
-        button: true,
-        selected: selected,
-        label: 'Carte $title',
-        child: AppInkWell(onTap: onTap, child: card),
-      ),
+    return Stack(
+      children: [
+        Draggable<RowDrag>(
+          data: RowDrag(row.id),
+          feedback: Material(
+            elevation: 6,
+            borderRadius: BorderRadius.circular(8),
+            child: card,
+          ),
+          childWhenDragging: Opacity(opacity: 0.4, child: card),
+          child: Semantics(
+            button: true,
+            selected: selected,
+            label: 'Carte $title',
+            child: AppInkWell(
+              onTap: widget.onTap,
+              onSecondaryTapUp: (details) =>
+                  _menu.openAt(details.globalPosition),
+              child: card,
+            ),
+          ),
+        ),
+        // The menu opens where the pointer is. Its button is nothing: the
+        // card is not part of the menu, and a click on it closes the menu like
+        // a click anywhere else.
+        Positioned(
+          left: 0,
+          top: 0,
+          child: Popover(
+            controller: _menu,
+            width: 220,
+            height: _Card._menuHeight,
+            anchorBuilder: (context, toggle, isOpen) => const SizedBox.shrink(),
+            panelBuilder: (context, close) => Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                PanelItem(
+                  icon: AppIcons.grid,
+                  label: 'Afficher dans la grille',
+                  onTap: () {
+                    close();
+                    widget.onShowInGrid();
+                  },
+                ),
+                PanelItem(
+                  icon: AppIcons.delete,
+                  label: 'Supprimer la carte',
+                  danger: true,
+                  onTap: () {
+                    close();
+                    widget.onDelete();
+                  },
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

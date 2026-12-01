@@ -89,6 +89,25 @@ class _SheetGridState extends ConsumerState<SheetGrid> {
     super.dispose();
   }
 
+  /// Scrolls just enough for the row that lies [top] below the first one, and
+  /// is [height] tall, to be in view.
+  void _bringRowIntoView(double top, double height) {
+    if (!_rowsScroll.hasClients) return;
+    final position = _rowsScroll.position;
+    final bottom = top + height;
+    final double target;
+    if (top < position.pixels) {
+      target = top;
+    } else if (bottom > position.pixels + position.viewportDimension) {
+      target = bottom - position.viewportDimension;
+    } else {
+      return;
+    }
+    position.jumpTo(
+      target.clamp(position.minScrollExtent, position.maxScrollExtent),
+    );
+  }
+
   void _follow(ScrollController from, ScrollController to) {
     if (_syncing || !from.hasClients || !to.hasClients) return;
     final offset = from.offset.clamp(0.0, to.position.maxScrollExtent);
@@ -158,6 +177,58 @@ class _SheetGridState extends ConsumerState<SheetGrid> {
         for (final row in rows) _RowItem(row),
       const _TailItem(),
     ];
+
+    double extentOf(_TableListItem item) => switch (item) {
+      _RowItem(:final row) => heightOf(row),
+      _GroupItem(:final first) =>
+        (first ? 0 : snap(GroupHeader.gap)) + snap(GroupHeader.height),
+      _GroupAddItem() => snap(GroupAddRow.height),
+      _TailItem() => 0,
+    };
+
+    if (ref.watch(rowToRevealProvider) case final rowId?) {
+      var top = 0.0;
+      double? height;
+      for (final item in items) {
+        if (item case _RowItem(:final row) when row.id == rowId) {
+          height = heightOf(row);
+          break;
+        }
+        top += extentOf(item);
+      }
+      // The row of a folded group is not among the items: its group is
+      // unfolded first, and the row is brought into view at the next build.
+      final foldedGroupThatHoldsIt = height != null || !grouped
+          ? null
+          : groups
+                .where(
+                  (group) =>
+                      collapsed.contains(
+                        CollapsedGroups.idOf(groupColumn, group),
+                      ) &&
+                      group.rows.any((row) => row.id == rowId),
+                )
+                .firstOrNull;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        if (foldedGroupThatHoldsIt != null) {
+          ref
+              .read(collapsedGroupsProvider.notifier)
+              .unfold(groupColumn!, foldedGroupThatHoldsIt);
+          return;
+        }
+        ref.read(rowToRevealProvider.notifier).done();
+        final rowHeight = height;
+        if (rowHeight == null) return;
+        _bringRowIntoView(top, rowHeight);
+        // Rows are laid out as they come into view, and how far the list
+        // scrolls is only estimated until then: once there, the estimate is
+        // better, and the row is brought into view again if it was missed.
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _bringRowIntoView(top, rowHeight);
+        });
+      });
+    }
 
     Widget tail() {
       String? notice;

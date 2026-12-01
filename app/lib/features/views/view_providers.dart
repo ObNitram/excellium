@@ -204,6 +204,9 @@ class CollapsedGroups extends Notifier<Set<String>> {
     final id = idOf(column, group);
     state = state.contains(id) ? ({...state}..remove(id)) : {...state, id};
   }
+
+  void unfold(ColumnDef column, RowGroup group) =>
+      state = {...state}..remove(idOf(column, group));
 }
 
 /// Steps of a kanban or date of a calendar. Without a valid choice, the first

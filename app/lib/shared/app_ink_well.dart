@@ -12,6 +12,7 @@ class AppInkWell extends InkWell {
     super.child,
     super.onTap,
     super.onSecondaryTap,
+    super.onSecondaryTapUp,
     super.borderRadius,
     super.hoverColor,
     super.mouseCursor = WidgetStateMouseCursor.clickable,

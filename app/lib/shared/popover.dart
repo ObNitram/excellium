@@ -65,6 +65,10 @@ class PopoverController {
   /// Opens the panel, or closes it when it is open. Does nothing while no
   /// [Popover] is given this controller.
   void toggle() => _popover?._toggle();
+
+  /// Opens the panel where the pointer is, in the coordinates of the window,
+  /// rather than under its button: the menu of a right click.
+  void openAt(Offset globalPosition) => _popover?._openAt(globalPosition);
 }
 
 class _PopoverState extends State<Popover> {
@@ -88,7 +92,20 @@ class _PopoverState extends State<Popover> {
 
   void _toggle() => _controller.isShowing ? _close() : _open();
 
-  void _open() {
+  /// `null` when the panel is attached to its button.
+  Offset? _openedAtPointer;
+
+  /// Opens the panel at [globalPosition], or moves it there when it is open.
+  void _openAt(Offset globalPosition) {
+    if (_controller.isShowing) {
+      setState(() => _openedAtPointer = globalPosition);
+    } else {
+      _open(atPointer: globalPosition);
+    }
+  }
+
+  void _open({Offset? atPointer}) {
+    _openedAtPointer = atPointer;
     _previouslyFocusedNode = FocusManager.instance.primaryFocus;
     setState(_controller.show);
     // The panel takes the focus, so that Escape closes it even if it holds no
@@ -158,6 +175,73 @@ class _PopoverState extends State<Popover> {
         top - needed >= 0;
   }
 
+  /// Nothing covers the rest of the screen: a click outside the panel and its
+  /// button closes it, and still reaches its target.
+  Widget _buildPanel() => _insideEnclosingPopovers(
+    TapRegion(
+      groupId: this,
+      onTapOutside: (_) => _close(),
+      child: CallbackShortcuts(
+        bindings: {const SingleActivator(LogicalKeyboardKey.escape): _close},
+        // The panel takes the focus on opening, so that Escape
+        // closes it even if it holds no input field.
+        child: FocusScope(
+          node: _scope,
+          autofocus: true,
+          child: Container(
+            key: const Key('popover-panel'),
+            decoration: BoxDecoration(
+              color: AppColors.surface,
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: AppColors.headerLine),
+              boxShadow: AppShadows.panel,
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: Material(
+              type: MaterialType.transparency,
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  minWidth: widget.width,
+                  maxWidth: widget.width,
+                  maxHeight: 520,
+                ),
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.all(Popover.padding),
+                  child: _PopoverScope(
+                    state: this,
+                    child: Builder(
+                      builder: (context) =>
+                          widget.panelBuilder(context, _close),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+
+  /// The top left corner of a panel opened at [pointer], moved as needed for
+  /// the panel to stay in the window: to the left of the pointer near the
+  /// right edge, above it near the bottom when the height is known.
+  Offset _cornerNear(Offset pointer, Size window) {
+    const windowMargin = 8.0;
+    final left = pointer.dx + widget.width + windowMargin > window.width
+        ? pointer.dx - widget.width
+        : pointer.dx;
+    final height = widget.height;
+    final top =
+        height != null && pointer.dy + height + windowMargin > window.height
+        ? pointer.dy - height
+        : pointer.dy;
+    return Offset(
+      left < windowMargin ? windowMargin : left,
+      top < windowMargin ? windowMargin : top,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return CompositedTransformTarget(
@@ -165,6 +249,23 @@ class _PopoverState extends State<Popover> {
       child: OverlayPortal(
         controller: _controller,
         overlayChildBuilder: (overlayContext) {
+          // A menu opened by a right click is where the pointer was, in the
+          // coordinates of the window, which the overlay covers.
+          if (_openedAtPointer case final pointer?) {
+            final corner = _cornerNear(
+              pointer,
+              MediaQuery.sizeOf(overlayContext),
+            );
+            return Stack(
+              children: [
+                Positioned(
+                  left: corner.dx,
+                  top: corner.dy,
+                  child: _buildPanel(),
+                ),
+              ],
+            );
+          }
           // Near the right edge of the window, the panel is aligned on the
           // right of the button to stay entirely visible.
           final box = context.findRenderObject();
@@ -191,59 +292,7 @@ class _PopoverState extends State<Popover> {
                 offset: Offset(toLeft ? 0 : widget.dx, above ? -4 : 4),
                 child: Align(
                   alignment: Alignment(horizontal, vertical),
-                  // Nothing covers the rest of the screen: a click outside the
-                  // panel and its button closes it, and still reaches its
-                  // target.
-                  child: _insideEnclosingPopovers(
-                    TapRegion(
-                      groupId: this,
-                      onTapOutside: (_) => _close(),
-                      child: CallbackShortcuts(
-                        bindings: {
-                          const SingleActivator(LogicalKeyboardKey.escape):
-                              _close,
-                        },
-                        // The panel takes the focus on opening, so that Escape
-                        // closes it even if it holds no input field.
-                        child: FocusScope(
-                          node: _scope,
-                          autofocus: true,
-                          child: Container(
-                            key: const Key('popover-panel'),
-                            decoration: BoxDecoration(
-                              color: AppColors.surface,
-                              borderRadius: BorderRadius.circular(8),
-                              border: Border.all(color: AppColors.headerLine),
-                              boxShadow: AppShadows.panel,
-                            ),
-                            clipBehavior: Clip.antiAlias,
-                            child: Material(
-                              type: MaterialType.transparency,
-                              child: ConstrainedBox(
-                                constraints: BoxConstraints(
-                                  minWidth: widget.width,
-                                  maxWidth: widget.width,
-                                  maxHeight: 520,
-                                ),
-                                child: SingleChildScrollView(
-                                  padding: const EdgeInsets.all(
-                                    Popover.padding,
-                                  ),
-                                  child: _PopoverScope(
-                                    state: this,
-                                    child: Builder(
-                                      builder: (context) =>
-                                          widget.panelBuilder(context, _close),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
+                  child: _buildPanel(),
                 ),
               ),
             ],
