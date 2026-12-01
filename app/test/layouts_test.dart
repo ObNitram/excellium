@@ -1,5 +1,8 @@
+import 'package:excellium_app/app/theme.dart';
 import 'package:excellium_app/features/calendar/calendar_view.dart';
 import 'package:excellium_app/features/grid/grid_providers.dart';
+import 'package:excellium_app/features/grid/grid_scrollbar.dart';
+import 'package:excellium_app/features/kanban/kanban_board.dart';
 import 'package:excellium_app/features/views/view_providers.dart';
 import 'package:excellium_core/excellium_core.dart';
 import 'package:flutter/gestures.dart' show PointerDeviceKind, kSecondaryButton;
@@ -65,8 +68,8 @@ void main() {
       // are separated by a non-breaking space.
       expect(find.text('Budget : 1\u00a0200'), findsOneWidget);
       expect(find.text('Échéance : 04/12/2026'), findsOneWidget);
-      // A card is limited to four fields: the following columns are left out.
-      expect(find.textContaining('Responsable : '), findsNothing);
+      // Every displayed column is on the card, the last ones included.
+      expect(find.text('Responsable : Camille Martin'), findsOneWidget);
     });
 
     testWidgets('glisser une carte vers une étape change la catégorie', (
@@ -381,7 +384,8 @@ void main() {
       await openKanban(tester);
       await rightClickAt(tester, tester.getCenter(card('Import CSV')));
 
-      await tester.tap(card('Import CSV'));
+      // On its title: a click on one of its values would select that value.
+      await tester.tap(find.text('Import CSV'));
       await tester.pumpAndSettle();
 
       expect(menu, findsNothing);
@@ -497,6 +501,284 @@ void main() {
       expect(cell('A3'), findsOneWidget);
       expect(container.read(collapsedGroupsProvider), isEmpty);
       expect(container.read(rowToRevealProvider), isNull);
+    });
+  });
+
+  group('valeurs d\'une carte du kanban', () {
+    Future<void> openKanban(
+      WidgetTester tester, {
+      Size size = const Size(1600, 1000),
+    }) async {
+      container = await pumpApp(tester, book.store, size: size);
+      await tester.tap(find.text('Tâches'));
+      await tester.pumpAndSettle();
+      await chooseLayout(tester, 'Kanban');
+    }
+
+    /// On the cards: the edit bar may show the same text.
+    Finder onACard(String value) => find.descendant(
+      of: find.byType(KanbanBoard),
+      matching: find.text(value),
+    );
+
+    /// The background of the line a value is written on.
+    Color? backgroundOf(WidgetTester tester, String value) => tester
+        .widget<Material>(
+          find
+              .ancestor(of: onACard(value), matching: find.byType(Material))
+              .first,
+        )
+        .color;
+
+    Future<void> typeInEditBar(WidgetTester tester, String text) async {
+      await tester.enterText(barField(), text);
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('une carte montre la valeur de chaque colonne affichée, y '
+        'compris celles qui sont vides', (tester) async {
+      await openKanban(tester);
+
+      for (final value in [
+        'Budget : 850',
+        'Étiquettes : Technique',
+        // The box was never ticked: the cell is empty.
+        'Validé : —',
+        'Échéance : 11/12/2026',
+        'Durée : 4\u00a0h\u00a000',
+        'Avancement : 0\u00a0%',
+        'Responsable : Hugo Petit',
+      ]) {
+        expect(find.text(value), findsOneWidget, reason: value);
+      }
+      expect(find.text('Validé : Vrai'), findsNWidgets(2));
+      // "Atelier client" has nobody in charge.
+      expect(find.text('Responsable : —'), findsOneWidget);
+      // The step is the column of the card, not one of its values.
+      expect(find.textContaining('Statut : '), findsNothing);
+    });
+
+    testWidgets('une colonne masquée dans la vue n\'est pas sur les '
+        'cartes', (tester) async {
+      await openKanban(tester);
+      container
+          .read(viewSpecProvider(book.tasks.id).notifier)
+          .setHidden((await book.column('Budget')).id, hidden: true);
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('Budget : '), findsNothing);
+      expect(find.text('Durée : 4\u00a0h\u00a000'), findsOneWidget);
+    });
+
+    testWidgets('un clic sur une valeur sélectionne sa cellule, et la barre '
+        'd\'édition prend la saisie pour la modifier', (tester) async {
+      await openKanban(tester);
+
+      await tester.tap(find.text('Budget : 850'));
+      await tester.pumpAndSettle();
+
+      expect(
+        container.read(selectionProvider),
+        CellSelected(
+          (await book.rows())[1].id,
+          (await book.column('Budget')).id,
+        ),
+      );
+      expect(editReference('Budget:2'), findsOneWidget);
+      expect(tester.widget<TextField>(barField()).focusNode?.hasFocus, isTrue);
+
+      await typeInEditBar(tester, '900');
+      expect(await book.cell(1, 'Budget'), const NumberValue(900));
+      expect(find.text('Budget : 900'), findsOneWidget);
+    });
+
+    testWidgets('une valeur vide se remplit de la même façon', (tester) async {
+      await book.store.rows.setCell(
+        (await book.rows())[2].id,
+        (await book.column('Budget')).id,
+        null,
+      );
+      await openKanban(tester);
+
+      await tester.tap(find.text('Budget : —'));
+      await tester.pumpAndSettle();
+      await typeInEditBar(tester, '42');
+
+      expect(await book.cell(2, 'Budget'), const NumberValue(42));
+      expect(find.text('Budget : 42'), findsOneWidget);
+      expect(find.text('Budget : —'), findsNothing);
+    });
+
+    testWidgets('des catégories se cochent depuis la barre d\'édition', (
+      tester,
+    ) async {
+      await openKanban(tester);
+
+      await tester.tap(find.text('Étiquettes : Technique'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('category-Urgent')));
+      await tester.pumpAndSettle();
+
+      expect(
+        await book.cell(1, 'Étiquettes'),
+        CategoryValue(['Technique', 'Urgent']),
+      );
+      expect(find.text('Étiquettes : Technique, Urgent'), findsOneWidget);
+    });
+
+    testWidgets('la valeur sélectionnée est surlignée sur sa carte, et elle '
+        'seule', (tester) async {
+      await openKanban(tester);
+
+      await tester.tap(find.text('Budget : 850'));
+      await tester.pumpAndSettle();
+
+      expect(backgroundOf(tester, 'Budget : 850'), AppColors.accentTint12);
+      expect(
+        backgroundOf(tester, 'Durée : 4\u00a0h\u00a000'),
+        Colors.transparent,
+      );
+      expect(backgroundOf(tester, 'Import CSV'), Colors.transparent);
+      // The same column on another card is not selected.
+      expect(backgroundOf(tester, 'Budget : 600'), Colors.transparent);
+    });
+
+    testWidgets('un clic sur le titre sélectionne la cellule du titre', (
+      tester,
+    ) async {
+      await openKanban(tester);
+
+      await tester.tap(find.text('Import CSV'));
+      await tester.pumpAndSettle();
+
+      expect(editReference('Tâche:2'), findsOneWidget);
+      expect(backgroundOf(tester, 'Import CSV'), AppColors.accentTint12);
+    });
+
+    testWidgets('un clic droit sur une valeur ouvre le menu de la carte', (
+      tester,
+    ) async {
+      await openKanban(tester);
+
+      await tester.tap(
+        find.text('Budget : 850'),
+        buttons: kSecondaryButton,
+        kind: PointerDeviceKind.mouse,
+      );
+      await tester.pumpAndSettle();
+
+      expect(inPanel('Supprimer la carte'), findsOneWidget);
+      expect(container.read(selectionProvider), isNull);
+    });
+
+    testWidgets('une carte se déplace aussi en la tenant par une valeur', (
+      tester,
+    ) async {
+      await openKanban(tester);
+
+      await dragTo(
+        tester,
+        tester.getCenter(find.text('Budget : 850')),
+        tester.getCenter(find.text('Terminé')) + const Offset(0, 60),
+      );
+
+      expect(await book.cell(1, 'Statut'), CategoryValue.single('Terminé'));
+    });
+  });
+
+  group('défilement du kanban', () {
+    Finder boardScroll(Axis direction) => find.descendant(
+      of: find.byType(KanbanBoard),
+      matching: find.byWidgetPredicate(
+        (widget) =>
+            widget is SingleChildScrollView &&
+            widget.scrollDirection == direction &&
+            widget.controller != null,
+      ),
+    );
+
+    ScrollPosition position(WidgetTester tester, Axis direction) => tester
+        .widget<SingleChildScrollView>(boardScroll(direction))
+        .controller!
+        .position;
+
+    /// A step that holds more cards than a small window is tall.
+    Future<void> openTallBoard(WidgetTester tester) async {
+      final title = await book.column('Tâche');
+      final status = await book.column('Statut');
+      for (var index = 0; index < 6; index++) {
+        await book.service.addRowWith(book.tasks.id, {
+          title.id: TextValue('Carte ${index + 1}'),
+          status.id: CategoryValue.single('À faire'),
+        });
+      }
+      container = await pumpApp(tester, book.store, size: const Size(900, 600));
+      await tester.tap(find.text('Tâches'));
+      await tester.pumpAndSettle();
+      await chooseLayout(tester, 'Kanban');
+    }
+
+    testWidgets('une étape plus haute que la fenêtre ne déborde pas : le '
+        'tableau défile jusqu\'à sa dernière carte', (tester) async {
+      await openTallBoard(tester);
+      expect(tester.takeException(), isNull);
+
+      final vertical = position(tester, Axis.vertical);
+      expect(vertical.maxScrollExtent, greaterThan(0));
+      vertical.jumpTo(vertical.maxScrollExtent);
+      await tester.pumpAndSettle();
+
+      final board = tester.getRect(boardScroll(Axis.vertical));
+      final last = tester.getRect(
+        find.bySemanticsLabel(RegExp('^Carte Carte 6')),
+      );
+      expect(last.bottom, lessThanOrEqualTo(board.bottom));
+      expect(last.top, greaterThanOrEqualTo(board.top));
+    });
+
+    testWidgets('des étapes plus larges que la fenêtre : le tableau défile '
+        'de côté', (tester) async {
+      await openTallBoard(tester);
+
+      final horizontal = position(tester, Axis.horizontal);
+      expect(horizontal.maxScrollExtent, greaterThan(0));
+      horizontal.jumpTo(horizontal.maxScrollExtent);
+      await tester.pumpAndSettle();
+
+      final board = tester.getRect(boardScroll(Axis.vertical));
+      expect(
+        tester.getRect(find.text('Ajouter une étape')).right,
+        lessThanOrEqualTo(board.right),
+      );
+    });
+
+    testWidgets('il a les barres de la grille, dans leurs bandes : le '
+        'tableau s\'arrête où elles commencent', (tester) async {
+      await openTallBoard(tester);
+
+      final bars = find.descendant(
+        of: find.byType(KanbanBoard),
+        matching: find.byType(GridScrollbar),
+      );
+      expect(bars, findsNWidgets(2));
+      final whole = tester.getRect(find.byType(KanbanBoard));
+      final board = tester.getRect(boardScroll(Axis.vertical));
+      expect(board.right, whole.right - GridScrollbar.thickness);
+      expect(board.bottom, whole.bottom - GridScrollbar.thickness);
+    });
+
+    testWidgets('sous les étapes, la zone vide fait encore défiler de '
+        'côté', (tester) async {
+      container = await pumpApp(tester, book.store, size: const Size(900, 900));
+      await tester.tap(find.text('Tâches'));
+      await tester.pumpAndSettle();
+      await chooseLayout(tester, 'Kanban');
+
+      final board = tester.getRect(boardScroll(Axis.vertical));
+      final sideways = tester.getRect(boardScroll(Axis.horizontal));
+      expect(sideways.bottom, board.bottom);
+      expect(position(tester, Axis.vertical).maxScrollExtent, 0);
     });
   });
 

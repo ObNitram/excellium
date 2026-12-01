@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:excellium_core/excellium_core.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -8,6 +10,7 @@ import '../../shared/app_icons.dart';
 import '../../shared/app_ink_well.dart';
 import '../../shared/controls.dart';
 import '../../shared/drag_data.dart';
+import '../../shared/pixel_lines.dart';
 import '../../shared/popover.dart';
 import '../../shared/providers.dart';
 import '../columns/delete_category.dart';
@@ -15,6 +18,7 @@ import '../formulas/formula_text.dart';
 import '../grid/cell_format.dart';
 import '../grid/column_type_ui.dart';
 import '../grid/grid_providers.dart';
+import '../grid/grid_scrollbar.dart';
 import '../grid/sheet_grid.dart';
 import '../views/view_providers.dart';
 
@@ -130,9 +134,7 @@ class KanbanBoard extends ConsumerWidget {
 
     return Container(
       color: AppColors.header,
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.all(16),
+      child: _ScrollingBoard(
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -171,15 +173,20 @@ class KanbanBoard extends ConsumerWidget {
                         _Card(
                           row: row,
                           title: _title(row, titleColumn),
-                          fields: _upToFourOtherValues(ref, row, fieldColumns),
-                          selected:
+                          titleColumnId: titleColumn?.id,
+                          fields: _otherValues(ref, row, fieldColumns),
+                          selectedColumnId:
                               selection is CellSelected &&
-                              selection.rowId == row.id,
-                          onTap: titleColumn == null
-                              ? null
-                              : () => ref
-                                    .read(selectionProvider.notifier)
-                                    .select(row.id, titleColumn!.id),
+                                  selection.rowId == row.id
+                              ? selection.columnId
+                              : null,
+                          // The edit bar takes the input: a card has no field
+                          // of its own to type in.
+                          onValueTap: (columnId) => selectionNotifier.select(
+                            row.id,
+                            columnId,
+                            edit: true,
+                          ),
                           onShowInGrid: () => showInGrid(row),
                           onDelete: () => deleteRow(context, ref, row),
                         ),
@@ -200,48 +207,126 @@ class KanbanBoard extends ConsumerWidget {
     return text.isEmpty ? 'Ligne ${row.position + 1}' : text;
   }
 
-  /// Preceded by the name of their column when it has one.
-  static List<({AppIconData icon, String text})> _upToFourOtherValues(
+  /// One line per displayed column, the hidden ones left out: every value of
+  /// the row can be read on its card, and clicked to change it. A value is
+  /// preceded by the name of its column when it has one; an empty one shows
+  /// which column it would fill.
+  static List<_CardValue> _otherValues(
     WidgetRef ref,
     SheetRow row,
     List<ColumnDef> columns,
-  ) {
-    final fields = <({AppIconData icon, String text})>[];
-    for (final column in columns) {
-      if (fields.length >= 4) break;
-      if (column.type == ColumnType.formula) {
-        final computed = ref
-            .watch(sheetFormulasProvider(row.sheetId))
-            .column(column.id);
-        final number = computed.values[row.id];
-        if (number == null) continue;
-        final name = column.name.trim();
-        final text = formulaValueText(number, computed.unit);
-        fields.add((
-          icon: column.type.icon,
-          text: name.isEmpty ? text : '$name : $text',
-        ));
-        continue;
-      }
-      final value = row[column.id];
-      if (value == null || (value is BoolValue && !value.value)) continue;
-      var text = formatCell(value, column.type);
-      if (value is ReferenceValue) {
-        final target = column.reference?.targetSheetId;
-        final labels = target == null
-            ? const <RowId, String>{}
-            : ref.watch(rowLabelsProvider(target));
-        text = value.rowIds
-            .map((id) => labels[id] ?? 'Ligne supprimée')
-            .join(', ');
-      }
-      final name = column.name.trim();
-      fields.add((
-        icon: column.type.icon,
-        text: name.isEmpty ? text : '$name : $text',
-      ));
+  ) => [
+    for (final column in columns)
+      _cardValue(column, _valueText(ref, row, column)),
+  ];
+
+  static _CardValue _cardValue(ColumnDef column, String text) {
+    final name = column.name.trim();
+    return (
+      columnId: column.id,
+      icon: column.type.icon,
+      text: text.isEmpty
+          ? '${column.label} : —'
+          : (name.isEmpty ? text : '$name : $text'),
+      isEmpty: text.isEmpty,
+    );
+  }
+
+  /// Empty for a cell without a value, and for a formula without a result.
+  static String _valueText(WidgetRef ref, SheetRow row, ColumnDef column) {
+    if (column.type == ColumnType.formula) {
+      final computed = ref
+          .watch(sheetFormulasProvider(row.sheetId))
+          .column(column.id);
+      final number = computed.values[row.id];
+      return number == null ? '' : formulaValueText(number, computed.unit);
     }
-    return fields;
+    final value = row[column.id];
+    if (value is ReferenceValue) {
+      final target = column.reference?.targetSheetId;
+      final labels = target == null
+          ? const <RowId, String>{}
+          : ref.watch(rowLabelsProvider(target));
+      return value.rowIds
+          .map((id) => labels[id] ?? 'Ligne supprimée')
+          .join(', ');
+    }
+    return formatCell(value, column.type);
+  }
+}
+
+/// One value of a row on its card.
+typedef _CardValue = ({
+  ColumnId columnId,
+  AppIconData icon,
+  String text,
+  bool isEmpty,
+});
+
+/// The steps on a board that scrolls both ways, with the scrollbars of the
+/// grid: a step may hold more cards, and a card more values, than the window
+/// is tall.
+class _ScrollingBoard extends StatefulWidget {
+  const _ScrollingBoard({required this.child});
+
+  static const double _padding = 16;
+
+  final Widget child;
+
+  @override
+  State<_ScrollingBoard> createState() => _ScrollingBoardState();
+}
+
+class _ScrollingBoardState extends State<_ScrollingBoard> {
+  final _vertical = ScrollController();
+  final _horizontal = ScrollController();
+
+  @override
+  void dispose() {
+    _vertical.dispose();
+    _horizontal.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return GridScrollbar(
+      axis: Axis.horizontal,
+      controller: _horizontal,
+      // The corner below the vertical bar: the track is as wide as what it
+      // scrolls.
+      afterTrack: SizedBox(
+        width: PixelScale.snap(context, GridScrollbar.thickness),
+      ),
+      child: GridScrollbar(
+        axis: Axis.vertical,
+        controller: _vertical,
+        child: ScrollConfiguration(
+          behavior: GridScrollbar.withoutAutomaticScrollbar(context),
+          child: LayoutBuilder(
+            builder: (context, window) => SingleChildScrollView(
+              controller: _vertical,
+              child: SingleChildScrollView(
+                controller: _horizontal,
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.all(_ScrollingBoard._padding),
+                // At least as tall as the window, so that the board scrolls
+                // sideways from anywhere, below the steps included.
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(
+                    minHeight: math.max(
+                      0,
+                      window.maxHeight - 2 * _ScrollingBoard._padding,
+                    ),
+                  ),
+                  child: widget.child,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 }
 
@@ -657,18 +742,28 @@ class _Card extends StatefulWidget {
   const _Card({
     required this.row,
     required this.title,
+    required this.titleColumnId,
     required this.fields,
-    required this.selected,
-    required this.onTap,
+    required this.selectedColumnId,
+    required this.onValueTap,
     required this.onShowInGrid,
     required this.onDelete,
   });
 
   final SheetRow row;
   final String title;
-  final List<({AppIconData icon, String text})> fields;
-  final bool selected;
-  final VoidCallback? onTap;
+
+  /// `null` when the sheet shows no column but that of the steps.
+  final ColumnId? titleColumnId;
+  final List<_CardValue> fields;
+
+  /// The column of the selected cell when it belongs to this row: the card is
+  /// then the selected one, and the value of that column is highlighted.
+  final ColumnId? selectedColumnId;
+
+  /// A click on a value selects its cell. A click elsewhere on the card
+  /// selects that of the title.
+  final ValueChanged<ColumnId> onValueTap;
   final VoidCallback onShowInGrid;
   final VoidCallback onDelete;
 
@@ -688,12 +783,36 @@ class _CardState extends State<_Card> {
     final row = widget.row;
     final title = widget.title;
     final fields = widget.fields;
-    final selected = widget.selected;
+    final selectedColumnId = widget.selectedColumnId;
+    final selected = selectedColumnId != null;
+    final titleColumnId = widget.titleColumnId;
+    final onTitleTap = titleColumnId == null
+        ? null
+        : () => widget.onValueTap(titleColumnId);
+
+    // Each value is a line that can be clicked, highlighted when its cell is
+    // the selected one.
+    Widget line({
+      required ColumnId? columnId,
+      required VoidCallback? onTap,
+      required Widget child,
+    }) => Material(
+      color: columnId != null && columnId == selectedColumnId
+          ? AppColors.accentTint12
+          : Colors.transparent,
+      borderRadius: BorderRadius.circular(4),
+      child: AppInkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(4),
+        child: Padding(padding: const EdgeInsets.all(4), child: child),
+      ),
+    );
     // The selected card is surrounded by a 2 px ring, drawn around it without
     // changing its size; the others have a light shadow.
     final card = Container(
       width: 252,
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      // With the padding of the lines, the text stays 12 px from the sides.
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
       decoration: BoxDecoration(
         color: AppColors.surface,
         borderRadius: BorderRadius.circular(8),
@@ -703,21 +822,26 @@ class _CardState extends State<_Card> {
             : AppShadows.card,
       ),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text(
-            title,
-            style: const TextStyle(
-              fontSize: 13,
-              height: 1.35,
-              fontWeight: FontWeight.w600,
-              color: AppColors.text,
+          line(
+            columnId: titleColumnId,
+            onTap: onTitleTap,
+            child: Text(
+              title,
+              style: const TextStyle(
+                fontSize: 13,
+                height: 1.35,
+                fontWeight: FontWeight.w600,
+                color: AppColors.text,
+              ),
             ),
           ),
           for (final field in fields)
-            Padding(
-              padding: const EdgeInsets.only(top: 8),
+            line(
+              columnId: field.columnId,
+              onTap: () => widget.onValueTap(field.columnId),
               child: Row(
                 children: [
                   AppIcon(field.icon, size: 12, color: AppColors.textMuted),
@@ -727,10 +851,12 @@ class _CardState extends State<_Card> {
                       field.text,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 12,
                         height: 1.3,
-                        color: AppColors.textSubtle,
+                        color: field.isEmpty
+                            ? AppColors.textMuted
+                            : AppColors.textSubtle,
                       ),
                     ),
                   ),
@@ -755,7 +881,7 @@ class _CardState extends State<_Card> {
             selected: selected,
             label: 'Carte $title',
             child: AppInkWell(
-              onTap: widget.onTap,
+              onTap: onTitleTap,
               onSecondaryTapUp: (details) =>
                   _menu.openAt(details.globalPosition),
               child: card,
