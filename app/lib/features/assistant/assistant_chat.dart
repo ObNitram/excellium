@@ -219,6 +219,14 @@ final class ReplyToolCall extends ReplyPart {
   final ToolCallStatus status;
 }
 
+/// What the provider keeps of a conversation, as far as the next message can
+/// read it: [tokens] of it, at least until [expiresAt], when sent with [effort].
+typedef ConversationCache = ({
+  int tokens,
+  DateTime expiresAt,
+  AssistantEffort? effort,
+});
+
 @immutable
 final class AssistantChatState {
   const AssistantChatState({
@@ -239,22 +247,49 @@ final class AssistantChatState {
   /// reply does not go on until [AssistantChat.answerConfirmation].
   final ToolConfirmation? pendingConfirmation;
 
-  AssistantReply? get lastMeasuredReply => entries
-      .whereType<AssistantReply>()
-      .where((reply) => reply.requests.isNotEmpty)
-      .lastOrNull;
+  /// `null` when nothing of the conversation is known to be in the cache.
+  ConversationCache? get cache {
+    ConversationCache? cache;
+    for (final reply in entries.whereType<AssistantReply>()) {
+      if (reply.requests.isEmpty) continue;
+      cache = reply.wasStopped
+          ? _cacheAfterStopped(reply, cache)
+          : _cacheAfter(reply);
+    }
+    return cache;
+  }
 
-  /// Until when the next message is sure to read the conversation from the
-  /// cache of the provider. `null` when nothing of it is known to be there.
-  DateTime? get cacheExpiresAt {
-    final reply = lastMeasuredReply;
-    if (reply == null) return null;
-    // The model forgets a stopped reply: only its first request read again what
-    // the next message will send.
-    final request = reply.wasStopped
-        ? reply.requests.first
-        : reply.requests.last;
-    return request.cacheExpiresAt;
+  static ConversationCache? _cacheAfter(AssistantReply reply) {
+    final AssistantRequestUsage(:tokens, :cacheExpiresAt) = reply.requests.last;
+    return cacheExpiresAt == null
+        ? null
+        : (
+            tokens: tokens.cacheReadTokens + tokens.cacheWriteTokens,
+            expiresAt: cacheExpiresAt,
+            effort: reply.effort,
+          );
+  }
+
+  /// The model forgets a stopped reply, and what it cached with it. At most,
+  /// its first request read again what the conversation already had there:
+  /// reading less means that it was not found, and that only the tools and the
+  /// instructions were.
+  static ConversationCache? _cacheAfterStopped(
+    AssistantReply reply,
+    ConversationCache? before,
+  ) {
+    final AssistantRequestUsage(:tokens, :cacheExpiresAt) =
+        reply.requests.first;
+    if (before == null ||
+        cacheExpiresAt == null ||
+        tokens.cacheReadTokens < before.tokens) {
+      return before;
+    }
+    return (
+      tokens: before.tokens,
+      expiresAt: cacheExpiresAt,
+      effort: before.effort,
+    );
   }
 
   AssistantTokenUsage get tokens => entries.whereType<AssistantReply>().fold(
