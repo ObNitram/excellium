@@ -55,6 +55,8 @@ lib/
     calendar/          affichage Calendrier
     assistant/         panneau de conversation, clé API, état de la
                        conversation
+    schema/            schéma du classeur : diagramme UML des feuilles et
+                       de leurs liens
 web/                   page d'accueil de la version navigateur, et les deux
                        fichiers dont le stockage a besoin (voir « Dans un
                        navigateur »)
@@ -136,6 +138,18 @@ Une fonction ligne à ligne étend `RowFunction` de la même façon. On peut aus
 ### Changer de moteur de formules
 
 Écrire une classe qui implémente `FormulaEngine` (`evaluate` et `functions`) et la renvoyer depuis `app/lib/bootstrap/formulas.dart`. Le moteur ne connaît ni les feuilles ni les cellules : il reçoit un texte et un `FormulaScope` qui lui donne des séries de nombres, et rend un `FormulaOutcome`. Le cœur (`SheetFormulas`) et l'interface ne changent pas.
+
+## Schéma du classeur
+
+Le bouton « Schéma » de la barre de titre, ou Affichage → Schéma du classeur, remplace les feuilles par un diagramme du classeur vu comme une base de données, dans la notation des diagrammes de classes UML :
+
+- chaque feuille est une table : son nom, puis une ligne par colonne, écrite « nom : type » ;
+- chaque colonne Référence liée à une feuille est une association : un trait part de la colonne et arrive, par une flèche, sur le nom de la table liée. Les multiplicités sont écrites aux deux bouts : `*` du côté de la colonne (plusieurs lignes peuvent viser la même), `0..1` ou `*` du côté de la table liée, selon que la relation est 1 – n ou n – n. Le type de la colonne reprend la table liée et cette multiplicité : « Responsable : Équipe [0..1] » ;
+- une colonne Référence qui n'est pas encore liée reste un simple attribut, « Référence (non liée) ».
+
+Le diagramme est en lecture seule et suit le classeur : il se redessine quand une feuille ou une colonne change, y compris quand c'est l'assistant qui la modifie. On le déplace en le faisant glisser, on le zoome à la molette, par pincement ou avec ses boutons, dont l'un le recadre dans la fenêtre. Un clic sur un onglet ramène à la feuille.
+
+Le placement est calculé (`app/lib/features/schema/schema_layout.dart`) : les tables liées entre elles forment un groupe, disposé en colonnes de gauche à droite, chaque table à gauche de celles qu'elle référence ; les groupes se suivent dans l'ordre des onglets et passent à la ligne comme des mots. La position des tables ne se règle pas à la main et n'est pas enregistrée.
 
 ## Assistant
 
@@ -418,6 +432,7 @@ Fait :
 - dans le kanban, création d'une carte (une ligne) dans une étape et d'une étape (une catégorie de la colonne) ;
 - enregistrer une copie du classeur dans un fichier `.excellium` et ouvrir un tel fichier (menu Fichier) ;
 - persistance SQLite, avec migration du schéma, sur le bureau comme dans un navigateur ;
+- schéma du classeur : diagramme UML en lecture seule des feuilles, de leurs colonnes et des liens entre feuilles (voir « Schéma du classeur ») ;
 - assistant : conversation avec un modèle d'Anthropic qui décrit le classeur, crée, renomme et supprime feuilles, colonnes et lignes, lie une colonne à une autre feuille et remplit ses cellules, modifie et met en forme des cellules, écrit des formules et des cases de calcul, trie, filtre et regroupe la vue ; il tient compte de la sélection et demande confirmation avant de supprimer (voir « Assistant »).
 
 Pas encore fait :
@@ -427,4 +442,5 @@ Pas encore fait :
 - la hauteur d'une ligne ne s'adapte pas à une grande police ou au retour à la ligne : on la règle à la main ;
 - formules : pas de texte, de condition (`Si`) ni de référence d'une case de calcul à une autre ; la hauteur du volet de calcul et les groupes repliés ne sont pas mémorisés d'une session à l'autre ;
 - import et export vers d'autres formats (CSV, tableur) ;
-- assistant : pas d'outil pour déplacer ou masquer des colonnes, changer d'affichage (kanban, calendrier) ni écrire le calcul des lignes de regroupement ; les réponses s'affichent en texte brut.
+- assistant : pas d'outil pour déplacer ou masquer des colonnes, changer d'affichage (kanban, calendrier) ni écrire le calcul des lignes de regroupement ; les réponses s'affichent en texte brut ;
+- schéma du classeur : les tables ne se déplacent pas à la main, et le diagramme ne s'exporte pas en image.

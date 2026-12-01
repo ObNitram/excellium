@@ -12,6 +12,7 @@ import '../../shared/name_field.dart';
 import '../../shared/pixel_lines.dart';
 import '../../shared/popover.dart';
 import '../../shared/providers.dart';
+import '../schema/schema_providers.dart';
 import 'sheet_actions.dart';
 import 'workbook_providers.dart';
 
@@ -25,6 +26,8 @@ class SheetTabs extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final sheets = ref.watch(sheetsProvider).value ?? const [];
     final active = ref.watch(activeSheetProvider);
+    // While the diagram of the workbook is shown, no sheet is on screen.
+    final schemaIsShown = ref.watch(schemaDiagramOpenProvider);
     final service = ref.read(workbookServiceProvider);
 
     void move(SheetId movedId, SheetId targetId) {
@@ -56,7 +59,7 @@ class SheetTabs extends ConsumerWidget {
                       onAcceptWithDetails: (d) => move(d.data.id, sheet.id),
                       builder: (context, candidates, _) => _SheetTab(
                         sheet: sheet,
-                        selected: sheet.id == active?.id,
+                        selected: sheet.id == active?.id && !schemaIsShown,
                         dropping: candidates.isNotEmpty,
                         // A workbook always has at least one sheet.
                         deletable: sheets.length > 1,
@@ -74,6 +77,7 @@ class SheetTabs extends ConsumerWidget {
             onPressed: () async {
               final created = await service.createSheet();
               ref.read(chosenSheetIdProvider.notifier).choose(created.id);
+              ref.read(schemaDiagramOpenProvider.notifier).close();
             },
           ),
         ],
@@ -116,6 +120,7 @@ class _SheetTabState extends ConsumerState<_SheetTab> {
   /// delay the single click.
   void _onTap() {
     ref.read(chosenSheetIdProvider.notifier).choose(widget.sheet.id);
+    ref.read(schemaDiagramOpenProvider.notifier).close();
     if (_doubleTap.tap()) _rename();
   }
 
