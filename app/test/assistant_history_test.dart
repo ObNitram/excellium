@@ -650,6 +650,89 @@ void main() {
       expect(failed.failure?.detail, 'Too many requests');
     });
 
+    test('ce que la réponse a consommé, son effort et son arrêt se relisent à '
+        'l\'identique', () {
+      final requests = [
+        AssistantRequestUsage(
+          const AssistantTokenUsage(
+            uncachedInputTokens: 3,
+            cacheWriteTokens: 7000,
+            outputTokens: 40,
+            thinkingTokens: 12,
+          ),
+          isComplete: true,
+          cacheExpiresAt: DateTime(2026, 12, 1, 14, 5, 6, 789),
+        ),
+        const AssistantRequestUsage(
+          AssistantTokenUsage(cacheReadTokens: 7003, outputTokens: 1),
+          isComplete: false,
+        ),
+      ];
+
+      final read = decodeChatTranscript(
+        encodeChatTranscript([
+          const UserMessage('Vas-y'),
+          AssistantReply(
+            parts: const [ReplyText('Je commence')],
+            requests: requests,
+            effort: AssistantEffort.veryHigh,
+            wasStopped: true,
+          ),
+          const AssistantReply(parts: [ReplyText('Sans décompte')]),
+        ]),
+      );
+
+      final stopped = read[1] as AssistantReply;
+      expect(stopped.requests, requests);
+      expect(stopped.effort, AssistantEffort.veryHigh);
+      expect(stopped.wasStopped, isTrue);
+      final uncounted = read[2] as AssistantReply;
+      expect(uncounted.requests, isEmpty);
+      expect(uncounted.effort, isNull);
+      expect(uncounted.wasStopped, isFalse);
+    });
+
+    test('une réponse enregistrée avant le décompte se relit sans '
+        'consommation', () {
+      final read = decodeChatTranscript('[{"reply": [{"text": "Salut"}]}]');
+
+      final reply = read.single as AssistantReply;
+      expect(reply.requests, isEmpty);
+      expect(reply.tokens, const AssistantTokenUsage());
+      expect(AssistantChatState(entries: read).cacheExpiresAt, isNull);
+    });
+
+    test('une consommation illisible est laissée de côté, pas la réponse', () {
+      const readable =
+          '{"uncached_input": 1, "cache_write": 2, "cache_read": 3, '
+          '"output": 4, "complete": true, "cache_expires_at": "demain", '
+          '"thinking": "?"}';
+
+      final read = decodeChatTranscript(
+        '[{"reply": [{"text": "Salut"}], "effort": "inconnu", '
+        '"stopped": "oui", '
+        '"requests": [1, {"output": 5}, $readable]}, '
+        '{"reply": [], "requests": "?"}]',
+      );
+
+      final reply = read.first as AssistantReply;
+      expect((reply.parts.single as ReplyText).text, 'Salut');
+      expect(reply.requests, const [
+        AssistantRequestUsage(
+          AssistantTokenUsage(
+            uncachedInputTokens: 1,
+            cacheWriteTokens: 2,
+            cacheReadTokens: 3,
+            outputTokens: 4,
+          ),
+          isComplete: true,
+        ),
+      ]);
+      expect(reply.effort, isNull);
+      expect(reply.wasStopped, isFalse);
+      expect((read.last as AssistantReply).requests, isEmpty);
+    });
+
     test('un outil encore en cours à l\'enregistrement se relit en échec', () {
       final read = decodeChatTranscript(
         encodeChatTranscript(const [

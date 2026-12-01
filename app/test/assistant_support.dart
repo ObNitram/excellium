@@ -18,14 +18,21 @@ class ScriptedAssistantEngine implements AssistantEngine {
   final List<ScriptedTurn> turns = [];
   int conversationCount = 0;
 
-  static const opus = AssistantModel(id: 'opus', label: 'Claude Opus 5.5');
+  static const opus = AssistantModel(
+    id: 'opus',
+    label: 'Claude Opus 5.5',
+    efforts: AssistantEffort.values,
+    defaultEffort: AssistantEffort.medium,
+  );
   static const sonnet = AssistantModel(
     id: 'sonnet',
     label: 'Claude Sonnet 5.5',
+    efforts: AssistantEffort.values,
+    defaultEffort: AssistantEffort.high,
   );
 
   @override
-  List<AssistantModel> get models => const [opus, sonnet];
+  List<AssistantModel> models = const [opus, sonnet];
 
   @override
   AssistantConversation startConversation({
@@ -73,6 +80,7 @@ class _ScriptedConversation implements AssistantConversation {
       message: message,
       apiKey: apiKey,
       model: model,
+      effort: effort,
       conversationNumber: number,
       rememberedBefore: List.of(remembered),
       tools: tools,
@@ -102,6 +110,7 @@ class ScriptedTurn {
     required this.message,
     required this.apiKey,
     required this.model,
+    required this.effort,
     required this.conversationNumber,
     required this.rememberedBefore,
     required this.tools,
@@ -112,6 +121,7 @@ class ScriptedTurn {
   final String message;
   final String apiKey;
   final AssistantModel model;
+  final AssistantEffort? effort;
 
   /// From 1, in the order the conversations started.
   final int conversationNumber;

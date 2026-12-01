@@ -204,6 +204,7 @@ Future<ProviderContainer> pumpApp(
   FileDialogs? fileDialogs,
   AssistantEngine? assistantEngine,
   ApiKeyStore? apiKeyStore,
+  DateTime Function()? clock,
 }) async {
   await tester.runAsync(loadAppFonts);
   tester.view.physicalSize = size;
@@ -217,6 +218,7 @@ Future<ProviderContainer> pumpApp(
         apiKeyStoreProvider.overrideWithValue(
           apiKeyStore ?? InMemoryApiKeyStore(),
         ),
+        if (clock != null) clockProvider.overrideWithValue(clock),
         if (assistantEngine != null)
           assistantEngineProvider.overrideWithValue(assistantEngine),
         if (fileDialogs != null)
