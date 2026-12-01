@@ -152,6 +152,25 @@ void main() {
       );
     });
 
+    test('peut revenir à une seule ligne par cellule', () async {
+      final responsable = await book.columnId('Responsable');
+      await book.run('set_column_reference', {
+        'column_id': responsable,
+        'several_rows_per_cell': true,
+      });
+
+      final output = await book.run('set_column_reference', {
+        'column_id': responsable,
+        'several_rows_per_cell': false,
+      });
+
+      expect(output['several_rows_per_cell'], isFalse);
+      expect(
+        (await book.column('Responsable')).reference!.cardinality,
+        Cardinality.one,
+      );
+    });
+
     test('redonner la même feuille ne vide rien', () async {
       final output = await book.run('set_column_reference', {
         'column_id': await book.columnId('Responsable'),
@@ -323,6 +342,25 @@ void main() {
       expect(
         await book.cell(3, 'Responsable'),
         ReferenceValue([(await people())[0]]),
+      );
+    });
+
+    test('un numéro de ligne écrit avec une décimale nulle est '
+        'accepté', () async {
+      await book.run('set_cells', {
+        'sheet_id': book.tasks.id.value,
+        'cells': [
+          {
+            'row': 3,
+            'column_id': await book.columnId('Responsable'),
+            'value': 2.0,
+          },
+        ],
+      });
+
+      expect(
+        await book.cell(3, 'Responsable'),
+        ReferenceValue([(await people())[1]]),
       );
     });
 

@@ -204,6 +204,37 @@ void main() {
       expect(shown.map((row) => row['row']), [3, 2, 1]);
     });
 
+    test('une vue triée sur une colonne Référence suit les libellés des '
+        'lignes liées', () async {
+      final responsable = await book.column('Responsable');
+      book.views[book.tasks.id] = ViewSpec(
+        query: RowQuery(sort: SortSpec(responsable.id, ascending: false)),
+      );
+
+      // Hugo Petit, then Camille Martin; the row without anyone comes last.
+      final shown = await readRows({'only_rows_in_view': true});
+      expect(shown.map((row) => row['row']), [2, 1, 3]);
+    });
+
+    test('une case de calcul en erreur, ou qui ne donne pas une seule '
+        'valeur, n\'a pas de résultat', () async {
+      final budget = await book.column('Budget');
+      await book.service.setCalcCell(budget, 0, '=Somme(Inconnue)');
+      await book.service.setCalcCell(budget, 1, '=Budget × 2');
+
+      final output = await book.run('read_rows', {
+        'sheet_id': book.tasks.id.value,
+      });
+
+      expect(
+        [
+          for (final calcCell in output['calc_cells']! as List)
+            (calcCell as Map)['result'],
+        ],
+        [null, null],
+      );
+    });
+
     test('rend les cases de calcul avec leur résultat', () async {
       final budget = await book.column('Budget');
       await book.service.setCalcCell(budget, 0, '=Somme(Budget)');
