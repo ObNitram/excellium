@@ -4,11 +4,12 @@ This file provides guidance to coding agents when working with code in this repo
 
 ## Development workflow
 
-1. We implement a dummy version of the interface, without backend, goldens or tests, until the user asks for them.
-2. We implement the backend functionality and we link it to the interface, without goldens or tests, until the user asks for them.
-3. We implement the tests for the frontend and backend.
-4. We implement the goldens for the frontend.
-5. We update the changelog.
+1. We implement a dummy version of the interface, without a backend, golden tests, or any other tests. No interface validation is performed at this stage.
+
+2. We implement the backend functionality and integrate it with the interface, without writing any golden tests or other tests. Neither the interface nor the implementation logic is validated at this stage.
+
+3. We validate the interface and the implementation logic, and write both frontend and backend tests.
+
 
 ## Coding conventions
 
