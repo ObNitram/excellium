@@ -1013,6 +1013,8 @@ void main() {
       expect(inDialog('Type de la colonne « Pôle »'), findsOneWidget);
       await tester.tap(inDialog('Référence'));
       await tester.pumpAndSettle();
+      await tester.tap(inDialog('Changer le type'));
+      await tester.pumpAndSettle();
       expect(find.byType(AlertDialog), findsOneWidget);
       expect(inDialog('Feuille liée'), findsOneWidget);
       expect(inTable('Équipe', 'Référence (non liée)'), findsOneWidget);
@@ -1043,6 +1045,8 @@ void main() {
       await tester.tap(inTable('Tâches', 'Nombre'));
       await tester.pumpAndSettle();
       await tester.tap(inDialog('Formule'));
+      await tester.pumpAndSettle();
+      await tester.tap(inDialog('Changer le type'));
       await tester.pumpAndSettle();
 
       expect((await book.column('Budget')).type, ColumnType.formula);

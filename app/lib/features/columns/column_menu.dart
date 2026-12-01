@@ -12,6 +12,7 @@ import '../grid/column_type_ui.dart';
 import '../grid/grid_providers.dart';
 import '../views/view_providers.dart';
 import '../workbook/workbook_providers.dart';
+import 'change_column_type.dart';
 import 'column_filter_editor.dart';
 import 'delete_column.dart';
 
@@ -207,12 +208,22 @@ class ColumnTypeList extends ConsumerWidget {
   /// Called once the type has changed and the panel is closed.
   final VoidCallback? after;
 
-  Future<void> _choose(WidgetRef ref, ColumnType type) async {
-    final service = ref.read(workbookServiceProvider);
+  Future<void> _choose(
+    BuildContext context,
+    WidgetRef ref,
+    ColumnType type,
+  ) async {
     final selection = ref.read(selectionProvider.notifier);
     if (type != column.type) {
       await before?.call();
-      await service.changeColumnType(column, type);
+      if (!context.mounted) return;
+      final changed = await changeColumnTypeAfterConfirmingLostValues(
+        context,
+        column,
+        type,
+      );
+      // The list stays open: another type can be picked.
+      if (!changed) return;
     }
     // A formula is entered in the edit bar: the column gets selected so that it
     // can be written right away.
@@ -242,7 +253,7 @@ class ColumnTypeList extends ConsumerWidget {
                     color: AppColors.textMuted,
                   ),
                 ),
-          onTap: () => _choose(ref, type),
+          onTap: () => _choose(context, ref, type),
         ),
       if (column.type == ColumnType.reference)
         ReferenceConfigEditor(column: column),
