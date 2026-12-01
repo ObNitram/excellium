@@ -204,6 +204,7 @@ Le bouton « Historique des conversations » du panneau liste les conversations 
 - Elle se reprend avec le modèle qui l'a produite, que la réouverture rétablit, et ce modèle retrouve tout ce dont il se souvenait, appels d'outils compris. Si ce modèle n'est plus proposé, la conversation se relit et continue avec le modèle choisi, qui n'en sait rien.
 - Le classeur a pu changer entre-temps : le premier message après une réouverture part précédé d'un bloc `<conversation_resumed>`, que les consignes expliquent au modèle, pour qu'il relise le classeur avant de s'y fier.
 - Une réponse interrompue reste affichée telle qu'elle était, mais le modèle ne se souvient que des échanges menés à leur terme.
+- La corbeille de chaque ligne supprime la conversation, après une confirmation qui annonce que c'est définitif : contrairement aux suppressions du classeur, Ctrl+Z ne la fait pas revenir. Supprimer la conversation affichée arrête sa réponse en cours et repart sur une nouvelle conversation.
 
 Les conversations sont rangées dans la base de l'application, à côté du classeur et pas dedans (`AssistantConversationRepository`, dans `excellium_core`) : elles ne font partie ni des instantanés de l'annulation, ni des fichiers `.excellium`, et ouvrir un autre fichier les laisse en place. Le stockage n'en connaît que le titre, la date et le modèle ; le reste lui arrive en texte, écrit et relu par ceux à qui il appartient : ce que le panneau affichait par l'interface (`chat_transcript.dart`), la mémoire du modèle par son moteur (`AssistantConversation.memory`, rendue à `AssistantEngine.startConversation`). Une mémoire qu'un moteur ne sait pas relire est ignorée, et la conversation repart de zéro.
 
@@ -451,7 +452,7 @@ Fait :
 - enregistrer une copie du classeur dans un fichier `.excellium` et ouvrir un tel fichier (menu Fichier) ;
 - persistance SQLite, avec migration du schéma, sur le bureau comme dans un navigateur ;
 - schéma du classeur : diagramme UML des feuilles, de leurs colonnes et des liens entre feuilles, dont on déplace les tables, que l'on zoome, et où l'on renomme une table ou une colonne et change le type d'une colonne (voir « Schéma du classeur ») ;
-- assistant : conversation avec un modèle d'Anthropic qui décrit le classeur, crée, renomme et supprime feuilles, colonnes et lignes, lie une colonne à une autre feuille et remplit ses cellules, modifie et met en forme des cellules, écrit des formules et des cases de calcul, trie, filtre et regroupe la vue ; il tient compte de la sélection et demande confirmation avant de supprimer ; les conversations sont gardées et se reprennent (voir « Assistant »).
+- assistant : conversation avec un modèle d'Anthropic qui décrit le classeur, crée, renomme et supprime feuilles, colonnes et lignes, lie une colonne à une autre feuille et remplit ses cellules, modifie et met en forme des cellules, écrit des formules et des cases de calcul, trie, filtre et regroupe la vue ; il tient compte de la sélection et demande confirmation avant de supprimer ; les conversations sont gardées, se reprennent et se suppriment (voir « Assistant »).
 
 Pas encore fait :
 
@@ -460,5 +461,5 @@ Pas encore fait :
 - la hauteur d'une ligne ne s'adapte pas à une grande police ou au retour à la ligne : on la règle à la main ;
 - formules : pas de texte, de condition (`Si`) ni de référence d'une case de calcul à une autre ; la hauteur du volet de calcul et les groupes repliés ne sont pas mémorisés d'une session à l'autre ;
 - import et export vers d'autres formats (CSV, tableur) ;
-- assistant : pas d'outil pour déplacer ou masquer des colonnes, changer d'affichage (kanban, calendrier) ni écrire le calcul des lignes de regroupement ; les réponses s'affichent en texte brut ; une conversation ne se supprime pas de l'historique ;
+- assistant : pas d'outil pour déplacer ou masquer des colonnes, changer d'affichage (kanban, calendrier) ni écrire le calcul des lignes de regroupement ; les réponses s'affichent en texte brut ;
 - schéma du classeur : on n'y ajoute ni ne supprime de table ou de colonne ; la disposition des tables n'est pas enregistrée d'une session à l'autre, et le diagramme ne s'exporte pas en image.

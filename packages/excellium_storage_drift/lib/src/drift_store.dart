@@ -653,4 +653,9 @@ final class _AssistantConversations implements AssistantConversationRepository {
           modelMemory: conversation.modelMemory,
         ),
       );
+
+  @override
+  Future<void> deleteConversation(AssistantConversationId id) => (_db.delete(
+    _db.assistantConversationRecords,
+  )..where((t) => t.id.equals(id.value))).go();
 }

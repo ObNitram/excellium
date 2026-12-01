@@ -413,6 +413,190 @@ void main() {
     });
   });
 
+  group('supprimer', () {
+    /// The bin on the line of the conversation named [title].
+    Finder deleteButtonOf(String title) => find.descendant(
+      of: find
+          .ancestor(of: inPanel(title), matching: find.byType(Material))
+          .first,
+      matching: find.byTooltip('Supprimer la conversation'),
+    );
+
+    Future<void> askToDelete(WidgetTester tester, String title) async {
+      await tester.tap(deleteButtonOf(title));
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> answer(WidgetTester tester, String buttonLabel) async {
+      await tester.tap(
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.text(buttonLabel),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    Future<List<String>> savedTitles() async => [
+      for (final conversation in await saved()) conversation.title,
+    ];
+
+    /// Two conversations; the second one is on screen.
+    Future<void> openWithTwoConversations(WidgetTester tester) async {
+      await open(tester);
+      await askAndWait(tester, 'Première');
+      await startNewConversation(tester);
+      await askAndWait(tester, 'Seconde');
+    }
+
+    testWidgets('demande confirmation en annonçant que c\'est définitif, et '
+        'ne supprime rien avant la réponse', (tester) async {
+      await openWithTwoConversations(tester);
+      await openHistory(tester);
+
+      await askToDelete(tester, 'Première');
+
+      expect(
+        find.text('Supprimer la conversation « Première » ?'),
+        findsOneWidget,
+      );
+      expect(
+        find.text(
+          'Elle disparaîtra de l\'historique et ne pourra plus être reprise. '
+          'Ctrl+Z ne la fera pas revenir : seul le classeur s\'annule.',
+        ),
+        findsOneWidget,
+      );
+      expect(await savedTitles(), ['Seconde', 'Première']);
+    });
+
+    testWidgets('« Annuler » la garde, et la liste reste ouverte', (
+      tester,
+    ) async {
+      await openWithTwoConversations(tester);
+      await openHistory(tester);
+      await askToDelete(tester, 'Première');
+
+      await answer(tester, 'Annuler');
+
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(inPanel('Première'), findsOneWidget);
+      expect(await savedTitles(), ['Seconde', 'Première']);
+    });
+
+    testWidgets('« Supprimer » la retire de la liste et de ce qui est gardé ; '
+        'la liste reste ouverte pour en supprimer d\'autres', (tester) async {
+      await openWithTwoConversations(tester);
+      await openHistory(tester);
+      await askToDelete(tester, 'Première');
+
+      await answer(tester, 'Supprimer');
+
+      expect(inPanel('Première'), findsNothing);
+      expect(inPanel('Seconde'), findsOneWidget);
+      expect(await savedTitles(), ['Seconde']);
+
+      await askToDelete(tester, 'Seconde');
+      await answer(tester, 'Supprimer');
+      expect(inPanel('Aucune conversation pour l\'instant.'), findsOneWidget);
+      expect(await saved(), isEmpty);
+    });
+
+    testWidgets('supprimer une autre conversation laisse celle à l\'écran se '
+        'poursuivre', (tester) async {
+      await openWithTwoConversations(tester);
+      await openHistory(tester);
+      await askToDelete(tester, 'Première');
+      await answer(tester, 'Supprimer');
+      await closePanel(tester);
+
+      expect(inAssistant('Réponse à Seconde'), findsOneWidget);
+      await askAndWait(tester, 'Suite');
+      expect(engine.turns.last.conversationNumber, 2);
+      expect(engine.turns.last.rememberedBefore, ['Seconde']);
+    });
+
+    testWidgets('supprimer la conversation à l\'écran repart sur une '
+        'nouvelle conversation, sans souvenir', (tester) async {
+      await openWithTwoConversations(tester);
+      await openHistory(tester);
+      await askToDelete(tester, 'Seconde');
+      await answer(tester, 'Supprimer');
+      await closePanel(tester);
+
+      expect(inAssistant('Réponse à Seconde'), findsNothing);
+      expect(
+        inAssistant('De quoi est constitué ce classeur ?'),
+        findsOneWidget,
+      );
+      await askAndWait(tester, 'Autre chose');
+      expect(engine.turns.last.conversationNumber, 3);
+      expect(engine.turns.last.rememberedBefore, isEmpty);
+      expect(await savedTitles(), ['Autre chose', 'Première']);
+    });
+
+    testWidgets('supprimée pendant sa réponse, la conversation à l\'écran '
+        's\'arrête et ne revient pas dans l\'historique', (tester) async {
+      final mayGoOn = Completer<void>();
+      engine.reply = (turn) async* {
+        yield AssistantTextDelta('Réponse à ${turn.userText}');
+        if (turn.userText == 'Suite') {
+          await mayGoOn.future;
+          yield const AssistantTextDelta(' Et je continue.');
+        }
+      };
+      await open(tester);
+      await askAndWait(tester, 'Première');
+      await ask(tester, 'Suite');
+      await pumpUntilFound(tester, inAssistant('Réponse à Suite'));
+
+      await openHistory(tester);
+      await askToDelete(tester, 'Première');
+      await answer(tester, 'Supprimer');
+      mayGoOn.complete();
+      await tester.pumpAndSettle();
+
+      expect(await saved(), isEmpty);
+      expect(find.textContaining('Et je continue'), findsNothing);
+      expect(find.byTooltip('Envoyer'), findsOneWidget);
+    });
+
+    testWidgets('une conversation supprimée ne revient pas dans une nouvelle '
+        'session', (tester) async {
+      await openWithTwoConversations(tester);
+      await openHistory(tester);
+      await askToDelete(tester, 'Première');
+      await answer(tester, 'Supprimer');
+
+      await openInANewSession(tester);
+      await openHistory(tester);
+
+      expect(inPanel('Première'), findsNothing);
+      expect(inPanel('Seconde'), findsOneWidget);
+    });
+
+    testWidgets('un long titre est abrégé dans la question', (tester) async {
+      await open(tester);
+      await askAndWait(
+        tester,
+        'Ajoute une colonne Statut de type catégorie à cette feuille, puis '
+        'trie les lignes par échéance.',
+      );
+      await openHistory(tester);
+
+      await tester.tap(find.byTooltip('Supprimer la conversation'));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text(
+          'Supprimer la conversation « Ajoute une colonne Statut de type '
+          'catégorie à cette feuille,… » ?',
+        ),
+        findsOneWidget,
+      );
+    });
+  });
+
   group('transcription', () {
     test('ce que le panneau montrait se relit à l\'identique', () {
       const entries = [
