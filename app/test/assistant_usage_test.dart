@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:excellium_app/app/theme.dart';
 import 'package:excellium_app/features/assistant/api_key_store.dart';
@@ -9,6 +10,7 @@ import 'package:excellium_app/shared/app_icons.dart';
 import 'package:excellium_assistant/excellium_assistant.dart';
 import 'package:excellium_core/excellium_core.dart';
 import 'package:flutter/rendering.dart' show RenderParagraph;
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -88,6 +90,29 @@ void main() {
   }
 
   final tokenButton = find.byTooltip('Tokens utilisés par la conversation');
+
+  const panelKey = Key('popover-panel');
+
+  /// The panels opened from a panel are its descendants.
+  Element? nearestPanelOf(Element element) {
+    Element? nearest;
+    element.visitAncestorElements((ancestor) {
+      if (ancestor.widget.key == panelKey) nearest = ancestor;
+      return nearest == null;
+    });
+    return nearest;
+  }
+
+  Finder panelTitled(String title) => find.byElementPredicate(
+    (element) =>
+        element.widget.key == panelKey &&
+        find
+            .text(title)
+            .evaluate()
+            .any((text) => nearestPanelOf(text) == element),
+  );
+  final totalsPanel = panelTitled('TOKENS DE LA CONVERSATION');
+  final detailPanel = panelTitled('DÉTAIL PAR RÉPONSE');
 
   Future<void> toggleTokenPanel(WidgetTester tester) async {
     await tester.tap(tokenButton);
@@ -450,14 +475,13 @@ void main() {
   });
 
   group('tokens', () {
-    /// The lines of the panel, from top to bottom, each from left to right.
-    List<String> panelLines(WidgetTester tester) {
+    /// The lines of [panel], from top to bottom, each from left to right.
+    List<String> panelLines(WidgetTester tester, Finder panel) {
+      final panelElement = panel.evaluate().single;
       final texts = find
-          .descendant(
-            of: find.byKey(const Key('popover-panel')),
-            matching: find.byType(Text),
-          )
-          .evaluate();
+          .descendant(of: panel, matching: find.byType(Text))
+          .evaluate()
+          .where((text) => nearestPanelOf(text) == panelElement);
       final lines = <double, List<(double, String)>>{};
       for (final element in texts) {
         final box = element.renderObject! as RenderBox;
@@ -465,9 +489,10 @@ void main() {
         final line = lines.keys
             .where((y) => (y - center.dy).abs() < 4)
             .firstOrNull;
+        final text = element.widget as Text;
         (lines[line ?? center.dy] ??= []).add((
           center.dx,
-          withPlainSpaces((element.widget as Text).data!),
+          withPlainSpaces(text.data ?? text.textSpan!.toPlainText()),
         ));
       }
       final sorted = lines.entries.toList()
@@ -482,19 +507,28 @@ void main() {
 
     const tableHeader = 'Requête | Hors cache | Écrit | Lu | Sortie | Total';
 
+    final detailButton = inPanel('Détail par réponse');
+
+    Future<void> toggleDetail(WidgetTester tester) async {
+      await tester.tap(detailButton);
+      await tester.pumpAndSettle();
+    }
+
     testWidgets('rien de compté avant la première réponse', (tester) async {
       await open(tester);
       expect(shownOn(tester, tokenButton), '0 token');
 
       await toggleTokenPanel(tester);
-      expect(panelLines(tester), [
+      expect(panelLines(tester, totalsPanel), [
         'TOKENS DE LA CONVERSATION',
         'Aucun token compté pour l\'instant.',
       ]);
     });
 
-    testWidgets('le panneau détaille la conversation, puis chaque requête de '
-        'chaque réponse', (tester) async {
+    testWidgets('le panneau donne les totaux de la conversation ; le détail de '
+        'chaque requête de chaque réponse s\'ouvre sur sa gauche', (
+      tester,
+    ) async {
       engine.reply = (turn) => Stream.fromIterable([
         if (turn.userText == 'Un') ...[
           usage(0, input: 3, written: 7000, output: 40, thinking: 10),
@@ -508,7 +542,7 @@ void main() {
       expect(shownOn(tester, tokenButton), '22 k tokens');
 
       await toggleTokenPanel(tester);
-      expect(panelLines(tester), [
+      expect(panelLines(tester, totalsPanel), [
         'TOKENS DE LA CONVERSATION',
         'Entrée | 22 722',
         'hors cache | 12',
@@ -517,6 +551,16 @@ void main() {
         'Sortie | 120',
         'dont réflexion | 15',
         'Total (3 requêtes) | 22 842',
+        'Détail par réponse',
+      ]);
+      expect(detailPanel, findsNothing);
+
+      await toggleDetail(tester);
+      final totals = tester.getRect(totalsPanel);
+      final detail = tester.getRect(detailPanel);
+      expect(detail.right, moreOrLessEquals(totals.left - 4));
+      expect(detail.bottom, moreOrLessEquals(totals.bottom));
+      expect(panelLines(tester, detailPanel), [
         'DÉTAIL PAR RÉPONSE',
         '1. Un',
         tableHeader,
@@ -527,6 +571,27 @@ void main() {
         tableHeader,
         '1 | 5 | 100 | 7 807 | 20 | 7 932',
       ]);
+
+      await toggleDetail(tester);
+      expect(detailPanel, findsNothing);
+      expect(totalsPanel, findsOneWidget);
+    });
+
+    testWidgets('Échap ferme le détail, puis les totaux', (tester) async {
+      engine.reply = (turn) => Stream.value(usage(0, input: 3, output: 40));
+      await open(tester);
+      await askAndWait(tester, 'Un');
+      await toggleTokenPanel(tester);
+      await toggleDetail(tester);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(detailPanel, findsNothing);
+      expect(totalsPanel, findsOneWidget);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(totalsPanel, findsNothing);
     });
 
     testWidgets('sans réflexion annoncée par le fournisseur, elle n\'est pas '
@@ -553,8 +618,13 @@ void main() {
       await tester.pump();
       await tester.tap(tokenButton);
       await tester.pump();
+      await tester.tap(detailButton);
+      await tester.pump();
       expect(inPanel('Total (1 requête)'), findsOneWidget);
-      expect(panelLines(tester), contains('1 | 1 000 | 0 | 0 | ≥ 1 | ≥ 1 001'));
+      expect(
+        panelLines(tester, detailPanel),
+        contains('1 | 1 000 | 0 | 0 | ≥ 1 | ≥ 1 001'),
+      );
       expect(
         inPanel(
           '≥ : requête en cours ou interrompue, dont la sortie n\'est pas '
@@ -565,7 +635,10 @@ void main() {
 
       mayEnd.complete();
       await tester.pumpAndSettle();
-      expect(panelLines(tester), contains('1 | 1 000 | 0 | 0 | 50 | 1 050'));
+      expect(
+        panelLines(tester, detailPanel),
+        contains('1 | 1 000 | 0 | 0 | 50 | 1 050'),
+      );
       expect(find.textContaining('≥'), findsNothing);
       expect(shownOn(tester, tokenButton), '1 050 tokens');
     });
@@ -586,11 +659,15 @@ void main() {
       await tester.tap(find.byTooltip('Arrêter la réponse'));
       await tester.pumpAndSettle();
       await toggleTokenPanel(tester);
+      await toggleDetail(tester);
 
       expect(
-        panelLines(tester),
+        panelLines(tester, totalsPanel),
+        contains('Total (2 requêtes) | ≥ 311'),
+      );
+      expect(
+        panelLines(tester, detailPanel),
         containsAllInOrder([
-          'Total (2 requêtes) | ≥ 311',
           '1 | 100 | 0 | 0 | 10 | 110',
           '2 | 200 | 0 | 0 | ≥ 1 | ≥ 201',
           'Total | 300 | 0 | 0 | ≥ 11 | ≥ 311',
@@ -622,6 +699,7 @@ void main() {
       await askAndWait(tester, 'Un');
       await askAndWait(tester, 'Deux');
       await toggleTokenPanel(tester);
+      await toggleDetail(tester);
 
       expect(inPanel('1. Un'), findsNothing);
       expect(inPanel('2. Deux'), findsOneWidget);
@@ -660,7 +738,11 @@ void main() {
 
       expect(shownOn(tester, tokenButton), '220 tokens');
       await toggleTokenPanel(tester);
-      expect(panelLines(tester), containsAllInOrder(['1. Un', '2. Deux']));
+      await toggleDetail(tester);
+      expect(
+        panelLines(tester, detailPanel),
+        containsAllInOrder(['1. Un', '2. Deux']),
+      );
       expect(inPanel('dont réflexion'), findsOneWidget);
     });
 
@@ -1223,8 +1305,8 @@ void main() {
       Size(480, 560),
     ]) {
       testWidgets('dans une fenêtre de ${size.width.toInt()} × '
-          '${size.height.toInt()}, le panneau des tokens reste dans la '
-          'fenêtre et défile jusqu\'au bout', (tester) async {
+          '${size.height.toInt()}, le panneau des tokens et son détail '
+          'restent dans la fenêtre et défilent jusqu\'au bout', (tester) async {
         engine.reply = (turn) => bigReply();
         await open(tester);
         await askAndWait(tester, 'Un');
@@ -1246,6 +1328,27 @@ void main() {
         await tester.ensureVisible(last);
         await tester.pumpAndSettle();
         expect(panel.contains(tester.getCenter(last)), isTrue);
+
+        await tester.tap(inPanel('Détail par réponse'));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        final detail = tester.getRect(detailPanel);
+        expect(detail.left, greaterThanOrEqualTo(0));
+        expect(detail.top, greaterThanOrEqualTo(0));
+        expect(detail.right, lessThanOrEqualTo(size.width));
+        expect(detail.bottom, lessThanOrEqualTo(size.height));
+        expect(
+          detail.width,
+          moreOrLessEquals(math.min(482, size.width - 16)),
+          reason: 'Its table stays readable.',
+        );
+
+        final lastFigure = find
+            .descendant(of: detailPanel, matching: find.byType(Text))
+            .last;
+        await tester.ensureVisible(lastFigure);
+        await tester.pumpAndSettle();
+        expect(detail.contains(tester.getCenter(lastFigure)), isTrue);
       });
     }
 
@@ -1255,8 +1358,10 @@ void main() {
       await open(tester);
       await askAndWait(tester, 'Un');
       await toggleTokenPanel(tester);
+      await tester.tap(inPanel('Détail par réponse'));
+      await tester.pumpAndSettle();
 
-      final panel = tester.getRect(find.byKey(const Key('popover-panel')));
+      final panel = tester.getRect(detailPanel);
       final figures = find.descendant(
         of: find.byType(Table),
         matching: find.byType(Text),
