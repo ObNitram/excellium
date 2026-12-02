@@ -74,7 +74,7 @@ class SheetTabs extends ConsumerWidget {
           IconBtn(
             tooltip: 'Ajouter une feuille',
             icon: AppIcons.plus,
-            size: 36,
+            size: AppSizes.smallControl,
             onPressed: () => addSheet(ref),
           ),
         ],
