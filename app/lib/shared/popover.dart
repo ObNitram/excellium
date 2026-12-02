@@ -27,6 +27,7 @@ class Popover extends StatefulWidget {
     this.above = false,
     this.dx = 0,
     this.controller,
+    this.opensLeftOfEnclosingPanel = false,
   });
 
   /// To open the panel from elsewhere than its button.
@@ -54,6 +55,13 @@ class Popover extends StatefulWidget {
   /// Horizontal offset from the button: the menu of a column is aligned on the
   /// left edge of the column, not on its arrow.
   final double dx;
+
+  /// Opens against the left edge of the panel that holds the button, instead
+  /// of under the button: the detail of a panel at the right of the window. It
+  /// is aligned on the edge of that panel nearest to its own button, and grows
+  /// away from it, up to the edge of the window. In a window too narrow for
+  /// both, it covers that panel as much as needed.
+  final bool opensLeftOfEnclosingPanel;
 
   @override
   State<Popover> createState() => _PopoverState();
@@ -87,6 +95,13 @@ class _PopoverState extends State<Popover> {
 
   final _controller = OverlayPortalController();
   final _link = LayerLink();
+
+  /// The panels opened beside this one follow its frame.
+  final _panelLink = LayerLink();
+  final _panelKey = GlobalKey();
+
+  /// The panels opened beside this one grow the same way.
+  bool _panelIsAboveItsButton = false;
 
   final _scope = FocusScopeNode(debugLabel: 'Panneau');
 
@@ -201,30 +216,34 @@ class _PopoverState extends State<Popover> {
         child: FocusScope(
           node: _scope,
           autofocus: true,
-          child: Container(
-            key: const Key('popover-panel'),
-            decoration: BoxDecoration(
-              color: AppColors.surface,
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: AppColors.headerLine),
-              boxShadow: AppShadows.panel,
-            ),
-            clipBehavior: Clip.antiAlias,
-            child: Material(
-              type: MaterialType.transparency,
-              child: ConstrainedBox(
-                constraints: BoxConstraints(
-                  minWidth: largestSize.width,
-                  maxWidth: largestSize.width,
-                  maxHeight: largestSize.height,
-                ),
-                child: SingleChildScrollView(
-                  padding: const EdgeInsets.all(Popover.padding),
-                  child: _PopoverScope(
-                    state: this,
-                    child: Builder(
-                      builder: (context) =>
-                          widget.panelBuilder(context, _close),
+          child: CompositedTransformTarget(
+            key: _panelKey,
+            link: _panelLink,
+            child: Container(
+              key: const Key('popover-panel'),
+              decoration: BoxDecoration(
+                color: AppColors.surface,
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: AppColors.headerLine),
+                boxShadow: AppShadows.panel,
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: Material(
+                type: MaterialType.transparency,
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(
+                    minWidth: largestSize.width,
+                    maxWidth: largestSize.width,
+                    maxHeight: largestSize.height,
+                  ),
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.all(Popover.padding),
+                    child: _PopoverScope(
+                      state: this,
+                      child: Builder(
+                        builder: (context) =>
+                            widget.panelBuilder(context, _close),
+                      ),
                     ),
                   ),
                 ),
@@ -255,6 +274,50 @@ class _PopoverState extends State<Popover> {
     );
   }
 
+  /// The panel of [enclosing] is already laid out: the button of this one lies
+  /// in it.
+  Widget _buildLeftOfPanel(
+    _PopoverState enclosing,
+    BuildContext overlayContext,
+  ) {
+    final window = MediaQuery.sizeOf(overlayContext);
+    final enclosingBox = enclosing._panelKey.currentContext?.findRenderObject();
+    final enclosingRect = enclosingBox is RenderBox && enclosingBox.hasSize
+        ? enclosingBox.localToGlobal(Offset.zero) & enclosingBox.size
+        : Offset.zero & window;
+    final above = enclosing._panelIsAboveItsButton;
+    _panelIsAboveItsButton = above;
+    final width = math.min(
+      widget.width,
+      math.max(0.0, window.width - 2 * _windowMargin - _frame),
+    );
+    final shiftToStayInWindow = math.max(
+      0.0,
+      _windowMargin - (enclosingRect.left - _gap - _frame - width),
+    );
+    final height = math.max(
+      0.0,
+      (above ? enclosingRect.bottom : window.height - enclosingRect.top) -
+          _windowMargin -
+          _frame,
+    );
+    final vertical = above ? 1.0 : -1.0;
+    return Stack(
+      children: [
+        CompositedTransformFollower(
+          link: enclosing._panelLink,
+          targetAnchor: Alignment(-1, vertical),
+          followerAnchor: Alignment(1, vertical),
+          offset: Offset(shiftToStayInWindow - _gap, 0),
+          child: Align(
+            alignment: Alignment(1, vertical),
+            child: _buildPanel(Size(width, height)),
+          ),
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return CompositedTransformTarget(
@@ -262,6 +325,10 @@ class _PopoverState extends State<Popover> {
       child: OverlayPortal(
         controller: _controller,
         overlayChildBuilder: (overlayContext) {
+          if (_enclosingPopover case final enclosing?
+              when widget.opensLeftOfEnclosingPanel) {
+            return _buildLeftOfPanel(enclosing, overlayContext);
+          }
           // A menu opened by a right click is where the pointer was, in the
           // coordinates of the window, which the overlay covers.
           if (_openedAtPointer case final pointer?) {
@@ -269,6 +336,7 @@ class _PopoverState extends State<Popover> {
               pointer,
               MediaQuery.sizeOf(overlayContext),
             );
+            _panelIsAboveItsButton = corner.dy < pointer.dy;
             return Stack(
               children: [
                 Positioned(
@@ -303,6 +371,7 @@ class _PopoverState extends State<Popover> {
           final height = above
               ? math.min(_largestHeight, math.max(0.0, roomAbove))
               : _largestHeight;
+          _panelIsAboveItsButton = above;
           final vertical = above ? 1.0 : -1.0;
           final horizontal = toLeft ? 1.0 : -1.0;
           return Stack(
@@ -435,6 +504,7 @@ class PanelItem extends StatelessWidget {
     this.height = 36,
     this.radius = 6,
     this.labelPrefix,
+    this.iconSize = 16,
   });
 
   final String label;
@@ -442,6 +512,9 @@ class PanelItem extends StatelessWidget {
   /// `null` disables the item.
   final VoidCallback? onTap;
   final AppIconData? icon;
+
+  /// 10 for an arrow, drawn on a smaller grid.
+  final double iconSize;
   final bool selected;
   final bool danger;
   final Widget? trailing;
@@ -481,6 +554,7 @@ class PanelItem extends StatelessWidget {
                 if (icon != null) ...[
                   AppIcon(
                     icon!,
+                    size: iconSize,
                     color: selected || danger ? color : AppColors.textMuted,
                   ),
                   const SizedBox(width: 10),

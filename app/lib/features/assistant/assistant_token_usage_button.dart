@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/theme.dart';
+import '../../shared/app_icons.dart';
 import '../../shared/controls.dart';
 import '../../shared/popover.dart';
 import '../grid/cell_format.dart';
@@ -39,10 +40,7 @@ class _TokenUsagePanel extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final chat = ref.watch(assistantChatProvider);
     final exchanges = _exchangesOf(chat.entries);
-    final measured = [
-      for (final exchange in exchanges)
-        if (exchange.reply.requests.isNotEmpty) exchange,
-    ];
+    final measured = _measured(exchanges);
     final requests = [
       for (final exchange in measured) ...exchange.reply.requests,
     ];
@@ -60,8 +58,8 @@ class _TokenUsagePanel extends ConsumerWidget {
             isComplete: requests.every((request) => request.isComplete),
           ),
           const PanelDivider(),
-          const PanelTitle('Détail par réponse'),
-          for (final exchange in measured) _ExchangeDetail(exchange),
+          const SizedBox(height: 4),
+          const _ReplyDetailButton(),
         ],
         if (requests.any((request) => !request.isComplete))
           const PanelNote(
@@ -81,7 +79,53 @@ class _TokenUsagePanel extends ConsumerWidget {
   }
 }
 
+/// The detail is long: it opens on demand, on the left of the totals, where
+/// it has the height of the window.
+class _ReplyDetailButton extends StatelessWidget {
+  const _ReplyDetailButton();
+
+  @override
+  Widget build(BuildContext context) => Popover(
+    width: 480,
+    opensLeftOfEnclosingPanel: true,
+    anchorBuilder: (context, toggle, isOpen) => PanelItem(
+      icon: AppIcons.chevronLeft,
+      iconSize: 10,
+      label: 'Détail par réponse',
+      onTap: toggle,
+    ),
+    panelBuilder: (context, close) => const _ReplyDetailPanel(),
+  );
+}
+
+/// Follows the reply being written while it is open.
+class _ReplyDetailPanel extends ConsumerWidget {
+  const _ReplyDetailPanel();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final entries = ref.watch(
+      assistantChatProvider.select((chat) => chat.entries),
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        const PanelTitle('Détail par réponse'),
+        for (final exchange in _measured(_exchangesOf(entries)))
+          _ExchangeDetail(exchange),
+      ],
+    );
+  }
+}
+
 typedef _Exchange = ({int number, String request, AssistantReply reply});
+
+/// Without the replies that have no count: they keep their number.
+List<_Exchange> _measured(List<_Exchange> exchanges) => [
+  for (final exchange in exchanges)
+    if (exchange.reply.requests.isNotEmpty) exchange,
+];
 
 List<_Exchange> _exchangesOf(List<ChatEntry> entries) {
   final exchanges = <_Exchange>[];
