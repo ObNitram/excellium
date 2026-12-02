@@ -3,7 +3,8 @@ import 'package:excellium_core/memory.dart';
 import 'package:test/test.dart';
 
 /// A category is always one of those of its column: writing one the column
-/// does not have adds it, and deleting one takes it away from the cells too.
+/// does not have adds it, and deleting or renaming one also changes the cells
+/// that hold it.
 void main() {
   late InMemoryStore store;
   late WorkbookService service;
@@ -301,6 +302,176 @@ void main() {
     });
   });
 
+  group('renommer une catégorie', () {
+    test('elle garde sa place dans la colonne, et les cellules qui la '
+        'portaient portent le nouveau nom', () async {
+      final done = await service.renameCategory(
+        await status(),
+        'À faire',
+        'À trier',
+      );
+
+      expect(done, isTrue);
+      expect((await status()).options, ['À trier', 'Terminé']);
+      expect(await valuesOf(await status()), [
+        CategoryValue.single('À trier'),
+        CategoryValue.single('Terminé'),
+        null,
+      ]);
+      expect((await tags()).options, ['Design', 'Urgent']);
+    });
+
+    test('dans une colonne à catégories multiples, les cellules gardent leurs '
+        'autres catégories, dans le même ordre', () async {
+      await service.renameCategory(await tags(), 'Design', 'Graphisme');
+
+      expect((await tags()).options, ['Graphisme', 'Urgent']);
+      expect(await valuesOf(await tags()), [
+        CategoryValue(['Graphisme', 'Urgent']),
+        CategoryValue(['Urgent']),
+        null,
+      ]);
+    });
+
+    test('le nouveau nom perd ses espaces de bord', () async {
+      await service.renameCategory(await status(), 'Terminé', '  Fini ');
+
+      expect((await status()).options, ['À faire', 'Fini']);
+      expect((await valuesOf(await status()))[1], CategoryValue.single('Fini'));
+    });
+
+    test('changer seulement la casse est un renommage', () async {
+      expect(
+        await service.renameCategory(await status(), 'À faire', 'À FAIRE'),
+        isTrue,
+      );
+
+      expect((await status()).options, ['À FAIRE', 'Terminé']);
+    });
+
+    final refusals = {
+      'un nom vide': ('À faire', '   '),
+      'le nom d\'une autre catégorie': ('À faire', 'Terminé'),
+      'le même nom': ('À faire', ' À faire '),
+      'une catégorie que la colonne n\'a pas': ('Inconnue', 'Bloqué'),
+    };
+    for (final MapEntry(key: refusal, value: (category, newName))
+        in refusals.entries) {
+      test('$refusal : refusé, rien ne change, rien à annuler', () async {
+        final before = await status();
+        final valuesBefore = await valuesOf(before);
+
+        expect(
+          await service.renameCategory(before, category, newName),
+          isFalse,
+        );
+
+        expect(await status(), before);
+        expect(await valuesOf(await status()), valuesBefore);
+        expect(service.history.canUndo, isFalse);
+      });
+    }
+
+    test('les filtres des vues enregistrées la citent sous son nouveau '
+        'nom', () async {
+      final statusId = (await status()).id;
+      final tagsId = (await tags()).id;
+      await service.saveView(
+        sheet.id,
+        ViewSpec(
+          query: RowQuery(
+            filters: {
+              statusId: CategoryAnyOf(['À faire', 'Terminé']),
+              tagsId: CategoryAnyOf(['Urgent']),
+            },
+          ),
+        ),
+        name: 'Suivi',
+      );
+
+      await service.renameCategory(await status(), 'À faire', 'À trier');
+
+      expect((await store.views.getViews(sheet.id)).single.spec.query.filters, {
+        statusId: CategoryAnyOf(['À trier', 'Terminé']),
+        tagsId: CategoryAnyOf(['Urgent']),
+      });
+    });
+
+    test('il part de la colonne enregistrée : une copie périmée ne défait pas '
+        'une catégorie ajoutée entre-temps', () async {
+      final stale = await status();
+      await service.addCategory(stale, 'Bloqué');
+
+      await service.renameCategory(stale, 'À faire', 'À trier');
+
+      expect((await status()).options, ['À trier', 'Terminé', 'Bloqué']);
+    });
+
+    test('annuler rend l\'ancien nom à la colonne, aux cellules et aux vues, '
+        'en une étape', () async {
+      final statusId = (await status()).id;
+      await service.saveView(
+        sheet.id,
+        ViewSpec(
+          query: RowQuery(
+            filters: {
+              statusId: CategoryAnyOf(['À faire']),
+            },
+          ),
+        ),
+        name: 'À faire',
+      );
+      service.history.clear();
+
+      await service.renameCategory(await status(), 'À faire', 'À trier');
+      await service.history.undo();
+
+      expect((await status()).options, ['À faire', 'Terminé']);
+      expect(await valuesOf(await status()), [
+        CategoryValue.single('À faire'),
+        CategoryValue.single('Terminé'),
+        null,
+      ]);
+      expect((await store.views.getViews(sheet.id)).single.spec.query.filters, {
+        statusId: CategoryAnyOf(['À faire']),
+      });
+      expect(service.history.canUndo, isFalse);
+    });
+  });
+
+  group('réordonner les catégories', () {
+    test('change l\'ordre de la colonne sans toucher aux cellules', () async {
+      await service.reorderCategories(await tags(), ['Urgent', 'Design']);
+
+      expect((await tags()).options, ['Urgent', 'Design']);
+      expect(await valuesOf(await tags()), [
+        CategoryValue(['Design', 'Urgent']),
+        CategoryValue(['Urgent']),
+        null,
+      ]);
+    });
+
+    test('les groupes suivent le nouvel ordre', () async {
+      await service.reorderCategories(await status(), ['Terminé', 'À faire']);
+
+      final groups = groupRows(
+        column: await status(),
+        shown: await rows(),
+        all: await rows(),
+      );
+
+      expect(groups.map((group) => group.category), ['Terminé', 'À faire']);
+    });
+
+    test('annuler rend l\'ordre d\'avant, en une étape', () async {
+      await service.reorderCategories(await status(), ['Terminé', 'À faire']);
+      await service.history.undo();
+
+      expect((await status()).options, ['À faire', 'Terminé']);
+      expect(service.history.canUndo, isFalse);
+    });
+  });
+
   group('une vue oublie une catégorie supprimée', () {
     const column = ColumnId('statut');
     const other = ColumnId('autre');
@@ -343,6 +514,45 @@ void main() {
 
       expect(view.withoutCategory(column, 'A'), view);
       expect(view.withoutCategory(other, 'B'), view);
+    });
+  });
+
+  group('une vue suit une catégorie renommée', () {
+    const column = ColumnId('statut');
+    const other = ColumnId('autre');
+
+    test('le filtre de la colonne la cite sous son nouveau nom, celui d\'une '
+        'autre colonne ne change pas', () {
+      final view = ViewSpec(
+        query: RowQuery(
+          filters: {
+            column: CategoryAnyOf(['A', 'B']),
+            other: CategoryAnyOf(['A']),
+          },
+        ),
+      );
+
+      expect(view.withRenamedCategory(column, 'A', 'C').query.filters, {
+        column: CategoryAnyOf(['C', 'B']),
+        other: CategoryAnyOf(['A']),
+      });
+    });
+
+    test('une vue qui ne la citait pas reste la même, tri et affichage '
+        'compris', () {
+      final view = ViewSpec(
+        layout: const ViewLayout.kanban(column),
+        query: RowQuery(
+          sort: const SortSpec(column, ascending: false),
+          filters: {
+            column: CategoryAnyOf(['B']),
+          },
+        ),
+        groupBy: column,
+      );
+
+      expect(view.withRenamedCategory(column, 'A', 'C'), view);
+      expect(view.withRenamedCategory(other, 'B', 'C'), view);
     });
   });
 }

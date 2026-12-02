@@ -22,7 +22,7 @@ final class AppIconData {
 }
 
 /// The paths come from the mockup (`Main.dc.html`); those it lacks (delete,
-/// rename, error) follow the same drawing style: 1.5 stroke, round caps.
+/// rename, move, error) follow the same drawing style: 1.5 stroke, round caps.
 abstract final class AppIcons {
   // Arrows, on a 10 × 10 grid.
   static const chevronDown = AppIconData('M2 3.5l3 3 3-3', viewBox: 10);
@@ -139,6 +139,8 @@ abstract final class AppIcons {
   static const borderBottom = AppIconData('M2.5 13.5h11M2.5 3v7M13.5 3v7');
   static const borderBox = AppIconData('M2.5 2.5h11v11h-11z');
   static const rename = AppIconData('M10.5 3l2.5 2.5L6 12.5H3.5V10z');
+  static const moveLeft = AppIconData('M13 8H3M7 4L3 8l4 4');
+  static const moveRight = AppIconData('M3 8h10M9 4l4 4-4 4');
   static const delete = AppIconData(
     'M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5',
   );

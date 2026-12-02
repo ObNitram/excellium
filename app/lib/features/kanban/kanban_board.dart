@@ -10,10 +10,12 @@ import '../../shared/app_icons.dart';
 import '../../shared/app_ink_well.dart';
 import '../../shared/controls.dart';
 import '../../shared/drag_data.dart';
+import '../../shared/name_field.dart';
 import '../../shared/pixel_lines.dart';
 import '../../shared/popover.dart';
 import '../../shared/providers.dart';
 import '../columns/delete_category.dart';
+import '../columns/rename_category.dart';
 import '../formulas/formula_text.dart';
 import '../grid/cell_format.dart';
 import '../grid/column_type_ui.dart';
@@ -25,7 +27,8 @@ import '../views/view_providers.dart';
 /// A single-category column provides the steps, and each row becomes a card in
 /// the step of its category. Dragging a card to another step changes the
 /// category of the row. A card (a row) can be created in a step, and so can a
-/// step (a category).
+/// step (a category), which is renamed in place with a double-click on its
+/// name.
 class KanbanBoard extends ConsumerWidget {
   const KanbanBoard({super.key, required this.sheet});
 
@@ -167,6 +170,10 @@ class KanbanBoard extends ConsumerWidget {
                   onDelete: step.isEmpty
                       ? null
                       : () => deleteCategory(context, keyColumn, step),
+                  onRename: step.isEmpty
+                      ? null
+                      : (name) =>
+                            renameCategory(context, keyColumn, step, name),
                   cards: [
                     for (final row in rows)
                       if (stepOf(row) == step)
@@ -344,6 +351,7 @@ class _Lane extends StatefulWidget {
     required this.onMoveRight,
     required this.onDrop,
     required this.onDelete,
+    required this.onRename,
   });
 
   /// The category of the step; empty for "Sans étape".
@@ -368,6 +376,9 @@ class _Lane extends StatefulWidget {
   /// `null` for the cards without a step, which are not a category.
   final VoidCallback? onDelete;
 
+  /// See [NameBox.onSave]. `null` for the cards without a step.
+  final Future<void> Function(String name)? onRename;
+
   @override
   State<_Lane> createState() => _LaneState();
 }
@@ -376,6 +387,7 @@ class _LaneState extends State<_Lane> {
   final _title = TextEditingController();
   final _focus = FocusNode();
   bool _adding = false;
+  bool _renaming = false;
 
   @override
   void dispose() {
@@ -383,6 +395,12 @@ class _LaneState extends State<_Lane> {
     _focus.dispose();
     super.dispose();
   }
+
+  static const _nameStyle = TextStyle(
+    fontSize: 13,
+    fontWeight: FontWeight.w600,
+    color: AppColors.text,
+  );
 
   void _close() {
     _title.clear();
@@ -429,16 +447,28 @@ class _LaneState extends State<_Lane> {
               child: Row(
                 children: [
                   Expanded(
-                    child: Text(
-                      name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.text,
+                    child: switch (widget.onRename) {
+                      final onRename? when _renaming => NameBox(
+                        name: name,
+                        semanticLabel: 'Nom de l\'étape',
+                        style: _nameStyle,
+                        onSave: onRename,
+                        onDone: () {
+                          if (mounted) setState(() => _renaming = false);
+                        },
                       ),
-                    ),
+                      final onRename => GestureDetector(
+                        onDoubleTap: onRename == null
+                            ? null
+                            : () => setState(() => _renaming = true),
+                        child: Text(
+                          name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: _nameStyle,
+                        ),
+                      ),
+                    },
                   ),
                   const SizedBox(width: 4),
                   Container(

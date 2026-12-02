@@ -77,6 +77,10 @@ class ViewSpecNotifier extends Notifier<ViewSpec> {
   /// Meant for a deleted category.
   void forgetCategory(ColumnId columnId, String category) =>
       state = state.withoutCategory(columnId, category);
+
+  /// Meant for a renamed category.
+  void renameCategory(ColumnId columnId, String category, String newName) =>
+      state = state.withRenamedCategory(columnId, category, newName);
 }
 
 final savedViewsProvider = StreamProvider.family<List<SavedView>, SheetId>(
@@ -207,6 +211,16 @@ class CollapsedGroups extends Notifier<Set<String>> {
 
   void unfold(ColumnDef column, RowGroup group) =>
       state = {...state}..remove(idOf(column, group));
+
+  /// A folded group stays folded once its category is renamed.
+  void renameCategory(ColumnDef column, String category, String newName) {
+    final oldId = idOf(column, RowGroup(category: category, rows: const []));
+    if (!state.contains(oldId)) return;
+    final newId = idOf(column, RowGroup(category: newName, rows: const []));
+    state = {...state}
+      ..remove(oldId)
+      ..add(newId);
+  }
 }
 
 /// Steps of a kanban or date of a calendar. Without a valid choice, the first

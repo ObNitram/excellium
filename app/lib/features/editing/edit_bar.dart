@@ -9,11 +9,15 @@ import '../../shared/app_ink_well.dart';
 import '../../shared/pixel_lines.dart';
 import '../../shared/controls.dart';
 import '../../shared/date_dropdown.dart';
+import '../../shared/drag_data.dart';
+import '../../shared/name_field.dart';
+import '../../shared/popover.dart';
 import '../../shared/providers.dart';
 import '../../shared/workbook_fields.dart';
 import '../../shared/segmented.dart';
 import '../columns/column_buttons.dart';
 import '../columns/delete_category.dart';
+import '../columns/rename_category.dart';
 import '../grid/grid_providers.dart';
 import 'calc_editor.dart';
 import 'cell_entry.dart';
@@ -438,7 +442,8 @@ class _EditBarState extends ConsumerState<EditBar> {
 
   Widget _categories(SelectedCell cell, CellValue? value) {
     final service = ref.read(workbookServiceProvider);
-    final all = cell.column.options;
+    final column = cell.column;
+    final all = column.options;
     final current = value is CategoryValue
         ? value.categories
         : const <String>[];
@@ -448,7 +453,13 @@ class _EditBarState extends ConsumerState<EditBar> {
       if (name.isEmpty) return;
       _categoryController.clear();
       if (current.contains(name)) return;
-      await service.toggleCellCategory(cell.row, cell.column, name);
+      await service.toggleCellCategory(cell.row, column, name);
+    }
+
+    void move(String category, int index) {
+      final ordered = List<String>.of(all)..remove(category);
+      ordered.insert(index, category);
+      service.reorderCategories(column, ordered);
     }
 
     return Wrap(
@@ -464,11 +475,14 @@ class _EditBarState extends ConsumerState<EditBar> {
         for (final category in all)
           _CategoryToggle(
             key: Key('category-$category'),
+            columnId: column.id,
             label: category,
+            categories: all,
             selected: current.contains(category),
-            onTap: () =>
-                service.toggleCellCategory(cell.row, cell.column, category),
-            onDelete: () => deleteCategory(context, cell.column, category),
+            onTap: () => service.toggleCellCategory(cell.row, column, category),
+            onRename: (name) => renameCategory(context, column, category, name),
+            onMove: move,
+            onDelete: () => deleteCategory(context, column, category),
           ),
         SizedBox(
           width: 170,
@@ -657,74 +671,219 @@ class _Line extends StatelessWidget {
   }
 }
 
-class _CategoryToggle extends StatelessWidget {
+/// A click gives the category to the cell, or takes it away from it. The pill
+/// is moved by dragging it onto another, and a right click opens its menu:
+/// rename, move, delete.
+class _CategoryToggle extends StatefulWidget {
   const _CategoryToggle({
     super.key,
+    required this.columnId,
     required this.label,
+    required this.categories,
     required this.selected,
     required this.onTap,
+    required this.onRename,
+    required this.onMove,
     required this.onDelete,
   });
 
+  final ColumnId columnId;
   final String label;
-  final bool selected;
 
-  /// Gives the category to the cell, or takes it away from it.
+  /// Every category of the column, in their order.
+  final List<String> categories;
+  final bool selected;
   final VoidCallback onTap;
+
+  /// See [NameBox.onSave].
+  final Future<void> Function(String name) onRename;
+
+  /// Moves a category of the column to [index], where it takes the place of
+  /// the category found there.
+  final void Function(String category, int index) onMove;
 
   /// Removes the category from the column, not only from the cell.
   final VoidCallback onDelete;
 
   @override
+  State<_CategoryToggle> createState() => _CategoryToggleState();
+}
+
+class _CategoryToggleState extends State<_CategoryToggle> {
+  final _menu = PopoverController();
+  bool _renaming = false;
+
+  static const double _radius = 14;
+
+  /// The spacing of the pills, in the middle of which the place of a drop is
+  /// shown.
+  static const double _gap = 6;
+
+  int get _index => widget.categories.indexOf(widget.label);
+
+  @override
   Widget build(BuildContext context) {
+    final label = widget.label;
+    if (_renaming) {
+      return NameBox(
+        name: label,
+        semanticLabel: 'Nom de la catégorie',
+        radius: _radius,
+        style: const TextStyle(
+          fontSize: 13,
+          fontWeight: FontWeight.w500,
+          color: AppColors.text,
+        ),
+        onSave: widget.onRename,
+        onDone: () {
+          if (mounted) setState(() => _renaming = false);
+        },
+      );
+    }
+    final index = _index;
+    return DragTarget<CategoryDrag>(
+      onWillAcceptWithDetails: (details) =>
+          details.data.columnId == widget.columnId &&
+          details.data.category != label,
+      onAcceptWithDetails: (details) =>
+          widget.onMove(details.data.category, index),
+      builder: (context, candidates, _) {
+        final dropped = candidates.firstOrNull;
+        // The dropped pill takes the place of this one: it lands after it when
+        // it comes from before it.
+        final landsAfter =
+            dropped != null &&
+            widget.categories.indexOf(dropped.category) < index;
+        return Stack(
+          clipBehavior: Clip.none,
+          children: [
+            // The menu opens below the pill. Its button is nothing: the pill
+            // lies above it, so that a click on the pill closes the menu like
+            // a click anywhere else, as for a column header.
+            Positioned.fill(
+              child: Popover(
+                controller: _menu,
+                width: 240,
+                anchorBuilder: (context, toggle, isOpen) =>
+                    const SizedBox.expand(),
+                panelBuilder: _menuPanel,
+              ),
+            ),
+            Draggable<CategoryDrag>(
+              data: CategoryDrag(widget.columnId, label),
+              feedback: Material(
+                elevation: 4,
+                borderRadius: BorderRadius.circular(_radius),
+                child: _pill(floating: true),
+              ),
+              childWhenDragging: Opacity(
+                opacity: 0.4,
+                child: _pill(floating: false),
+              ),
+              child: _pill(floating: false),
+            ),
+            if (dropped != null)
+              Positioned(
+                top: 2,
+                bottom: 2,
+                left: landsAfter ? null : -(_gap + 2) / 2,
+                right: landsAfter ? -(_gap + 2) / 2 : null,
+                width: 2,
+                child: const ColoredBox(color: AppColors.accent),
+              ),
+          ],
+        );
+      },
+    );
+  }
+
+  /// The [floating] pill follows the pointer during a drag.
+  Widget _pill({required bool floating}) {
+    final selected = widget.selected;
     final color = selected ? AppColors.accent : AppColors.text;
+    final content = Container(
+      height: AppSizes.smallControl,
+      padding: EdgeInsets.only(left: selected ? 8 : 12, right: 12),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (selected) ...[
+            AppIcon(AppIcons.check, size: 14, color: color),
+            const SizedBox(width: 6),
+          ],
+          Text(
+            widget.label,
+            style: TextStyle(
+              fontSize: 13,
+              color: color,
+              fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+            ),
+          ),
+        ],
+      ),
+    );
     return Semantics(
       button: true,
       selected: selected,
       child: Material(
         color: selected ? AppColors.accentTint : AppColors.surface,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(_radius),
           side: BorderSide(
             color: selected ? AppColors.accent : AppColors.fieldBorder,
           ),
         ),
-        child: AppInkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(14),
-          child: Container(
-            height: AppSizes.smallControl,
-            padding: EdgeInsets.only(left: selected ? 8 : 12, right: 3),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (selected) ...[
-                  AppIcon(AppIcons.check, size: 14, color: color),
-                  const SizedBox(width: 6),
-                ],
-                Text(
-                  label,
-                  style: TextStyle(
-                    fontSize: 13,
-                    color: color,
-                    fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-                  ),
-                ),
-                const SizedBox(width: 4),
-                IconBtn(
-                  tooltip: 'Supprimer la catégorie $label',
-                  icon: AppIcons.delete,
-                  size: 22,
-                  iconSize: 12,
-                  color: AppColors.textMuted,
-                  hoverColor: AppColors.hoverOnTint,
-                  onPressed: onDelete,
-                ),
-              ],
-            ),
-          ),
-        ),
+        child: floating
+            ? content
+            : AppInkWell(
+                onTap: widget.onTap,
+                onSecondaryTap: _menu.toggle,
+                borderRadius: BorderRadius.circular(_radius),
+                child: content,
+              ),
       ),
+    );
+  }
+
+  Widget _menuPanel(BuildContext context, VoidCallback close) {
+    final label = widget.label;
+    final index = _index;
+    final lastIndex = widget.categories.length - 1;
+    VoidCallback closingFirst(VoidCallback action) => () {
+      close();
+      action();
+    };
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        PanelItem(
+          icon: AppIcons.rename,
+          label: 'Renommer',
+          onTap: closingFirst(() => setState(() => _renaming = true)),
+        ),
+        PanelItem(
+          icon: AppIcons.moveLeft,
+          label: 'Déplacer vers la gauche',
+          onTap: index > 0
+              ? closingFirst(() => widget.onMove(label, index - 1))
+              : null,
+        ),
+        PanelItem(
+          icon: AppIcons.moveRight,
+          label: 'Déplacer vers la droite',
+          onTap: index < lastIndex
+              ? closingFirst(() => widget.onMove(label, index + 1))
+              : null,
+        ),
+        const PanelDivider(),
+        PanelItem(
+          icon: AppIcons.delete,
+          label: 'Supprimer la catégorie',
+          danger: true,
+          onTap: closingFirst(widget.onDelete),
+        ),
+      ],
     );
   }
 }

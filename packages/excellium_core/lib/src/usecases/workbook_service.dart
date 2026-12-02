@@ -377,6 +377,59 @@ final class WorkbookService {
         });
       }, changed: (done) => done);
 
+  /// Gives [newName] to [category] in [column]: in its list, where it keeps its
+  /// place, in the cells that hold it and in the filters of the saved views.
+  /// Returns `false` if [column] has no such category, or if [newName] is empty
+  /// or already that of another category.
+  Future<bool> renameCategory(
+    ColumnDef column,
+    String category,
+    String newName,
+  ) => _change(() async {
+    final oldName = category.trim();
+    final name = newName.trim();
+    if (name.isEmpty || name == oldName) return false;
+    return _store.transaction(() async {
+      var renamed = false;
+      await _updateColumn(column, (current) {
+        if (!current.options.contains(oldName) ||
+            current.options.contains(name)) {
+          return current;
+        }
+        renamed = true;
+        return current.copyWith(
+          options: [
+            for (final other in current.options)
+              other == oldName ? name : other,
+          ],
+        );
+      });
+      if (!renamed) return false;
+
+      for (final row in await _store.rows.getRows(column.sheetId)) {
+        final value = row[column.id];
+        if (value is! CategoryValue || !value.categories.contains(oldName)) {
+          continue;
+        }
+        await _store.rows.setCell(
+          row.id,
+          column.id,
+          CategoryValue([
+            for (final other in value.categories)
+              other == oldName ? name : other,
+          ]),
+        );
+      }
+      for (final view in await _store.views.getViews(column.sheetId)) {
+        final updated = view.spec.withRenamedCategory(column.id, oldName, name);
+        if (updated != view.spec) {
+          await _store.views.updateView(view.copyWith(spec: updated));
+        }
+      }
+      return true;
+    });
+  }, changed: (done) => done);
+
   Future<void> moveSheet(int from, int to) => _change(() async {
     final sheets = await _store.sheets.getSheets();
     final ids = _reorderedOrNullIfUnchanged(

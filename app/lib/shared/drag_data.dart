@@ -22,3 +22,11 @@ final class RowDrag {
 
   final RowId id;
 }
+
+/// Dragged from a category of the edit bar.
+final class CategoryDrag {
+  const CategoryDrag(this.columnId, this.category);
+
+  final ColumnId columnId;
+  final String category;
+}

@@ -1,9 +1,12 @@
+import 'package:excellium_app/app/theme.dart';
 import 'package:excellium_app/features/editing/edit_bar.dart';
 import 'package:excellium_app/features/styling/style_bar.dart';
 import 'package:excellium_app/features/views/view_providers.dart';
+import 'package:excellium_app/shared/name_field.dart';
+import 'package:excellium_app/shared/popover.dart';
 import 'package:excellium_app/shared/providers.dart';
 import 'package:excellium_core/excellium_core.dart';
-import 'package:flutter/gestures.dart' show PointerDeviceKind;
+import 'package:flutter/gestures.dart' show PointerDeviceKind, kSecondaryButton;
 import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter_test/flutter_test.dart';
@@ -415,8 +418,15 @@ void main() {
   });
 
   group('supprimer une catégorie depuis sa pastille', () {
+    /// From the menu of its pill, which a right click opens.
     Future<void> askToDelete(WidgetTester tester, String category) async {
-      await tester.tap(find.byTooltip('Supprimer la catégorie $category'));
+      await tester.tap(
+        find.byKey(Key('category-$category')),
+        buttons: kSecondaryButton,
+        kind: PointerDeviceKind.mouse,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Supprimer la catégorie'));
       await tester.pumpAndSettle();
     }
 
@@ -425,25 +435,31 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    testWidgets('la corbeille demande confirmation ; « Annuler » ne change '
-        'rien, et la pastille coche toujours la catégorie', (tester) async {
-      await select(tester, 'C1');
+    testWidgets(
+      '« Supprimer la catégorie » demande confirmation ; « Annuler » ne '
+      'change rien, et la pastille coche toujours la catégorie',
+      (tester) async {
+        await select(tester, 'C1');
 
-      await askToDelete(tester, 'À faire');
-      expect(find.text('Supprimer la catégorie « À faire » ?'), findsOneWidget);
-      await tester.tap(find.widgetWithText(TextButton, 'Annuler'));
-      await tester.pumpAndSettle();
+        await askToDelete(tester, 'À faire');
+        expect(
+          find.text('Supprimer la catégorie « À faire » ?'),
+          findsOneWidget,
+        );
+        await tester.tap(find.widgetWithText(TextButton, 'Annuler'));
+        await tester.pumpAndSettle();
 
-      expect((await book.column('Statut')).options, [
-        'À faire',
-        'En cours',
-        'Terminé',
-      ]);
-      expect(await book.cell(1, 'Statut'), CategoryValue.single('À faire'));
-      await tester.tap(find.byKey(const Key('category-À faire')));
-      await tester.pumpAndSettle();
-      expect(await book.cell(0, 'Statut'), CategoryValue.single('À faire'));
-    });
+        expect((await book.column('Statut')).options, [
+          'À faire',
+          'En cours',
+          'Terminé',
+        ]);
+        expect(await book.cell(1, 'Statut'), CategoryValue.single('À faire'));
+        await tester.tap(find.byKey(const Key('category-À faire')));
+        await tester.pumpAndSettle();
+        expect(await book.cell(0, 'Statut'), CategoryValue.single('À faire'));
+      },
+    );
 
     testWidgets('une catégorie unique supprimée disparaît des pastilles, et '
         'les lignes qui la portaient n\'ont plus de catégorie', (tester) async {
@@ -510,6 +526,268 @@ void main() {
         container.read(viewSpecProvider(book.tasks.id)).query.filters[statusId],
         CategoryAnyOf(['Terminé']),
       );
+    });
+  });
+
+  group('renommer et déplacer une catégorie depuis sa pastille', () {
+    Finder pill(String category) => find.byKey(Key('category-$category'));
+
+    final renameField = find.descendant(
+      of: find.byType(EditBar),
+      matching: find.byType(NameField),
+    );
+
+    Future<List<String>> statusCategories() async =>
+        (await book.column('Statut')).options;
+
+    /// By a right click on the pill.
+    Future<void> openMenuOf(WidgetTester tester, String category) async {
+      await tester.tap(
+        pill(category),
+        buttons: kSecondaryButton,
+        kind: PointerDeviceKind.mouse,
+      );
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> choose(WidgetTester tester, String action) async {
+      await tester.tap(inPanel(action));
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> rename(
+      WidgetTester tester,
+      String category,
+      String newName,
+    ) async {
+      await openMenuOf(tester, category);
+      await choose(tester, 'Renommer');
+      await tester.enterText(renameField, newName);
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+    }
+
+    /// With the mouse, in several moves, as a user does.
+    Future<TestGesture> startDragging(
+      WidgetTester tester,
+      String dragged,
+      String target,
+    ) async {
+      final from = tester.getCenter(pill(dragged));
+      final to = tester.getCenter(pill(target));
+      final gesture = await tester.startGesture(
+        from,
+        kind: PointerDeviceKind.mouse,
+      );
+      await tester.pump(const Duration(milliseconds: 50));
+      await gesture.moveTo(Offset.lerp(from, to, 0.5)!);
+      await tester.pump(const Duration(milliseconds: 50));
+      await gesture.moveTo(to);
+      await tester.pump(const Duration(milliseconds: 50));
+      return gesture;
+    }
+
+    Future<void> dragOnto(
+      WidgetTester tester,
+      String dragged,
+      String target,
+    ) async {
+      final gesture = await startDragging(tester, dragged, target);
+      await gesture.up();
+      await tester.pumpAndSettle();
+    }
+
+    void expectPillsInOrder(WidgetTester tester, List<String> categories) {
+      final lefts = [
+        for (final category in categories) tester.getTopLeft(pill(category)).dx,
+      ];
+      expect(lefts, orderedEquals([...lefts]..sort()));
+    }
+
+    testWidgets('« Renommer » remplace la pastille par un champ qui a le '
+        'focus, son nom tout sélectionné', (tester) async {
+      await select(tester, 'C1');
+
+      await openMenuOf(tester, 'À faire');
+      await choose(tester, 'Renommer');
+
+      final editable = tester.widget<EditableText>(
+        find.descendant(of: renameField, matching: find.byType(EditableText)),
+      );
+      expect(editable.controller.text, 'À faire');
+      expect(
+        editable.controller.selection,
+        const TextSelection(baseOffset: 0, extentOffset: 'À faire'.length),
+      );
+      expect(editable.focusNode.hasFocus, isTrue);
+      expect(
+        find.descendant(of: pill('À faire'), matching: renameField),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('Entrée enregistre le nouveau nom : la pastille, la colonne '
+        'et les cellules le portent, à la même place', (tester) async {
+      await select(tester, 'C1');
+
+      await rename(tester, 'À faire', 'À trier');
+
+      expect(renameField, findsNothing);
+      expect(pill('À faire'), findsNothing);
+      expectPillsInOrder(tester, ['À trier', 'En cours', 'Terminé']);
+      expect(await statusCategories(), ['À trier', 'En cours', 'Terminé']);
+      expect(await book.cell(1, 'Statut'), CategoryValue.single('À trier'));
+      expect(await book.cell(0, 'Statut'), CategoryValue.single('En cours'));
+    });
+
+    testWidgets('Échap abandonne : la catégorie garde son nom', (tester) async {
+      await select(tester, 'C1');
+      await openMenuOf(tester, 'À faire');
+      await choose(tester, 'Renommer');
+
+      await tester.enterText(renameField, 'À trier');
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+
+      expect(renameField, findsNothing);
+      expect(pill('À faire'), findsOneWidget);
+      expect(await statusCategories(), ['À faire', 'En cours', 'Terminé']);
+      expect(await book.cell(1, 'Statut'), CategoryValue.single('À faire'));
+    });
+
+    testWidgets('le nom d\'une autre catégorie est refusé : la pastille garde '
+        'le sien', (tester) async {
+      await select(tester, 'C1');
+
+      await rename(tester, 'À faire', 'Terminé');
+
+      expect(renameField, findsNothing);
+      expect(pill('À faire'), findsOneWidget);
+      expect(await statusCategories(), ['À faire', 'En cours', 'Terminé']);
+      expect(await book.cell(1, 'Statut'), CategoryValue.single('À faire'));
+      expect(await book.cell(2, 'Statut'), CategoryValue.single('Terminé'));
+    });
+
+    testWidgets('le filtre de la vue en cours suit le nouveau nom', (
+      tester,
+    ) async {
+      final container = await pumpApp(tester, book.store);
+      await tester.tap(find.text('Tâches'));
+      await tester.pumpAndSettle();
+      final statusId = (await book.column('Statut')).id;
+      container
+          .read(viewSpecProvider(book.tasks.id).notifier)
+          .setFilter(statusId, CategoryAnyOf(['À faire', 'Terminé']));
+      await tester.pumpAndSettle();
+      await tester.tap(cell('C3'));
+      await tester.pumpAndSettle();
+
+      await rename(tester, 'À faire', 'À trier');
+
+      expect(
+        container.read(viewSpecProvider(book.tasks.id)).query.filters[statusId],
+        CategoryAnyOf(['À trier', 'Terminé']),
+      );
+      // The row that held it is still shown.
+      expect(cell('A2'), findsOneWidget);
+    });
+
+    testWidgets('un groupe replié le reste une fois sa catégorie renommée', (
+      tester,
+    ) async {
+      final container = await pumpApp(tester, book.store);
+      await tester.tap(find.text('Tâches'));
+      await tester.pumpAndSettle();
+      final status = await book.column('Statut');
+      container
+          .read(viewSpecProvider(book.tasks.id).notifier)
+          .setGroupBy(status.id);
+      await tester.pumpAndSettle();
+      RowGroup groupOf(String category) => container
+          .read(rowGroupsProvider(book.tasks.id))!
+          .firstWhere((group) => group.category == category);
+      container
+          .read(collapsedGroupsProvider.notifier)
+          .toggle(status, groupOf('À faire'));
+      await tester.pumpAndSettle();
+      expect(cell('A2'), findsNothing);
+      await tester.tap(cell('C1'));
+      await tester.pumpAndSettle();
+
+      await rename(tester, 'À faire', 'À trier');
+
+      expect(container.read(collapsedGroupsProvider), {
+        CollapsedGroups.idOf(status, groupOf('À trier')),
+      });
+      expect(cell('A2'), findsNothing);
+    });
+
+    testWidgets('« Déplacer vers la droite » ou « vers la gauche » échange '
+        'la pastille avec sa voisine ; au bord, l\'entrée est grisée', (
+      tester,
+    ) async {
+      PanelItem item(String label) =>
+          tester.widget<PanelItem>(find.widgetWithText(PanelItem, label));
+      await select(tester, 'C1');
+
+      await openMenuOf(tester, 'À faire');
+      expect(item('Déplacer vers la gauche').onTap, isNull);
+      await choose(tester, 'Déplacer vers la droite');
+
+      expect(await statusCategories(), ['En cours', 'À faire', 'Terminé']);
+      expectPillsInOrder(tester, ['En cours', 'À faire', 'Terminé']);
+
+      await openMenuOf(tester, 'Terminé');
+      expect(item('Déplacer vers la droite').onTap, isNull);
+      await choose(tester, 'Déplacer vers la gauche');
+
+      expect(await statusCategories(), ['En cours', 'Terminé', 'À faire']);
+      expectPillsInOrder(tester, ['En cours', 'Terminé', 'À faire']);
+    });
+
+    testWidgets('glisser une pastille sur une autre lui fait prendre sa '
+        'place, vers la droite comme vers la gauche, sans toucher à la '
+        'cellule', (tester) async {
+      await select(tester, 'C1');
+
+      await dragOnto(tester, 'À faire', 'Terminé');
+
+      expect(await statusCategories(), ['En cours', 'Terminé', 'À faire']);
+      expectPillsInOrder(tester, ['En cours', 'Terminé', 'À faire']);
+
+      await dragOnto(tester, 'À faire', 'En cours');
+
+      expect(await statusCategories(), ['À faire', 'En cours', 'Terminé']);
+      expectPillsInOrder(tester, ['À faire', 'En cours', 'Terminé']);
+      expect(await book.cell(0, 'Statut'), CategoryValue.single('En cours'));
+    });
+
+    testWidgets('pendant le glisser, une barre montre de quel côté de la '
+        'pastille survolée l\'autre va se poser', (tester) async {
+      Finder dropLineIn(String category) => find.descendant(
+        of: pill(category),
+        matching: find.byWidgetPredicate(
+          (widget) => widget is ColoredBox && widget.color == AppColors.accent,
+        ),
+      );
+      await select(tester, 'C1');
+
+      final towardsTheRight = await startDragging(tester, 'À faire', 'Terminé');
+      expect(
+        tester.getCenter(dropLineIn('Terminé')).dx,
+        greaterThan(tester.getTopRight(pill('Terminé')).dx),
+      );
+      await towardsTheRight.up();
+      await tester.pumpAndSettle();
+      expect(dropLineIn('Terminé'), findsNothing);
+
+      final towardsTheLeft = await startDragging(tester, 'À faire', 'En cours');
+      expect(
+        tester.getCenter(dropLineIn('En cours')).dx,
+        lessThan(tester.getTopLeft(pill('En cours')).dx),
+      );
+      await towardsTheLeft.up();
+      await tester.pumpAndSettle();
     });
   });
 
