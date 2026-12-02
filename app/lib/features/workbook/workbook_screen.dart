@@ -244,7 +244,7 @@ class _TitleBar extends StatelessWidget {
     final isNarrow = MediaQuery.sizeOf(context).width < _narrowWidth;
     return LinedBox(
       height: AppSizes.titleBarHeight,
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
       color: AppColors.surface,
       edges: const [Edges(bottom: Line(AppColors.gridLine))],
       child: Row(

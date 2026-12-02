@@ -55,11 +55,11 @@ abstract final class AppColors {
 abstract final class AppSizes {
   static const double rowHeight = 28;
   static const double rowHeaderWidth = 46;
-  static const double titleBarHeight = 48;
+  static const double titleBarHeight = 40;
   static const double styleBarHeight = 44;
   static const double barHeight = 48;
   static const double viewBarHeight = 40;
-  static const double tabsHeight = 44;
+  static const double tabsHeight = 36;
 
   /// Height of the buttons and fields of the bars.
   static const double control = 32;
