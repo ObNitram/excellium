@@ -301,6 +301,7 @@ class _SheetGridState extends ConsumerState<SheetGrid> {
                 row: row,
                 height: height,
                 active: selection is CellSelected && selection.rowId == row.id,
+                selected: selection is RowSelected && selection.rowId == row.id,
               ),
               for (final column in columns)
                 CellView(
@@ -312,9 +313,11 @@ class _SheetGridState extends ConsumerState<SheetGrid> {
                       selection is CellSelected &&
                       selection.rowId == row.id &&
                       selection.columnId == column.id,
-                  inSelectedColumn:
-                      selection is ColumnSelected &&
-                      selection.columnId == column.id,
+                  inSelectedColumnOrRow: switch (selection) {
+                    ColumnSelected(:final columnId) => columnId == column.id,
+                    RowSelected(:final rowId) => rowId == row.id,
+                    _ => false,
+                  },
                 ),
             ],
           );
@@ -426,18 +429,26 @@ class _Corner extends StatelessWidget {
   }
 }
 
-/// A grip on its bottom edge sets the row height (double-click: default
-/// height).
+/// As for a column header:
+/// - click: selects the whole row;
+/// - right click: opens the menu of the row;
+/// - bottom edge: sets the row height (double-click: default height).
 class _RowNumber extends ConsumerStatefulWidget {
   const _RowNumber({
     required this.row,
     required this.height,
     required this.active,
+    required this.selected,
   });
 
   final SheetRow row;
   final double height;
+
+  /// A cell of the row is selected.
   final bool active;
+
+  /// The whole row is selected.
+  final bool selected;
 
   @override
   ConsumerState<_RowNumber> createState() => _RowNumberState();
@@ -445,13 +456,16 @@ class _RowNumber extends ConsumerStatefulWidget {
 
 class _RowNumberState extends ConsumerState<_RowNumber> {
   double? _dragHeight;
+  final _menu = PopoverController();
 
   Future<void> _delete() => deleteRow(context, ref, widget.row);
 
   @override
   Widget build(BuildContext context) {
     final active = widget.active;
+    final selected = widget.selected;
     final row = widget.row;
+    final number = row.position + 1;
     return Lined(
       color: active ? AppColors.accentTint : AppColors.header,
       edges: [
@@ -461,43 +475,22 @@ class _RowNumberState extends ConsumerState<_RowNumber> {
               : const Line(AppColors.headerLine),
           bottom: const Line(AppColors.headerLine),
         ),
+        if (selected) selectionFrame,
       ],
       child: SizedBox(
         width: PixelScale.snap(context, AppSizes.rowHeaderWidth),
         height: widget.height,
         child: Stack(
           children: [
-            // A click on the number opens the menu of the row.
+            // The menu opens below the number. Its button is nothing: the
+            // number lies above it, so that a click on the number closes the
+            // menu like a click anywhere else, as for a column header.
             Positioned.fill(
               child: Popover(
+                controller: _menu,
                 width: 220,
-                anchorBuilder: (context, toggle, isOpen) => Tooltip(
-                  message: 'Options de la ligne ${row.position + 1}',
-                  waitDuration: const Duration(milliseconds: 600),
-                  // Without this Material, the hover would be painted under the
-                  // background of the row.
-                  child: Material(
-                    type: MaterialType.transparency,
-                    child: AppInkWell(
-                      onTap: toggle,
-                      hoverColor: AppColors.hoverOnTint,
-                      child: Center(
-                        child: Text(
-                          '${row.position + 1}',
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: active || isOpen
-                                ? FontWeight.w600
-                                : FontWeight.w500,
-                            color: active || isOpen
-                                ? AppColors.accent
-                                : AppColors.textMuted,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
+                anchorBuilder: (context, toggle, isOpen) =>
+                    const SizedBox.expand(),
                 panelBuilder: (context, close) => PanelItem(
                   icon: AppIcons.delete,
                   label: 'Supprimer la ligne ${row.position + 1}',
@@ -506,6 +499,43 @@ class _RowNumberState extends ConsumerState<_RowNumber> {
                     close();
                     _delete();
                   },
+                ),
+              ),
+            ),
+            Positioned.fill(
+              child: Tooltip(
+                message: 'Clic droit : options de la ligne $number',
+                waitDuration: const Duration(milliseconds: 600),
+                child: Semantics(
+                  button: true,
+                  selected: selected,
+                  label: 'Sélectionner la ligne $number',
+                  // Without this Material, the hover would be painted under the
+                  // background of the row.
+                  child: Material(
+                    type: MaterialType.transparency,
+                    child: AppInkWell(
+                      onTap: () => ref
+                          .read(selectionProvider.notifier)
+                          .selectRow(row.id),
+                      onSecondaryTap: _menu.toggle,
+                      hoverColor: AppColors.hoverOnTint,
+                      child: Center(
+                        child: Text(
+                          '$number',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: active || selected
+                                ? FontWeight.w600
+                                : FontWeight.w500,
+                            color: active
+                                ? AppColors.accent
+                                : AppColors.textMuted,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
                 ),
               ),
             ),
@@ -523,6 +553,7 @@ class _RowNumberState extends ConsumerState<_RowNumber> {
                     cursor: SystemMouseCursors.resizeRow,
                     child: GestureDetector(
                       behavior: HitTestBehavior.opaque,
+                      onSecondaryTap: _menu.toggle,
                       onVerticalDragStart: (_) => _dragHeight = widget.height,
                       onVerticalDragUpdate: (details) {
                         final start = _dragHeight;

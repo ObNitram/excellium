@@ -55,6 +55,29 @@ void main() {
       });
     });
 
+    test('une ligne entière sélectionnée : son numéro', () async {
+      book.selection = (
+        columnId: null,
+        rowId: (await book.rows())[2].id,
+        calcCellIndex: null,
+      );
+
+      expect((await describeUserView(book.context))['selection'], {
+        'kind': 'row',
+        'row': 3,
+      });
+    });
+
+    test('une sélection restée sur une ligne disparue est ignorée', () async {
+      book.selection = (
+        columnId: null,
+        rowId: const RowId('gone'),
+        calcCellIndex: null,
+      );
+
+      expect((await describeUserView(book.context))['selection'], isNull);
+    });
+
     test('une case de calcul sélectionnée : sa ligne à partir de 1', () async {
       final budget = await book.column('Budget');
       book.selection = (columnId: budget.id, rowId: null, calcCellIndex: 0);

@@ -65,8 +65,14 @@ void main() {
     expect(find.text('C'), findsOneWidget);
     // The calc pane also numbers its lines: the numbers of the table are
     // targeted.
-    expect(find.byTooltip('Options de la ligne 1'), findsOneWidget);
-    expect(find.byTooltip('Options de la ligne 4'), findsOneWidget);
+    expect(
+      find.byTooltip('Clic droit : options de la ligne 1'),
+      findsOneWidget,
+    );
+    expect(
+      find.byTooltip('Clic droit : options de la ligne 4'),
+      findsOneWidget,
+    );
     expect(
       find.text('Sélectionnez une cellule pour la modifier.'),
       findsOneWidget,

@@ -33,6 +33,15 @@ Map<String, Object?>? _describeSelection(
   SheetReading sheet,
 ) {
   if (selection == null) return null;
+  SheetRow? selectedRow;
+  for (final row in sheet.rows) {
+    if (row.id == selection.rowId) selectedRow = row;
+  }
+  if (selection.columnId == null) {
+    // The selection may outlive the row it was made in.
+    if (selectedRow == null) return null;
+    return {'kind': 'row', 'row': selectedRow.position + 1};
+  }
   ColumnDef? column;
   for (final candidate in sheet.columns) {
     if (candidate.id == selection.columnId) column = candidate;
@@ -47,10 +56,12 @@ Map<String, Object?>? _describeSelection(
   if (selection.calcCellIndex case final calcCellIndex?) {
     return {'kind': 'calc_cell', ...selectedColumn, 'line': calcCellIndex + 1};
   }
-  for (final row in sheet.rows) {
-    if (row.id == selection.rowId) {
-      return {'kind': 'cell', ...selectedColumn, 'row': row.position + 1};
-    }
+  if (selectedRow != null) {
+    return {
+      'kind': 'cell',
+      ...selectedColumn,
+      'row': selectedRow.position + 1,
+    };
   }
   return {'kind': 'column', ...selectedColumn};
 }

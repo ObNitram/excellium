@@ -23,7 +23,7 @@ class CellView extends ConsumerWidget {
     required this.width,
     required this.height,
     required this.selected,
-    required this.inSelectedColumn,
+    required this.inSelectedColumnOrRow,
   });
 
   final SheetRow row;
@@ -32,7 +32,8 @@ class CellView extends ConsumerWidget {
   final double height;
   final bool selected;
 
-  final bool inSelectedColumn;
+  /// In an entirely selected column or row.
+  final bool inSelectedColumnOrRow;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -56,7 +57,7 @@ class CellView extends ConsumerWidget {
         // the chosen borders are drawn on top, like the inner shadow of the
         // mockup, so that the text does not move.
         child: Lined(
-          color: inSelectedColumn
+          color: inSelectedColumnOrRow
               ? AppColors.columnTint
               : (style.fillColor == null
                     ? AppColors.surface

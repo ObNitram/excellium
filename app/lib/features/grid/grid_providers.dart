@@ -39,12 +39,17 @@ class RowToReveal extends Notifier<RowId?> {
 }
 
 sealed class GridSelection {
-  const GridSelection(this.columnId);
+  const GridSelection();
+}
+
+/// Everything but a whole row: a selection that lies in a single column.
+sealed class SelectionInColumn extends GridSelection {
+  const SelectionInColumn(this.columnId);
 
   final ColumnId columnId;
 }
 
-final class CellSelected extends GridSelection {
+final class CellSelected extends SelectionInColumn {
   const CellSelected(this.rowId, super.columnId);
 
   final RowId rowId;
@@ -59,7 +64,7 @@ final class CellSelected extends GridSelection {
   int get hashCode => Object.hash(rowId, columnId);
 }
 
-final class ColumnSelected extends GridSelection {
+final class ColumnSelected extends SelectionInColumn {
   const ColumnSelected(super.columnId);
 
   @override
@@ -72,7 +77,7 @@ final class ColumnSelected extends GridSelection {
 
 /// A calc cell below a column, at the bottom of the grid. [index] is a
 /// zero-based line number.
-final class CalcCellSelected extends GridSelection {
+final class CalcCellSelected extends SelectionInColumn {
   const CalcCellSelected(this.index, super.columnId);
 
   final int index;
@@ -89,7 +94,7 @@ final class CalcCellSelected extends GridSelection {
 
 /// The cell of a column on a group row. Its content applies to all the groups;
 /// [groupKey] tells which one was clicked.
-final class GroupCalcSelected extends GridSelection {
+final class GroupCalcSelected extends SelectionInColumn {
   const GroupCalcSelected(super.columnId, this.groupKey);
 
   final String groupKey;
@@ -102,6 +107,19 @@ final class GroupCalcSelected extends GridSelection {
 
   @override
   int get hashCode => Object.hash(GroupCalcSelected, columnId, groupKey);
+}
+
+final class RowSelected extends GridSelection {
+  const RowSelected(this.rowId);
+
+  final RowId rowId;
+
+  @override
+  bool operator ==(Object other) =>
+      other is RowSelected && other.rowId == rowId;
+
+  @override
+  int get hashCode => Object.hash(RowSelected, rowId);
 }
 
 final selectionProvider = NotifierProvider<Selection, GridSelection?>(
@@ -124,6 +142,8 @@ class Selection extends Notifier<GridSelection?> {
   }
 
   void selectColumn(ColumnId columnId) => state = ColumnSelected(columnId);
+
+  void selectRow(RowId rowId) => state = RowSelected(rowId);
 
   void selectCalcCell(int index, ColumnId columnId, {bool edit = false}) {
     state = CalcCellSelected(index, columnId);
@@ -167,13 +187,24 @@ final selectedCellProvider = Provider<SelectedCell?>((ref) {
   final selection = ref.watch(selectionProvider);
   if (sheet == null || selection is! CellSelected) return null;
   final column = _findColumn(ref, sheet.id, selection.columnId);
-  final rows = ref.watch(rowsProvider(sheet.id)).value ?? const [];
-  SheetRow? row;
-  for (final candidate in rows) {
-    if (candidate.id == selection.rowId) row = candidate;
-  }
+  final row = ref.watch(selectedRowProvider);
   if (column == null || row == null) return null;
   return (row: row, column: column);
+});
+
+/// The row of the selected cell, or the entirely selected row, up to date.
+final selectedRowProvider = Provider<SheetRow?>((ref) {
+  final sheet = ref.watch(activeSheetProvider);
+  final rowId = switch (ref.watch(selectionProvider)) {
+    CellSelected(:final rowId) || RowSelected(:final rowId) => rowId,
+    _ => null,
+  };
+  if (sheet == null || rowId == null) return null;
+  final rows = ref.watch(rowsProvider(sheet.id)).value ?? const [];
+  for (final row in rows) {
+    if (row.id == rowId) return row;
+  }
+  return null;
 });
 
 /// The column of the selected cell, or the entirely selected column. `null` for
@@ -181,22 +212,24 @@ final selectedCellProvider = Provider<SelectedCell?>((ref) {
 final selectedColumnProvider = Provider<ColumnDef?>((ref) {
   final sheet = ref.watch(activeSheetProvider);
   final selection = ref.watch(selectionProvider);
-  if (sheet == null ||
-      (selection is! CellSelected && selection is! ColumnSelected)) {
-    return null;
-  }
-  return _findColumn(ref, sheet.id, selection!.columnId);
+  if (sheet == null) return null;
+  return switch (selection) {
+    CellSelected(:final columnId) ||
+    ColumnSelected(:final columnId) => _findColumn(ref, sheet.id, columnId),
+    _ => null,
+  };
 });
 
 /// The column of the selected calc cell, up to date.
 final calcColumnProvider = Provider<ColumnDef?>((ref) {
   final sheet = ref.watch(activeSheetProvider);
   final selection = ref.watch(selectionProvider);
-  if (sheet == null ||
-      (selection is! CalcCellSelected && selection is! GroupCalcSelected)) {
-    return null;
-  }
-  return _findColumn(ref, sheet.id, selection!.columnId);
+  if (sheet == null) return null;
+  return switch (selection) {
+    CalcCellSelected(:final columnId) ||
+    GroupCalcSelected(:final columnId) => _findColumn(ref, sheet.id, columnId),
+    _ => null,
+  };
 });
 
 final sheetFormulasProvider = Provider.family<SheetFormulas, SheetId>((

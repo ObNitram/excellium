@@ -159,7 +159,7 @@ void main() {
       );
       await expectHover(
         tester,
-        'Options de la ligne 1',
+        'Clic droit : options de la ligne 1',
         rest: AppColors.accentTint,
         hover: over(AppColors.accentTint),
         line: AppColors.headerLine,
@@ -173,7 +173,7 @@ void main() {
       );
       await expectHover(
         tester,
-        'Options de la ligne 2',
+        'Clic droit : options de la ligne 2',
         rest: AppColors.header,
         hover: over(AppColors.header),
         line: AppColors.headerLine,

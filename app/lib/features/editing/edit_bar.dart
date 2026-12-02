@@ -99,6 +99,7 @@ class _EditBarState extends ConsumerState<EditBar> {
     final selection = ref.watch(selectionProvider);
     final column = ref.watch(selectedColumnProvider);
     final calcColumn = ref.watch(calcColumnProvider);
+    final row = ref.watch(selectedRowProvider);
 
     final Widget content;
     if (calcColumn != null && selection != null) {
@@ -126,6 +127,19 @@ class _EditBarState extends ConsumerState<EditBar> {
         child: const Text(
           'Colonne entière sélectionnée : les réglages de la barre de '
           'style s\'appliquent à toutes ses cellules.',
+          style: TextStyle(
+            fontSize: 13,
+            height: 1.4,
+            color: AppColors.textSubtle,
+          ),
+        ),
+      );
+    } else if (selection is RowSelected && row != null) {
+      content = _Line(
+        reference: 'Ligne ${row.position + 1}',
+        child: const Text(
+          'Ligne entière sélectionnée : un clic droit sur son numéro ouvre '
+          'son menu.',
           style: TextStyle(
             fontSize: 13,
             height: 1.4,
@@ -613,13 +627,20 @@ class _Line extends StatelessWidget {
           ] else ...[
             _Reference(reference!),
             const SizedBox(width: 10),
-            AppIcon(icon!, size: 14, color: AppColors.textMuted),
-            const SizedBox(width: 6),
-            Text(
-              type!,
-              style: const TextStyle(fontSize: 13, color: AppColors.textMuted),
-            ),
-            const SizedBox(width: 10),
+            if (icon case final icon?) ...[
+              AppIcon(icon, size: 14, color: AppColors.textMuted),
+              const SizedBox(width: 6),
+            ],
+            if (type case final type?) ...[
+              Text(
+                type,
+                style: const TextStyle(
+                  fontSize: 13,
+                  color: AppColors.textMuted,
+                ),
+              ),
+              const SizedBox(width: 10),
+            ],
           ],
           const VSeparator(),
           const SizedBox(width: 10),
