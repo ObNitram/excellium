@@ -25,6 +25,10 @@ void main() {
       'set_cells',
       'delete_rows',
       'set_style',
+      'add_categories',
+      'rename_category',
+      'reorder_categories',
+      'delete_category',
       'list_formula_functions',
       'set_column_formula',
       'set_calc_cell',
@@ -75,7 +79,7 @@ void main() {
         for (final tool in book.tools)
           if (tool.confirmation != null) tool.name,
       ],
-      ['delete_sheet', 'delete_column', 'delete_rows'],
+      ['delete_sheet', 'delete_column', 'delete_rows', 'delete_category'],
     );
   });
 
