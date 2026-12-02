@@ -2625,6 +2625,262 @@ class AssistantConversationRecordsCompanion
   }
 }
 
+class $AssistantChoiceRecordsTable extends AssistantChoiceRecords
+    with TableInfo<$AssistantChoiceRecordsTable, AssistantChoiceRecord> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $AssistantChoiceRecordsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<int> id = GeneratedColumn<int>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _modelIdMeta = const VerificationMeta(
+    'modelId',
+  );
+  @override
+  late final GeneratedColumn<String> modelId = GeneratedColumn<String>(
+    'model_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _effortMeta = const VerificationMeta('effort');
+  @override
+  late final GeneratedColumn<String> effort = GeneratedColumn<String>(
+    'effort',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [id, modelId, effort];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'assistant_choice';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<AssistantChoiceRecord> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    }
+    if (data.containsKey('model_id')) {
+      context.handle(
+        _modelIdMeta,
+        modelId.isAcceptableOrUnknown(data['model_id']!, _modelIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_modelIdMeta);
+    }
+    if (data.containsKey('effort')) {
+      context.handle(
+        _effortMeta,
+        effort.isAcceptableOrUnknown(data['effort']!, _effortMeta),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  AssistantChoiceRecord map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return AssistantChoiceRecord(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}id'],
+      )!,
+      modelId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}model_id'],
+      )!,
+      effort: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}effort'],
+      ),
+    );
+  }
+
+  @override
+  $AssistantChoiceRecordsTable createAlias(String alias) {
+    return $AssistantChoiceRecordsTable(attachedDatabase, alias);
+  }
+}
+
+class AssistantChoiceRecord extends DataClass
+    implements Insertable<AssistantChoiceRecord> {
+  /// Always 0: there is one choice.
+  final int id;
+  final String modelId;
+
+  /// Written and read back by the interface.
+  final String? effort;
+  const AssistantChoiceRecord({
+    required this.id,
+    required this.modelId,
+    this.effort,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<int>(id);
+    map['model_id'] = Variable<String>(modelId);
+    if (!nullToAbsent || effort != null) {
+      map['effort'] = Variable<String>(effort);
+    }
+    return map;
+  }
+
+  AssistantChoiceRecordsCompanion toCompanion(bool nullToAbsent) {
+    return AssistantChoiceRecordsCompanion(
+      id: Value(id),
+      modelId: Value(modelId),
+      effort: effort == null && nullToAbsent
+          ? const Value.absent()
+          : Value(effort),
+    );
+  }
+
+  factory AssistantChoiceRecord.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return AssistantChoiceRecord(
+      id: serializer.fromJson<int>(json['id']),
+      modelId: serializer.fromJson<String>(json['modelId']),
+      effort: serializer.fromJson<String?>(json['effort']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<int>(id),
+      'modelId': serializer.toJson<String>(modelId),
+      'effort': serializer.toJson<String?>(effort),
+    };
+  }
+
+  AssistantChoiceRecord copyWith({
+    int? id,
+    String? modelId,
+    Value<String?> effort = const Value.absent(),
+  }) => AssistantChoiceRecord(
+    id: id ?? this.id,
+    modelId: modelId ?? this.modelId,
+    effort: effort.present ? effort.value : this.effort,
+  );
+  AssistantChoiceRecord copyWithCompanion(
+    AssistantChoiceRecordsCompanion data,
+  ) {
+    return AssistantChoiceRecord(
+      id: data.id.present ? data.id.value : this.id,
+      modelId: data.modelId.present ? data.modelId.value : this.modelId,
+      effort: data.effort.present ? data.effort.value : this.effort,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('AssistantChoiceRecord(')
+          ..write('id: $id, ')
+          ..write('modelId: $modelId, ')
+          ..write('effort: $effort')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(id, modelId, effort);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is AssistantChoiceRecord &&
+          other.id == this.id &&
+          other.modelId == this.modelId &&
+          other.effort == this.effort);
+}
+
+class AssistantChoiceRecordsCompanion
+    extends UpdateCompanion<AssistantChoiceRecord> {
+  final Value<int> id;
+  final Value<String> modelId;
+  final Value<String?> effort;
+  const AssistantChoiceRecordsCompanion({
+    this.id = const Value.absent(),
+    this.modelId = const Value.absent(),
+    this.effort = const Value.absent(),
+  });
+  AssistantChoiceRecordsCompanion.insert({
+    this.id = const Value.absent(),
+    required String modelId,
+    this.effort = const Value.absent(),
+  }) : modelId = Value(modelId);
+  static Insertable<AssistantChoiceRecord> custom({
+    Expression<int>? id,
+    Expression<String>? modelId,
+    Expression<String>? effort,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (modelId != null) 'model_id': modelId,
+      if (effort != null) 'effort': effort,
+    });
+  }
+
+  AssistantChoiceRecordsCompanion copyWith({
+    Value<int>? id,
+    Value<String>? modelId,
+    Value<String?>? effort,
+  }) {
+    return AssistantChoiceRecordsCompanion(
+      id: id ?? this.id,
+      modelId: modelId ?? this.modelId,
+      effort: effort ?? this.effort,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<int>(id.value);
+    }
+    if (modelId.present) {
+      map['model_id'] = Variable<String>(modelId.value);
+    }
+    if (effort.present) {
+      map['effort'] = Variable<String>(effort.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('AssistantChoiceRecordsCompanion(')
+          ..write('id: $id, ')
+          ..write('modelId: $modelId, ')
+          ..write('effort: $effort')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$ExcelliumDatabase extends GeneratedDatabase {
   _$ExcelliumDatabase(QueryExecutor e) : super(e);
   $ExcelliumDatabaseManager get managers => $ExcelliumDatabaseManager(this);
@@ -2638,6 +2894,8 @@ abstract class _$ExcelliumDatabase extends GeneratedDatabase {
   late final $ViewRecordsTable viewRecords = $ViewRecordsTable(this);
   late final $AssistantConversationRecordsTable assistantConversationRecords =
       $AssistantConversationRecordsTable(this);
+  late final $AssistantChoiceRecordsTable assistantChoiceRecords =
+      $AssistantChoiceRecordsTable(this);
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -2650,6 +2908,7 @@ abstract class _$ExcelliumDatabase extends GeneratedDatabase {
     cellStyleRecords,
     viewRecords,
     assistantConversationRecords,
+    assistantChoiceRecords,
   ];
   @override
   StreamQueryUpdateRules get streamUpdateRules => const StreamQueryUpdateRules([
@@ -5618,6 +5877,193 @@ typedef $$AssistantConversationRecordsTableProcessedTableManager =
       AssistantConversationRecord,
       PrefetchHooks Function()
     >;
+typedef $$AssistantChoiceRecordsTableCreateCompanionBuilder =
+    AssistantChoiceRecordsCompanion Function({
+      Value<int> id,
+      required String modelId,
+      Value<String?> effort,
+    });
+typedef $$AssistantChoiceRecordsTableUpdateCompanionBuilder =
+    AssistantChoiceRecordsCompanion Function({
+      Value<int> id,
+      Value<String> modelId,
+      Value<String?> effort,
+    });
+
+class $$AssistantChoiceRecordsTableFilterComposer
+    extends Composer<_$ExcelliumDatabase, $AssistantChoiceRecordsTable> {
+  $$AssistantChoiceRecordsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<int> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get modelId => $composableBuilder(
+    column: $table.modelId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get effort => $composableBuilder(
+    column: $table.effort,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$AssistantChoiceRecordsTableOrderingComposer
+    extends Composer<_$ExcelliumDatabase, $AssistantChoiceRecordsTable> {
+  $$AssistantChoiceRecordsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<int> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get modelId => $composableBuilder(
+    column: $table.modelId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get effort => $composableBuilder(
+    column: $table.effort,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$AssistantChoiceRecordsTableAnnotationComposer
+    extends Composer<_$ExcelliumDatabase, $AssistantChoiceRecordsTable> {
+  $$AssistantChoiceRecordsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<int> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get modelId =>
+      $composableBuilder(column: $table.modelId, builder: (column) => column);
+
+  GeneratedColumn<String> get effort =>
+      $composableBuilder(column: $table.effort, builder: (column) => column);
+}
+
+class $$AssistantChoiceRecordsTableTableManager
+    extends
+        RootTableManager<
+          _$ExcelliumDatabase,
+          $AssistantChoiceRecordsTable,
+          AssistantChoiceRecord,
+          $$AssistantChoiceRecordsTableFilterComposer,
+          $$AssistantChoiceRecordsTableOrderingComposer,
+          $$AssistantChoiceRecordsTableAnnotationComposer,
+          $$AssistantChoiceRecordsTableCreateCompanionBuilder,
+          $$AssistantChoiceRecordsTableUpdateCompanionBuilder,
+          (
+            AssistantChoiceRecord,
+            BaseReferences<
+              _$ExcelliumDatabase,
+              $AssistantChoiceRecordsTable,
+              AssistantChoiceRecord
+            >,
+          ),
+          AssistantChoiceRecord,
+          PrefetchHooks Function()
+        > {
+  $$AssistantChoiceRecordsTableTableManager(
+    _$ExcelliumDatabase db,
+    $AssistantChoiceRecordsTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$AssistantChoiceRecordsTableFilterComposer(
+                $db: db,
+                $table: table,
+              ),
+          createOrderingComposer: () =>
+              $$AssistantChoiceRecordsTableOrderingComposer(
+                $db: db,
+                $table: table,
+              ),
+          createComputedFieldComposer: () =>
+              $$AssistantChoiceRecordsTableAnnotationComposer(
+                $db: db,
+                $table: table,
+              ),
+          updateCompanionCallback:
+              ({
+                Value<int> id = const Value.absent(),
+                Value<String> modelId = const Value.absent(),
+                Value<String?> effort = const Value.absent(),
+              }) => AssistantChoiceRecordsCompanion(
+                id: id,
+                modelId: modelId,
+                effort: effort,
+              ),
+          createCompanionCallback:
+              ({
+                Value<int> id = const Value.absent(),
+                required String modelId,
+                Value<String?> effort = const Value.absent(),
+              }) => AssistantChoiceRecordsCompanion.insert(
+                id: id,
+                modelId: modelId,
+                effort: effort,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<
+                    $AssistantChoiceRecordsTable,
+                    AssistantChoiceRecord
+                  >(table),
+                  BaseReferences<
+                    _$ExcelliumDatabase,
+                    $AssistantChoiceRecordsTable,
+                    AssistantChoiceRecord
+                  >(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$AssistantChoiceRecordsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$ExcelliumDatabase,
+      $AssistantChoiceRecordsTable,
+      AssistantChoiceRecord,
+      $$AssistantChoiceRecordsTableFilterComposer,
+      $$AssistantChoiceRecordsTableOrderingComposer,
+      $$AssistantChoiceRecordsTableAnnotationComposer,
+      $$AssistantChoiceRecordsTableCreateCompanionBuilder,
+      $$AssistantChoiceRecordsTableUpdateCompanionBuilder,
+      (
+        AssistantChoiceRecord,
+        BaseReferences<
+          _$ExcelliumDatabase,
+          $AssistantChoiceRecordsTable,
+          AssistantChoiceRecord
+        >,
+      ),
+      AssistantChoiceRecord,
+      PrefetchHooks Function()
+    >;
 
 class $ExcelliumDatabaseManager {
   final _$ExcelliumDatabase _db;
@@ -5639,5 +6085,10 @@ class $ExcelliumDatabaseManager {
       $$AssistantConversationRecordsTableTableManager(
         _db,
         _db.assistantConversationRecords,
+      );
+  $$AssistantChoiceRecordsTableTableManager get assistantChoiceRecords =>
+      $$AssistantChoiceRecordsTableTableManager(
+        _db,
+        _db.assistantChoiceRecords,
       );
 }

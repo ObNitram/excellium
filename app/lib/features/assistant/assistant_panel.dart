@@ -252,8 +252,8 @@ class _Header extends ConsumerWidget {
                         onTap: () {
                           close();
                           ref
-                              .read(chosenAssistantModelProvider.notifier)
-                              .choose(model);
+                              .read(chosenModelAndEffortProvider.notifier)
+                              .chooseModel(model);
                         },
                       ),
                     if (chat.entries.isNotEmpty)

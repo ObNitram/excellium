@@ -9,6 +9,7 @@ export 'src/logic/references.dart';
 export 'src/logic/row_query.dart';
 export 'src/logic/style.dart';
 export 'src/logic/workbook_file.dart';
+export 'src/model/assistant_choice.dart';
 export 'src/model/assistant_conversation.dart';
 export 'src/model/cell_value.dart';
 export 'src/model/column.dart';

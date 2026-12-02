@@ -101,12 +101,17 @@ void main() {
     expect(engine.models.first.label, 'Claude Opus 5.5');
   });
 
-  test('chaque modèle propose tous les efforts, et annonce le sien par '
-      'défaut', () {
+  test('chaque modèle propose tous les efforts sauf le maximal, et annonce '
+      'le sien par défaut', () {
     const engine = GenkitAnthropicAssistantEngine();
 
     for (final model in engine.models) {
-      expect(model.efforts, AssistantEffort.values, reason: model.label);
+      expect(model.efforts, [
+        AssistantEffort.low,
+        AssistantEffort.medium,
+        AssistantEffort.high,
+        AssistantEffort.veryHigh,
+      ], reason: model.label);
     }
     expect(engine.models.map((model) => model.defaultEffort), [
       AssistantEffort.medium,

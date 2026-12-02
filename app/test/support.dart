@@ -207,6 +207,8 @@ Future<ProviderContainer> pumpApp(
   DateTime Function()? clock,
 }) async {
   await tester.runAsync(loadAppFonts);
+  // As main.dart does: the session starts on the last choice.
+  final savedAssistantChoice = await store.assistantChoice.getChoice();
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
@@ -218,6 +220,7 @@ Future<ProviderContainer> pumpApp(
         apiKeyStoreProvider.overrideWithValue(
           apiKeyStore ?? InMemoryApiKeyStore(),
         ),
+        savedAssistantChoiceProvider.overrideWithValue(savedAssistantChoice),
         if (clock != null) clockProvider.overrideWithValue(clock),
         if (assistantEngine != null)
           assistantEngineProvider.overrideWithValue(assistantEngine),

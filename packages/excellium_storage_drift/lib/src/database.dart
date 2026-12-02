@@ -148,6 +148,23 @@ class AssistantConversationRecords extends Table {
   Set<Column<Object>> get primaryKey => {id};
 }
 
+/// A single row, kept beside the workbook like the conversations.
+@DataClassName('AssistantChoiceRecord')
+class AssistantChoiceRecords extends Table {
+  @override
+  String get tableName => 'assistant_choice';
+
+  /// Always 0: there is one choice.
+  IntColumn get id => integer()();
+  TextColumn get modelId => text()();
+
+  /// Written and read back by the interface.
+  TextColumn get effort => text().nullable()();
+
+  @override
+  Set<Column<Object>> get primaryKey => {id};
+}
+
 @DriftDatabase(
   tables: [
     SheetRecords,
@@ -157,6 +174,7 @@ class AssistantConversationRecords extends Table {
     CellStyleRecords,
     ViewRecords,
     AssistantConversationRecords,
+    AssistantChoiceRecords,
   ],
 )
 class ExcelliumDatabase extends _$ExcelliumDatabase {
@@ -170,8 +188,10 @@ class ExcelliumDatabase extends _$ExcelliumDatabase {
   /// Version 4: conversations with the assistant.
   ///
   /// Version 5: every category a cell holds is one of those of its column.
+  ///
+  /// Version 6: the model and the effort last chosen for the assistant.
   @override
-  int get schemaVersion => 5;
+  int get schemaVersion => 6;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -193,6 +213,9 @@ class ExcelliumDatabase extends _$ExcelliumDatabase {
       }
       if (from < 5) {
         await _addToColumnsTheCategoriesOnlyCellsHold();
+      }
+      if (from < 6) {
+        await m.createTable(assistantChoiceRecords);
       }
     },
     beforeOpen: (details) async {

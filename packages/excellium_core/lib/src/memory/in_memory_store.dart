@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:collection/collection.dart';
 
+import '../model/assistant_choice.dart';
 import '../model/assistant_conversation.dart';
 import '../model/cell_value.dart';
 import '../model/column.dart';
@@ -21,6 +22,7 @@ final class InMemoryStore implements ExcelliumStore {
     rows = _Rows(this);
     views = _Views(this);
     assistantConversations = _AssistantConversations(this);
+    assistantChoice = _AssistantChoice();
   }
 
   @override
@@ -37,6 +39,9 @@ final class InMemoryStore implements ExcelliumStore {
 
   @override
   late final AssistantConversationRepository assistantConversations;
+
+  @override
+  late final AssistantChoiceRepository assistantChoice;
 
   /// Not in the snapshots: undoing leaves the conversations alone.
   final Map<AssistantConversationId, SavedAssistantConversation>
@@ -443,6 +448,17 @@ final class _AssistantConversations implements AssistantConversationRepository {
   Future<void> deleteConversation(AssistantConversationId id) async {
     if (_store._assistantConversations.remove(id) != null) _store._notify();
   }
+}
+
+/// Not in the snapshots, like the conversations.
+final class _AssistantChoice implements AssistantChoiceRepository {
+  AssistantChoice? _choice;
+
+  @override
+  Future<AssistantChoice?> getChoice() async => _choice;
+
+  @override
+  Future<void> saveChoice(AssistantChoice choice) async => _choice = choice;
 }
 
 final class _MemorySnapshot implements WorkbookSnapshot {
