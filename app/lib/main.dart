@@ -8,10 +8,12 @@ import 'bootstrap/assistant.dart';
 import 'bootstrap/file_dialogs.dart';
 import 'bootstrap/formulas.dart';
 import 'bootstrap/fractional_scale.dart';
+import 'bootstrap/link_opener.dart';
 import 'bootstrap/storage.dart';
 import 'features/assistant/api_key_store.dart';
 import 'features/assistant/assistant_chat.dart';
 import 'features/files/file_dialogs.dart';
+import 'shared/linked_text.dart';
 import 'shared/providers.dart';
 
 Future<void> main() async {
@@ -37,6 +39,7 @@ Future<void> main() async {
         storeProvider.overrideWithValue(store),
         formulaEngineProvider.overrideWithValue(createFormulaEngine()),
         fileDialogsProvider.overrideWithValue(const SystemFileDialogs()),
+        linkOpenerProvider.overrideWithValue(const SystemLinkOpener()),
         assistantEngineProvider.overrideWithValue(createAssistantEngine()),
         apiKeyStoreProvider.overrideWithValue(const SystemApiKeyStore()),
         savedAssistantChoiceProvider.overrideWithValue(savedAssistantChoice),

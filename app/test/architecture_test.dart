@@ -16,6 +16,9 @@ void main() {
     // So are the system file dialogs: screens go through the `FileDialogs`
     // interface.
     'package:file_selector/',
+    // So is the opening of links: screens go through the `LinkOpener`
+    // interface.
+    'package:url_launcher/',
     // So are the framework and the provider behind the assistant, and the
     // place where the system keeps its key.
     'package:excellium_assistant_genkit/',
@@ -81,6 +84,7 @@ void main() {
     expect(File('lib/bootstrap/storage.dart').existsSync(), isTrue);
     expect(File('lib/bootstrap/formulas.dart').existsSync(), isTrue);
     expect(File('lib/bootstrap/file_dialogs.dart').existsSync(), isTrue);
+    expect(File('lib/bootstrap/link_opener.dart').existsSync(), isTrue);
     expect(File('lib/bootstrap/assistant.dart').existsSync(), isTrue);
   });
 }
