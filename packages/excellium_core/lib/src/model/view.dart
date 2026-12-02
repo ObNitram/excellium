@@ -105,6 +105,30 @@ final class ViewSpec {
     );
   }
 
+  /// For a renamed category: the filter of [columnId] cites it by [newName].
+  ViewSpec withRenamedCategory(
+    ColumnId columnId,
+    String category,
+    String newName,
+  ) {
+    final filter = query.filters[columnId];
+    if (filter is! CategoryAnyOf || !filter.categories.contains(category)) {
+      return this;
+    }
+    return copyWith(
+      query: RowQuery(
+        sort: query.sort,
+        filters: {
+          ...query.filters,
+          columnId: CategoryAnyOf([
+            for (final other in filter.categories)
+              other == category ? newName : other,
+          ]),
+        },
+      ),
+    );
+  }
+
   /// Comparable form: two views that display the same thing are equal, even if
   /// one of them keeps an inactive filter.
   ViewSpec get normalized => ViewSpec(

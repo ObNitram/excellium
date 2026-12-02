@@ -4,6 +4,7 @@ import 'package:excellium_app/features/grid/grid_providers.dart';
 import 'package:excellium_app/features/grid/grid_scrollbar.dart';
 import 'package:excellium_app/features/kanban/kanban_board.dart';
 import 'package:excellium_app/features/views/view_providers.dart';
+import 'package:excellium_app/shared/name_field.dart';
 import 'package:excellium_core/excellium_core.dart';
 import 'package:flutter/gestures.dart' show PointerDeviceKind, kSecondaryButton;
 import 'package:flutter/services.dart';
@@ -275,6 +276,55 @@ void main() {
         'En cours',
         'Terminé',
       ]);
+    });
+
+    Future<void> doubleClick(WidgetTester tester, Finder target) async {
+      await tester.tap(target);
+      await tester.pump(const Duration(milliseconds: 80));
+      await tester.tap(target);
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('un double-clic sur le nom d\'une étape la renomme sur place '
+        'et à la même place ; ses cartes la suivent', (tester) async {
+      await openKanban(tester);
+
+      await doubleClick(tester, find.text('À faire'));
+      expect(find.byType(NameField), findsOneWidget);
+      await tester.enterText(find.byType(NameField), 'À trier');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+
+      expect(find.byType(NameField), findsNothing);
+      expect(find.text('À faire'), findsNothing);
+      expect((await book.column('Statut')).options, [
+        'À trier',
+        'En cours',
+        'Terminé',
+      ]);
+      expect(await book.cell(1, 'Statut'), CategoryValue.single('À trier'));
+      final lanes = ['À trier', 'En cours', 'Terminé'];
+      final xs = [
+        for (final lane in lanes) tester.getTopLeft(find.text(lane)).dx,
+      ];
+      expect(xs, orderedEquals([...xs]..sort()));
+      // The card stands under the name of its step.
+      expect(
+        tester
+            .getTopLeft(find.bySemanticsLabel(RegExp('^Carte Import CSV')))
+            .dx,
+        closeTo(xs.first, 4),
+      );
+    });
+
+    testWidgets('« Sans étape » ne se renomme pas', (tester) async {
+      final status = await book.column('Statut');
+      await book.store.rows.setCell((await book.rows())[2].id, status.id, null);
+      await openKanban(tester);
+
+      await doubleClick(tester, find.text('Sans étape'));
+
+      expect(find.byType(NameField), findsNothing);
     });
 
     testWidgets('une étape sans carte se supprime en le disant', (

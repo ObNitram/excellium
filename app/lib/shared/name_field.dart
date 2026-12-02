@@ -174,6 +174,7 @@ class NameBox extends StatelessWidget {
     this.hint,
     this.height = AppSizes.smallControl,
     this.maxWidth = 240,
+    this.radius = 6,
   });
 
   final String name;
@@ -182,6 +183,9 @@ class NameBox extends StatelessWidget {
   final String? hint;
   final double height;
   final double maxWidth;
+
+  /// 14 for a name shown in a pill (a category).
+  final double radius;
   final Future<void> Function(String name) onSave;
   final VoidCallback onDone;
 
@@ -203,11 +207,11 @@ class NameBox extends StatelessWidget {
     return Container(
       decoration: BoxDecoration(
         color: AppColors.surface,
-        borderRadius: BorderRadius.circular(6),
+        borderRadius: BorderRadius.circular(radius),
       ),
       // The frame is drawn on top, without shrinking the field.
       foregroundDecoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(6),
+        borderRadius: BorderRadius.circular(radius),
         border: Border.all(color: AppColors.accent, width: 2),
       ),
       constraints: BoxConstraints(
