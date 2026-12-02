@@ -622,8 +622,7 @@ void main() {
     ) async {
       await openTasks(tester);
 
-      await tester.tap(find.byTooltip('Options de la ligne 2'));
-      await tester.pumpAndSettle();
+      await openRowMenu(tester, 2);
       await tester.tap(inPanel('Supprimer la ligne 2'));
       await tester.pumpAndSettle();
       expect(find.text('Supprimer la ligne 2 ?'), findsOneWidget);
@@ -640,8 +639,7 @@ void main() {
       await book.store.rows.addRow(book.tasks.id);
       await openTasks(tester);
 
-      await tester.tap(find.byTooltip('Options de la ligne 4'));
-      await tester.pumpAndSettle();
+      await openRowMenu(tester, 4);
       await tester.tap(inPanel('Supprimer la ligne 4'));
       await tester.pumpAndSettle();
 
@@ -654,8 +652,7 @@ void main() {
     ) async {
       container = await pumpApp(tester, book.store);
       // "Équipe" sheet: Camille Martin is in charge of "Maquette".
-      await tester.tap(find.byTooltip('Options de la ligne 1'));
-      await tester.pumpAndSettle();
+      await openRowMenu(tester, 1);
       await tester.tap(inPanel('Supprimer la ligne 1'));
       await tester.pumpAndSettle();
       await confirm(tester);
@@ -663,6 +660,23 @@ void main() {
       expect(await book.cell(0, 'Responsable'), isNull);
       final people = await book.rows(book.team);
       expect(await book.cell(1, 'Responsable'), ReferenceValue([people[0].id]));
+    });
+
+    testWidgets('Édition › Supprimer la ligne : la ligne entière '
+        'sélectionnée', (tester) async {
+      await openTasks(tester);
+      await tester.tap(rowNumber(2));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Édition'));
+      await tester.pumpAndSettle();
+      await tester.tap(inPanel('Supprimer la ligne 2'));
+      await tester.pumpAndSettle();
+      await confirm(tester);
+
+      expect(await book.rows(), hasLength(2));
+      expect(find.text('Import CSV'), findsNothing);
+      expect(find.byKey(const Key('edit-reference')), findsNothing);
     });
 
     testWidgets('supprimer la ligne sélectionnée vide la barre d\'édition', (
@@ -673,8 +687,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(editReference('Tâche:2'), findsOneWidget);
 
-      await tester.tap(find.byTooltip('Options de la ligne 2'));
-      await tester.pumpAndSettle();
+      await openRowMenu(tester, 2);
       await tester.tap(inPanel('Supprimer la ligne 2'));
       await tester.pumpAndSettle();
       await confirm(tester);

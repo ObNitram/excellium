@@ -35,7 +35,8 @@ Future<void> deleteColumn(BuildContext context, ColumnDef column) async {
     container
         .read(viewSpecProvider(column.sheetId).notifier)
         .forgetColumn(column.id);
-    if (container.read(selectionProvider)?.columnId == column.id) {
+    if (container.read(selectionProvider)
+        case SelectionInColumn(:final columnId) when columnId == column.id) {
       container.read(selectionProvider.notifier).clear();
     }
   }

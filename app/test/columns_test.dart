@@ -1,4 +1,5 @@
 import 'package:excellium_app/features/columns/column_header.dart';
+import 'package:excellium_app/features/grid/cell_view.dart';
 import 'package:excellium_app/shared/controls.dart';
 import 'package:excellium_app/shared/name_field.dart';
 import 'package:excellium_app/shared/drag_data.dart';
@@ -52,6 +53,78 @@ void main() {
 
       expect(editReference('Budget:2'), findsOneWidget);
       expect(editReference('Budget:2'), findsOneWidget);
+    });
+  });
+
+  group('sélection de ligne', () {
+    final menu = find.byKey(const Key('popover-panel'));
+
+    bool tinted(WidgetTester tester, String reference) => tester
+        .widget<CellView>(
+          find.ancestor(of: cell(reference), matching: find.byType(CellView)),
+        )
+        .inSelectedColumnOrRow;
+
+    testWidgets('un clic sur le numéro sélectionne toute la ligne', (
+      tester,
+    ) async {
+      await openTasks(tester);
+
+      await tester.tap(rowNumber(2));
+      await tester.pumpAndSettle();
+
+      expect(editReference('Ligne 2'), findsOne);
+      expect(find.textContaining('Ligne entière sélectionnée'), findsOne);
+      expect(menu, findsNothing);
+      expect(tinted(tester, 'A2'), isTrue);
+      expect(tinted(tester, 'C2'), isTrue);
+      expect(tinted(tester, 'A1'), isFalse);
+      expect(tinted(tester, 'A3'), isFalse);
+      // A row mixes column types: its style is set cell by cell.
+      expect(
+        find.text(
+          'Sélectionnez une cellule ou une colonne pour régler son style.',
+        ),
+        findsOne,
+      );
+    });
+
+    testWidgets('un clic droit ouvre le menu sous le numéro, sans '
+        'sélectionner la ligne', (tester) async {
+      await openTasks(tester);
+      final number = tester.getRect(rowNumber(2));
+
+      // On the number, then on the grip of the bottom edge.
+      for (final point in [
+        number.center,
+        number.bottomCenter - const Offset(0, 2),
+      ]) {
+        await tester.tapAt(
+          point,
+          buttons: kSecondaryButton,
+          kind: PointerDeviceKind.mouse,
+        );
+        await tester.pumpAndSettle();
+
+        expect(inPanel('Supprimer la ligne 2'), findsOne);
+        final panel = tester.getRect(menu);
+        expect(panel.left, closeTo(number.left, 1));
+        expect(panel.top, greaterThanOrEqualTo(number.bottom));
+        expect(editReference('Ligne 2'), findsNothing);
+        await closePanel(tester);
+      }
+    });
+
+    testWidgets('un clic sur le numéro ferme son menu et sélectionne la '
+        'ligne', (tester) async {
+      await openTasks(tester);
+      await openRowMenu(tester, 2);
+
+      await tester.tap(rowNumber(2));
+      await tester.pumpAndSettle();
+
+      expect(menu, findsNothing);
+      expect(editReference('Ligne 2'), findsOne);
     });
   });
 

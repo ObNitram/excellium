@@ -78,7 +78,7 @@ void main() {
       find.text('Affichage : Grille'),
       find.text('Statut'),
       find.byTooltip('Options de la colonne Budget'),
-      find.byTooltip('Options de la ligne 2'),
+      find.byTooltip('Clic droit : options de la ligne 2'),
       find.byTooltip('Ajouter une ligne'),
       find.byTooltip('Ajouter une colonne'),
       find.text('Calculs'),

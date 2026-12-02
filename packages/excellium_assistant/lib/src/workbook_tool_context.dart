@@ -2,9 +2,14 @@ import 'package:excellium_core/excellium_core.dart';
 
 import 'assistant_tool.dart';
 
-/// What the user has selected in the shown sheet: a whole column, a cell
-/// ([rowId]) or a calc cell below the table ([calcCellIndex], zero-based).
-typedef UserSelection = ({ColumnId columnId, RowId? rowId, int? calcCellIndex});
+/// What the user has selected in the shown sheet: a whole column ([columnId]
+/// alone), a whole row ([rowId] alone), a cell ([columnId] and [rowId]) or a
+/// calc cell below the table ([columnId] and [calcCellIndex], zero-based).
+typedef UserSelection = ({
+  ColumnId? columnId,
+  RowId? rowId,
+  int? calcCellIndex,
+});
 
 /// The sheet a Reference column points to, with its rows.
 typedef LinkedSheet = ({Sheet sheet, List<SheetRow> rows});

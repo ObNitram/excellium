@@ -47,6 +47,11 @@ final workbookToolContextProvider = Provider<WorkbookToolContext>(
         rowId: null,
         calcCellIndex: null,
       ),
+      RowSelected(:final rowId) => (
+        columnId: null,
+        rowId: rowId,
+        calcCellIndex: null,
+      ),
     },
     currentView: (sheetId) => ref.read(viewSpecProvider(sheetId)),
     showView: (sheetId, view) =>

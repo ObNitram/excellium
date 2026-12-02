@@ -190,6 +190,7 @@ List<Widget> _edit(
   final undo =
       watch.watch(undoStateProvider).value ?? (canUndo: false, canRedo: false);
   final cell = watch.watch(selectedCellProvider);
+  final row = watch.watch(selectedRowProvider);
   final column = watch.watch(selectedColumnProvider);
   final columns = column == null
       ? const <ColumnDef>[]
@@ -219,13 +220,13 @@ List<Widget> _edit(
           : () => service.setValue(cell.row, cell.column, null),
     ),
     _item(
-      label: cell == null
+      label: row == null
           ? 'Supprimer la ligne'
-          : 'Supprimer la ligne ${cell.row.position + 1}',
+          : 'Supprimer la ligne ${row.position + 1}',
       icon: AppIcons.delete,
       danger: true,
       close: close,
-      onTap: cell == null ? null : () => deleteRow(screen, act, cell.row),
+      onTap: row == null ? null : () => deleteRow(screen, act, row),
     ),
     _item(
       label: column == null

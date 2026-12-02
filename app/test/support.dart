@@ -10,6 +10,7 @@ import 'package:excellium_assistant/excellium_assistant.dart';
 import 'package:excellium_core/excellium_core.dart';
 import 'package:excellium_core/memory.dart';
 import 'package:excellium_formula/excellium_formula.dart';
+import 'package:flutter/gestures.dart' show PointerDeviceKind, kSecondaryButton;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -270,6 +271,20 @@ Finder inPanel(String text) => find.descendant(
 
 Future<void> openColumnMenu(WidgetTester tester, String label) async {
   await tester.tap(find.byTooltip('Options de la colonne $label'));
+  await tester.pumpAndSettle();
+}
+
+/// The number of a row, to the left of the table.
+Finder rowNumber(int number) =>
+    find.byTooltip('Clic droit : options de la ligne $number');
+
+/// By a right click on its number.
+Future<void> openRowMenu(WidgetTester tester, int number) async {
+  await tester.tap(
+    rowNumber(number),
+    buttons: kSecondaryButton,
+    kind: PointerDeviceKind.mouse,
+  );
   await tester.pumpAndSettle();
 }
 

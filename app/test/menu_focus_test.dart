@@ -2,7 +2,8 @@ import 'package:excellium_app/features/columns/column_header.dart';
 import 'package:excellium_app/features/editing/edit_bar.dart';
 import 'package:excellium_app/shared/name_field.dart';
 import 'package:excellium_core/excellium_core.dart';
-import 'package:flutter/gestures.dart' show PointerDeviceKind, kSecondaryButton;
+import 'package:flutter/gestures.dart'
+    show PointerDeviceKind, kPrimaryButton, kSecondaryButton;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -63,22 +64,32 @@ void main() {
   }
 
   group('cellule', () {
-    for (final (name, menu) in [
-      ('menu Fichier', find.text('Fichier')),
-      ('zoom', find.byTooltip('Zoom')),
-      ('police', find.byTooltip('Police')),
-      ('couleur', find.byTooltip('Couleur du texte')),
-      ('menu de colonne', find.byTooltip('Options de la colonne Budget')),
-      ('menu de ligne', find.byTooltip('Options de la ligne 2')),
-      ('menu d\'onglet', find.byTooltip('Options de la feuille Tâches')),
-      ('menu d\'affichage', find.text('Affichage : Grille')),
+    for (final (name, menu, button) in [
+      ('menu Fichier', find.text('Fichier'), kPrimaryButton),
+      ('zoom', find.byTooltip('Zoom'), kPrimaryButton),
+      ('police', find.byTooltip('Police'), kPrimaryButton),
+      ('couleur', find.byTooltip('Couleur du texte'), kPrimaryButton),
+      (
+        'menu de colonne',
+        find.byTooltip('Options de la colonne Budget'),
+        kPrimaryButton,
+      ),
+      ('menu de colonne par clic droit', find.text('Budget'), kSecondaryButton),
+      ('menu de ligne par clic droit', rowNumber(2), kSecondaryButton),
+      (
+        'menu d\'onglet',
+        find.byTooltip('Options de la feuille Tâches'),
+        kPrimaryButton,
+      ),
+      ('menu d\'affichage', find.text('Affichage : Grille'), kPrimaryButton),
     ]) {
       testWidgets('$name : fermé par Échap, la saisie reprend où elle en '
           'était', (tester) async {
         await open(tester, select: 'A1');
         await typeAt(tester, 'Maquettes', 4);
 
-        await click(tester, menu);
+        await tester.tap(menu, buttons: button, kind: PointerDeviceKind.mouse);
+        await tester.pumpAndSettle();
         expect(editable(tester, cellField('A1')).focusNode.hasFocus, isFalse);
         await press(tester, LogicalKeyboardKey.escape);
 
