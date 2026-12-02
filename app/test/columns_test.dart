@@ -3,7 +3,8 @@ import 'package:excellium_app/shared/controls.dart';
 import 'package:excellium_app/shared/name_field.dart';
 import 'package:excellium_app/shared/drag_data.dart';
 import 'package:excellium_core/excellium_core.dart';
-import 'package:flutter/gestures.dart' show PointerDeviceKind;
+import 'package:excellium_app/shared/app_icons.dart';
+import 'package:flutter/gestures.dart' show PointerDeviceKind, kSecondaryButton;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -57,8 +58,7 @@ void main() {
   group('renommer dans l\'en-tête', () {
     final field = find.byType(NameField);
 
-    /// The area of the header that holds the name and the icon, up to the
-    /// arrow.
+    /// The area of the header that holds the name, up to the arrow.
     Finder header(String name) => find.ancestor(
       of: find.byTooltip('Options de la colonne $name'),
       matching: find.byType(ColumnHeader),
@@ -636,6 +636,56 @@ void main() {
       await openColumnMenu(tester, 'Budget');
 
       expect(find.byKey(const Key('popover-panel')), findsNothing);
+    });
+
+    testWidgets('un clic droit sur l\'en-tête ouvre le même menu que la '
+        'flèche', (tester) async {
+      await openTasks(tester);
+      final menu = find.byKey(const Key('popover-panel'));
+      await openColumnMenu(tester, 'Budget');
+      final openedByArrow = tester.getRect(menu);
+      await closePanel(tester);
+      final header = tester.getRect(
+        find.ancestor(
+          of: find.byTooltip('Options de la colonne Budget'),
+          matching: find.byType(ColumnHeader),
+        ),
+      );
+
+      // On the name, then on the resize grip of the right edge.
+      for (final point in [
+        tester.getCenter(find.text('Budget')),
+        header.centerRight - const Offset(2, 0),
+      ]) {
+        await tester.tapAt(
+          point,
+          buttons: kSecondaryButton,
+          kind: PointerDeviceKind.mouse,
+        );
+        await tester.pumpAndSettle();
+
+        expect(tester.getRect(menu), openedByArrow);
+        expect(inPanel('Renommer'), findsOne);
+        await closePanel(tester);
+      }
+    });
+
+    testWidgets('l\'en-tête n\'affiche pas le type de la colonne', (
+      tester,
+    ) async {
+      await openTasks(tester);
+
+      final icons = find.descendant(
+        of: find.ancestor(
+          of: find.byTooltip('Options de la colonne Budget'),
+          matching: find.byType(ColumnHeader),
+        ),
+        matching: find.byType(AppIcon),
+      );
+
+      // Only the arrow of the menu.
+      expect(icons, findsOne);
+      expect(tester.widget<AppIcon>(icons).icon, AppIcons.chevronDown);
     });
 
     testWidgets('un clic dans le menu le laisse ouvert', (tester) async {

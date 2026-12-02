@@ -12,7 +12,6 @@ import '../../shared/name_field.dart';
 import '../../shared/pixel_lines.dart';
 import '../../shared/popover.dart';
 import '../../shared/providers.dart';
-import '../grid/column_type_ui.dart';
 import '../grid/grid_providers.dart';
 import '../views/view_providers.dart';
 import 'column_menu.dart';
@@ -20,7 +19,7 @@ import 'column_menu.dart';
 /// - click: selects the whole column;
 /// - double-click: renames it, right in the header;
 /// - drag: moves the column;
-/// - arrow: opens the menu of the column;
+/// - arrow or right click: opens the menu of the column;
 /// - right edge: resizes the column.
 class ColumnHeader extends ConsumerStatefulWidget {
   const ColumnHeader({
@@ -43,6 +42,7 @@ class ColumnHeader extends ConsumerStatefulWidget {
 class _ColumnHeaderState extends ConsumerState<ColumnHeader> {
   double? _dragStartWidth;
   final _doubleTap = DoubleTap();
+  final _menu = PopoverController();
 
   bool _renaming = false;
 
@@ -142,17 +142,12 @@ class _ColumnHeaderState extends ConsumerState<ColumnHeader> {
                                     'Sélectionner la colonne ${column.label}',
                                 child: AppInkWell(
                                   onTap: _onTap,
+                                  onSecondaryTap: _menu.toggle,
                                   hoverColor: AppColors.hoverOnTint,
                                   child: Padding(
                                     padding: const EdgeInsets.only(left: 6),
                                     child: Row(
                                       children: [
-                                        AppIcon(
-                                          column.type.icon,
-                                          size: 14,
-                                          color: color,
-                                        ),
-                                        const SizedBox(width: 6),
                                         Expanded(
                                           child: Text(
                                             column.label,
@@ -209,6 +204,7 @@ class _ColumnHeaderState extends ConsumerState<ColumnHeader> {
                             ),
                     ),
                     Popover(
+                      controller: _menu,
                       width: 288,
                       dx: 24 - widget.width,
                       anchorBuilder: (context, toggle, isOpen) => Tooltip(
@@ -219,6 +215,7 @@ class _ColumnHeaderState extends ConsumerState<ColumnHeader> {
                           type: MaterialType.transparency,
                           child: AppInkWell(
                             onTap: toggle,
+                            onSecondaryTap: toggle,
                             hoverColor: AppColors.hoverOnTint,
                             child: Lined(
                               edges: [
@@ -266,6 +263,7 @@ class _ColumnHeaderState extends ConsumerState<ColumnHeader> {
                         cursor: SystemMouseCursors.resizeColumn,
                         child: GestureDetector(
                           behavior: HitTestBehavior.opaque,
+                          onSecondaryTap: _menu.toggle,
                           onHorizontalDragStart: (_) =>
                               _dragStartWidth = widget.width,
                           onHorizontalDragUpdate: (details) {
@@ -311,7 +309,7 @@ class _ColumnHeaderState extends ConsumerState<ColumnHeader> {
   }
 }
 
-/// Takes the place of the name and the icon, up to the arrow. An empty name
+/// Takes the place of the name, up to the arrow. An empty name
 /// restores the letter of the column.
 class _NameEditor extends ConsumerWidget {
   const _NameEditor({required this.column, required this.onDone});
