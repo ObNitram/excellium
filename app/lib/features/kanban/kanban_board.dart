@@ -10,6 +10,7 @@ import '../../shared/app_icons.dart';
 import '../../shared/app_ink_well.dart';
 import '../../shared/controls.dart';
 import '../../shared/drag_data.dart';
+import '../../shared/linked_text.dart';
 import '../../shared/name_field.dart';
 import '../../shared/pixel_lines.dart';
 import '../../shared/popover.dart';
@@ -232,10 +233,12 @@ class KanbanBoard extends ConsumerWidget {
     return (
       columnId: column.id,
       icon: column.type.icon,
-      text: text.isEmpty
-          ? '${column.label} : —'
-          : (name.isEmpty ? text : '$name : $text'),
+      columnName: text.isEmpty
+          ? '${column.label} : '
+          : (name.isEmpty ? '' : '$name : '),
+      text: text.isEmpty ? '—' : text,
       isEmpty: text.isEmpty,
+      opensLinks: column.type == ColumnType.text,
     );
   }
 
@@ -262,12 +265,16 @@ class KanbanBoard extends ConsumerWidget {
   }
 }
 
-/// One value of a row on its card.
+/// One value of a row on its card, after the name of its column. With
+/// [opensLinks], the web addresses, email addresses and phone numbers of the
+/// value are links.
 typedef _CardValue = ({
   ColumnId columnId,
   AppIconData icon,
+  String columnName,
   String text,
   bool isEmpty,
+  bool opensLinks,
 });
 
 /// The steps on a board that scrolls both ways, with the scrollbars of the
@@ -837,6 +844,29 @@ class _CardState extends State<_Card> {
         child: Padding(padding: const EdgeInsets.all(4), child: child),
       ),
     );
+    Widget fieldText(_CardValue field) {
+      final style = TextStyle(
+        fontSize: 12,
+        height: 1.3,
+        color: field.isEmpty ? AppColors.textMuted : AppColors.textSubtle,
+      );
+      if (field.opensLinks) {
+        return LinkedText(
+          field.text,
+          leadingText: field.columnName,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: style,
+        );
+      }
+      return Text(
+        '${field.columnName}${field.text}',
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: style,
+      );
+    }
+
     // The selected card is surrounded by a 2 px ring, drawn around it without
     // changing its size; the others have a light shadow.
     final card = Container(
@@ -876,20 +906,7 @@ class _CardState extends State<_Card> {
                 children: [
                   AppIcon(field.icon, size: 12, color: AppColors.textMuted),
                   const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      field.text,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 12,
-                        height: 1.3,
-                        color: field.isEmpty
-                            ? AppColors.textMuted
-                            : AppColors.textSubtle,
-                      ),
-                    ),
-                  ),
+                  Expanded(child: fieldText(field)),
                 ],
               ),
             ),

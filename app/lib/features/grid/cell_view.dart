@@ -6,6 +6,7 @@ import '../../app/theme.dart';
 import '../../shared/app_icons.dart';
 import '../../shared/app_ink_well.dart';
 import '../../shared/controls.dart';
+import '../../shared/linked_text.dart';
 import '../../shared/pixel_lines.dart';
 import '../../shared/providers.dart';
 import '../editing/cell_entry.dart';
@@ -131,20 +132,37 @@ class CellView extends ConsumerWidget {
         fontFeatures: const [FontFeature.tabularFigures()],
       );
 
+  /// With [opensLinks], the web addresses, email addresses and phone numbers
+  /// of [text] are links.
   Widget _text(
     String text,
     ResolvedStyle style, {
     Color color = AppColors.text,
-  }) => Text(
-    text,
+    bool opensLinks = false,
+  }) {
     // With wrapping, the text takes the whole height of the row; what exceeds
     // it is clipped.
-    maxLines: style.wrap ? null : 1,
-    softWrap: style.wrap,
-    overflow: style.wrap ? TextOverflow.clip : TextOverflow.ellipsis,
-    textAlign: _textAlign(style),
-    style: _textStyle(style, color: color),
-  );
+    final maxLines = style.wrap ? null : 1;
+    final overflow = style.wrap ? TextOverflow.clip : TextOverflow.ellipsis;
+    if (opensLinks) {
+      return LinkedText(
+        text,
+        maxLines: maxLines,
+        softWrap: style.wrap,
+        overflow: overflow,
+        textAlign: _textAlign(style),
+        style: _textStyle(style, color: color),
+      );
+    }
+    return Text(
+      text,
+      maxLines: maxLines,
+      softWrap: style.wrap,
+      overflow: overflow,
+      textAlign: _textAlign(style),
+      style: _textStyle(style, color: color),
+    );
+  }
 
   String _number(CellValue? value, ColumnType type, ResolvedStyle style) =>
       formatCell(
@@ -250,6 +268,8 @@ class CellView extends ConsumerWidget {
         return _text(_number(value, column.type, style), style);
 
       case ColumnType.text:
+        return _text(formatCell(value, column.type), style, opensLinks: true);
+
       case ColumnType.date:
       case ColumnType.duration:
         return _text(formatCell(value, column.type), style);
