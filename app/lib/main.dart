@@ -22,8 +22,10 @@ Future<void> main() async {
   // Composition root: the concrete storage and formula engines are chosen and
   // injected here, and only here.
   final ExcelliumStore store;
+  final AssistantChoice? savedAssistantChoice;
   try {
     store = await openStore();
+    savedAssistantChoice = await store.assistantChoice.getChoice();
   } catch (error) {
     runApp(StartupErrorApp(error: error));
     return;
@@ -37,6 +39,7 @@ Future<void> main() async {
         fileDialogsProvider.overrideWithValue(const SystemFileDialogs()),
         assistantEngineProvider.overrideWithValue(createAssistantEngine()),
         apiKeyStoreProvider.overrideWithValue(const SystemApiKeyStore()),
+        savedAssistantChoiceProvider.overrideWithValue(savedAssistantChoice),
       ],
       child: const ExcelliumApp(),
     ),

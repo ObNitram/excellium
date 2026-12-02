@@ -272,6 +272,95 @@ void main() {
       expect(engine.turns.last.effort, AssistantEffort.low);
     });
 
+    group('dans une nouvelle session', () {
+      String shownModel(WidgetTester tester) =>
+          shownOn(tester, find.byTooltip('Modèle'));
+      String shownEffort(WidgetTester tester) =>
+          shownOn(tester, find.byTooltip('Effort'));
+
+      testWidgets('l\'assistant reprend le dernier modèle et le dernier effort '
+          'choisis, et le message suivant part avec', (tester) async {
+        await open(tester);
+        await chooseModel(tester, ScriptedAssistantEngine.sonnet);
+        await chooseEffort(tester, 'Faible');
+
+        await openInANewSession(tester);
+        expect(shownModel(tester), 'Claude Sonnet 5.5');
+        expect(shownEffort(tester), 'Effort : faible');
+        await askAndWait(tester, 'Bonjour');
+
+        expect(engine.turns.single.model, ScriptedAssistantEngine.sonnet);
+        expect(engine.turns.single.effort, AssistantEffort.low);
+      });
+
+      testWidgets('un modèle choisi de nouveau repart de son effort par '
+          'défaut, comme tout autre', (tester) async {
+        await open(tester);
+        await chooseModel(tester, ScriptedAssistantEngine.sonnet);
+        await chooseEffort(tester, 'Faible');
+        await chooseModel(tester, ScriptedAssistantEngine.opus);
+        expect(shownEffort(tester), 'Effort : moyen');
+        await chooseModel(tester, ScriptedAssistantEngine.sonnet);
+        expect(shownEffort(tester), 'Effort : élevé');
+
+        await openInANewSession(tester);
+        expect(shownModel(tester), 'Claude Sonnet 5.5');
+        expect(shownEffort(tester), 'Effort : élevé');
+      });
+
+      testWidgets('rouvrir une conversation en fait le dernier choix', (
+        tester,
+      ) async {
+        await open(tester);
+        await chooseModel(tester, ScriptedAssistantEngine.sonnet);
+        await chooseEffort(tester, 'Faible');
+        await askAndWait(tester, 'Avec Sonnet');
+        await chooseModel(tester, ScriptedAssistantEngine.opus);
+        await chooseEffort(tester, 'Très élevé');
+        await reopen(tester, 'Avec Sonnet');
+
+        await openInANewSession(tester);
+        expect(shownModel(tester), 'Claude Sonnet 5.5');
+        expect(shownEffort(tester), 'Effort : faible');
+      });
+
+      testWidgets('un modèle qui n\'est plus proposé laisse place au modèle '
+          'par défaut', (tester) async {
+        await book.store.assistantChoice.saveChoice(
+          const AssistantChoice(modelId: 'claude-ancien', effort: 'low'),
+        );
+        await open(tester);
+
+        expect(shownModel(tester), 'Claude Opus 5.5');
+        expect(shownEffort(tester), 'Effort : moyen');
+      });
+
+      testWidgets('un effort que le modèle ne propose plus laisse place à son '
+          'effort par défaut', (tester) async {
+        engine.models = const [
+          ScriptedAssistantEngine.opus,
+          AssistantModel(
+            id: 'sonnet',
+            label: 'Claude Sonnet 5.5',
+            efforts: [
+              AssistantEffort.low,
+              AssistantEffort.medium,
+              AssistantEffort.high,
+              AssistantEffort.veryHigh,
+            ],
+            defaultEffort: AssistantEffort.high,
+          ),
+        ];
+        await book.store.assistantChoice.saveChoice(
+          const AssistantChoice(modelId: 'sonnet', effort: 'maximum'),
+        );
+        await open(tester);
+
+        expect(shownModel(tester), 'Claude Sonnet 5.5');
+        expect(shownEffort(tester), 'Effort : élevé');
+      });
+    });
+
     group('rouvrir une conversation', () {
       String shownEffort(WidgetTester tester) =>
           shownOn(tester, find.byTooltip('Effort'));
@@ -327,9 +416,11 @@ void main() {
         await open(tester);
         await chooseEffort(tester, 'Maximal');
         await askAndWait(tester, 'Un');
+        await startNewConversation(tester);
+        await chooseEffort(tester, 'Faible');
 
         await openInANewSession(tester);
-        expect(shownEffort(tester), 'Effort : moyen');
+        expect(shownEffort(tester), 'Effort : faible');
         await reopen(tester, 'Un');
 
         expect(shownEffort(tester), 'Effort : maximal');

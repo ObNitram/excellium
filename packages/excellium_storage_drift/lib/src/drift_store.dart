@@ -13,6 +13,7 @@ final class DriftStore implements ExcelliumStore {
     rows = _Rows(_db);
     views = _Views(_db);
     assistantConversations = _AssistantConversations(_db);
+    assistantChoice = _AssistantChoice(_db);
   }
 
   final ExcelliumDatabase _db;
@@ -31,6 +32,9 @@ final class DriftStore implements ExcelliumStore {
 
   @override
   late final AssistantConversationRepository assistantConversations;
+
+  @override
+  late final AssistantChoiceRepository assistantChoice;
 
   @override
   Future<T> transaction<T>(Future<T> Function() action) =>
@@ -658,4 +662,32 @@ final class _AssistantConversations implements AssistantConversationRepository {
   Future<void> deleteConversation(AssistantConversationId id) => (_db.delete(
     _db.assistantConversationRecords,
   )..where((t) => t.id.equals(id.value))).go();
+}
+
+final class _AssistantChoice implements AssistantChoiceRepository {
+  _AssistantChoice(this._db);
+
+  final ExcelliumDatabase _db;
+
+  static const _onlyRowId = 0;
+
+  @override
+  Future<AssistantChoice?> getChoice() async {
+    final record = await (_db.select(
+      _db.assistantChoiceRecords,
+    )..where((t) => t.id.equals(_onlyRowId))).getSingleOrNull();
+    if (record == null) return null;
+    return AssistantChoice(modelId: record.modelId, effort: record.effort);
+  }
+
+  @override
+  Future<void> saveChoice(AssistantChoice choice) => _db
+      .into(_db.assistantChoiceRecords)
+      .insertOnConflictUpdate(
+        AssistantChoiceRecordsCompanion.insert(
+          id: const Value(_onlyRowId),
+          modelId: choice.modelId,
+          effort: Value(choice.effort),
+        ),
+      );
 }

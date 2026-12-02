@@ -33,24 +33,33 @@ final class GenkitAnthropicAssistantEngine implements AssistantEngine {
   /// Replaced in tests, which decide what time it is.
   final DateTime Function() clock;
 
+  /// Not [AssistantEffort.maximum]: hidden from the menu, though the engine
+  /// still knows how to send it.
+  static const _offeredEfforts = [
+    AssistantEffort.low,
+    AssistantEffort.medium,
+    AssistantEffort.high,
+    AssistantEffort.veryHigh,
+  ];
+
   @override
   List<AssistantModel> get models => const [
     AssistantModel(
       id: 'claude-opus-5-5',
       label: 'Claude Opus 5.5',
-      efforts: AssistantEffort.values,
+      efforts: _offeredEfforts,
       defaultEffort: AssistantEffort.medium,
     ),
     AssistantModel(
       id: 'claude-sonnet-5-5',
       label: 'Claude Sonnet 5.5',
-      efforts: AssistantEffort.values,
+      efforts: _offeredEfforts,
       defaultEffort: AssistantEffort.high,
     ),
     AssistantModel(
       id: 'claude-haiku-5-5',
       label: 'Claude Haiku 5.5',
-      efforts: AssistantEffort.values,
+      efforts: _offeredEfforts,
       defaultEffort: AssistantEffort.medium,
     ),
   ];

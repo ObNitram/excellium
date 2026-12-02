@@ -87,33 +87,74 @@ class AssistantPanelWidth extends Notifier<double?> {
   void backToDefault() => state = null;
 }
 
-/// Only kept for the session. Starts on the default model of the engine.
-final chosenAssistantModelProvider =
-    NotifierProvider<ChosenAssistantModel, AssistantModel>(
-      ChosenAssistantModel.new,
+/// What the store held at startup, read in `main.dart`: the model and the
+/// effort last chosen, in a previous session.
+final savedAssistantChoiceProvider = Provider<AssistantChoice?>((ref) => null);
+
+typedef ModelAndEffort = ({AssistantModel model, AssistantEffort? effort});
+
+/// Kept between two sessions. Starts on the last choice, as far as the engine
+/// still offers it: otherwise on its default model, or on the default effort
+/// of the model.
+final chosenModelAndEffortProvider =
+    NotifierProvider<ChosenModelAndEffort, ModelAndEffort>(
+      ChosenModelAndEffort.new,
     );
 
-class ChosenAssistantModel extends Notifier<AssistantModel> {
+class ChosenModelAndEffort extends Notifier<ModelAndEffort> {
   @override
-  AssistantModel build() => ref.watch(assistantEngineProvider).models.first;
-
-  void choose(AssistantModel model) => state = model;
-}
-
-/// Only kept for the session. Each model starts on its own default, and a
-/// reopened conversation on the effort of its last message.
-final chosenAssistantEffortProvider =
-    NotifierProvider<ChosenAssistantEffort, AssistantEffort?>(
-      ChosenAssistantEffort.new,
+  ModelAndEffort build() {
+    final models = ref.watch(assistantEngineProvider).models;
+    final saved = ref.watch(savedAssistantChoiceProvider);
+    final savedModel = models
+        .where((model) => model.id == saved?.modelId)
+        .firstOrNull;
+    if (savedModel == null) {
+      return (model: models.first, effort: models.first.defaultEffort);
+    }
+    final savedEffort = AssistantEffort.values.asNameMap()[saved?.effort];
+    return (
+      model: savedModel,
+      effort: savedModel.efforts.contains(savedEffort)
+          ? savedEffort
+          : savedModel.defaultEffort,
     );
+  }
 
-class ChosenAssistantEffort extends Notifier<AssistantEffort?> {
-  @override
-  AssistantEffort? build() =>
-      ref.watch(chosenAssistantModelProvider).defaultEffort;
+  /// Another model starts on its own default effort.
+  void chooseModel(AssistantModel model) {
+    if (model == state.model) return;
+    _choose((model: model, effort: model.defaultEffort));
+  }
 
-  void choose(AssistantEffort effort) => state = effort;
+  void chooseEffort(AssistantEffort effort) =>
+      _choose((model: state.model, effort: effort));
+
+  void _choose(ModelAndEffort chosen) {
+    if (chosen == state) return;
+    state = chosen;
+    unawaited(
+      ref
+          .read(storeProvider)
+          .assistantChoice
+          .saveChoice(
+            AssistantChoice(
+              modelId: chosen.model.id,
+              effort: chosen.effort?.name,
+            ),
+          ),
+    );
+  }
 }
+
+final chosenAssistantModelProvider = Provider<AssistantModel>(
+  (ref) => ref.watch(chosenModelAndEffortProvider).model,
+);
+
+/// A reopened conversation starts on the effort of its last message.
+final chosenAssistantEffortProvider = Provider<AssistantEffort?>(
+  (ref) => ref.watch(chosenModelAndEffortProvider).effort,
+);
 
 @immutable
 sealed class ChatEntry {
@@ -363,12 +404,12 @@ class AssistantChat extends Notifier<AssistantChatState> {
       _modelOfShownConversation = model;
       _memoryOfReopenedConversation = saved.modelMemory;
       _nextMessageResumesPastConversation = true;
-      ref.read(chosenAssistantModelProvider.notifier).choose(model);
+      ref.read(chosenModelAndEffortProvider.notifier).chooseModel(model);
       // After the model, whose choice brings its default effort back. With
       // another effort, what the provider cached would be lost.
       final effort = entries.whereType<AssistantReply>().lastOrNull?.effort;
       if (effort != null && model.efforts.contains(effort)) {
-        ref.read(chosenAssistantEffortProvider.notifier).choose(effort);
+        ref.read(chosenModelAndEffortProvider.notifier).chooseEffort(effort);
       }
     }
     state = AssistantChatState(entries: entries, conversationId: id);

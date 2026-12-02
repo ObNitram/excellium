@@ -50,7 +50,9 @@ class AssistantEffortButton extends ConsumerWidget {
               selected: effort == chosenEffort,
               onTap: () {
                 close();
-                ref.read(chosenAssistantEffortProvider.notifier).choose(effort);
+                ref
+                    .read(chosenModelAndEffortProvider.notifier)
+                    .chooseEffort(effort);
               },
             ),
           const PanelNote(

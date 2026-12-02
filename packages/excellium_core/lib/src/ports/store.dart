@@ -1,3 +1,4 @@
+import '../model/assistant_choice.dart';
 import '../model/assistant_conversation.dart';
 import '../model/cell_value.dart';
 import '../model/column.dart';
@@ -122,6 +123,16 @@ abstract interface class AssistantConversationRepository {
   Future<void> deleteConversation(AssistantConversationId id);
 }
 
+/// Kept beside the workbook, like the conversations: neither in
+/// [ExcelliumStore.snapshot] nor in the workbook file.
+abstract interface class AssistantChoiceRepository {
+  /// `null` until a choice is saved.
+  Future<AssistantChoice?> getChoice();
+
+  /// Replaces the previous one.
+  Future<void> saveChoice(AssistantChoice choice);
+}
+
 /// Its content is specific to each storage engine: only the store that took it,
 /// with [ExcelliumStore.snapshot], can restore it.
 abstract interface class WorkbookSnapshot {}
@@ -136,6 +147,8 @@ abstract interface class ExcelliumStore {
   ViewRepository get views;
 
   AssistantConversationRepository get assistantConversations;
+
+  AssistantChoiceRepository get assistantChoice;
 
   /// Runs [action] atomically: either everything is saved, or nothing.
   ///

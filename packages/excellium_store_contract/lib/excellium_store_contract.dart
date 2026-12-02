@@ -1087,5 +1087,38 @@ void runStoreContractTests(
         ]);
       });
     });
+
+    group('choix de l\'assistant', () {
+      test('aucun au départ', () async {
+        expect(await store.assistantChoice.getChoice(), isNull);
+      });
+
+      test('un choix enregistré se relit, avec ou sans effort', () async {
+        const withEffort = AssistantChoice(
+          modelId: 'claude-sonnet-5-5',
+          effort: 'veryHigh',
+        );
+        await store.assistantChoice.saveChoice(withEffort);
+        expect(await store.assistantChoice.getChoice(), withEffort);
+
+        const withoutEffort = AssistantChoice(modelId: 'modele-simple');
+        await store.assistantChoice.saveChoice(withoutEffort);
+        expect(await store.assistantChoice.getChoice(), withoutEffort);
+      });
+
+      test('restaurer un instantané du classeur laisse le choix tel '
+          'qu\'il est', () async {
+        await store.assistantChoice.saveChoice(
+          const AssistantChoice(modelId: 'avant', effort: 'low'),
+        );
+        final snapshot = await store.snapshot();
+        const after = AssistantChoice(modelId: 'apres', effort: 'high');
+        await store.assistantChoice.saveChoice(after);
+
+        await store.restore(snapshot);
+
+        expect(await store.assistantChoice.getChoice(), after);
+      });
+    });
   });
 }
