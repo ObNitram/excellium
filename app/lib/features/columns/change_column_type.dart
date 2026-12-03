@@ -6,13 +6,19 @@ import '../../shared/confirm.dart';
 import '../../shared/providers.dart';
 import '../grid/column_type_ui.dart';
 
-/// Asks for confirmation when values of [column] would not survive the change.
-/// Returns false when the type is left as it was.
-Future<bool> changeColumnTypeAfterConfirmingLostValues(
+/// Asks for confirmation when values of [columns] would not survive the
+/// change, then changes them all in one step. Returns false when the types are
+/// left as they were. [columns] all belong to the same sheet.
+Future<bool> changeColumnsTypeAfterConfirmingLostValues(
   BuildContext context,
-  ColumnDef column,
+  List<ColumnDef> columns,
   ColumnType type,
 ) async {
+  final changing = [
+    for (final column in columns)
+      if (column.type != type) column,
+  ];
+  if (changing.isEmpty) return true;
   final container = ProviderScope.containerOf(context, listen: false);
   final service = container.read(workbookServiceProvider);
   // Read from the store rather than from the rows on screen: the sheet of a
@@ -21,20 +27,29 @@ Future<bool> changeColumnTypeAfterConfirmingLostValues(
   final rows = await container
       .read(storeProvider)
       .rows
-      .getRows(column.sheetId);
-  final lostValues = _LostValues.byChangingType(rows, column, type);
+      .getRows(changing.first.sheetId);
+  // Over all the columns, those that already have the type included: "3 values
+  // out of 6" counts the values that stay too.
+  final lostValues = columns
+      .map((column) => _LostValues.byChangingType(rows, column, type))
+      .reduce((total, ofColumn) => total + ofColumn);
 
   if (lostValues.isNotEmpty) {
     if (!context.mounted) return false;
+    final several = columns.length > 1;
     final confirmed = await confirmDelete(
       context,
-      title: 'Changer le type de « ${column.label} » en ${type.label} ?',
-      message: '${lostValues.describe(type)} Ctrl+Z annule le changement.',
+      title: several
+          ? 'Changer le type des ${columns.length} colonnes en ${type.label} ?'
+          : 'Changer le type de « ${columns.single.label} » en ${type.label} ?',
+      message:
+          '${lostValues.describe(type, severalColumns: several)} Ctrl+Z annule '
+          'le changement.',
       action: 'Changer le type',
     );
     if (!confirmed) return false;
   }
-  await service.changeColumnType(column, type);
+  await service.changeColumnsType(changing, type);
   return true;
 }
 
@@ -92,11 +107,20 @@ class _LostValues {
   final int erased;
   final int reducedToFirstCategory;
 
+  _LostValues operator +(_LostValues other) => _LostValues(
+    filled: filled + other.filled,
+    erased: erased + other.erased,
+    reducedToFirstCategory:
+        reducedToFirstCategory + other.reducedToFirstCategory,
+  );
+
   bool get isNotEmpty => erased > 0 || reducedToFirstCategory > 0;
 
-  String describe(ColumnType type) => [
+  String describe(ColumnType type, {required bool severalColumns}) => [
     if (erased > 0)
-      type == ColumnType.formula ? _erasedByFormula : _erasedBy(type),
+      type == ColumnType.formula
+          ? _erasedByFormula
+          : _erasedBy(type, severalColumns: severalColumns),
     if (reducedToFirstCategory == 1)
       'Une cellule contient plusieurs catégories : seule la première sera '
           'gardée.'
@@ -112,13 +136,14 @@ class _LostValues {
       : 'Une colonne Formule calcule ses valeurs : les $erased valeurs '
             'saisies seront effacées.';
 
-  String _erasedBy(ColumnType type) {
+  String _erasedBy(ColumnType type, {required bool severalColumns}) {
     final target = type.label;
+    final ofTheColumns = severalColumns ? 'des colonnes' : 'de la colonne';
     if (erased == filled) {
       return erased == 1
-          ? 'La valeur de la colonne ne peut pas être convertie en $target : '
+          ? 'La valeur $ofTheColumns ne peut pas être convertie en $target : '
                 'elle sera effacée.'
-          : 'Aucune des $filled valeurs de la colonne ne peut être convertie '
+          : 'Aucune des $filled valeurs $ofTheColumns ne peut être convertie '
                 'en $target : elles seront effacées.';
     }
     return erased == 1

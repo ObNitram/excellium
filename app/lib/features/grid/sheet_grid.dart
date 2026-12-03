@@ -9,6 +9,7 @@ import '../../shared/app_ink_well.dart';
 import '../../shared/controls.dart';
 import '../../shared/pixel_lines.dart';
 import '../../shared/confirm.dart';
+import '../../shared/french_lists.dart';
 import '../../shared/popover.dart';
 import '../../shared/providers.dart';
 import '../columns/column_header.dart';
@@ -18,6 +19,7 @@ import 'cell_view.dart';
 import 'grid_providers.dart';
 import 'grid_scrollbar.dart';
 import 'group_rows.dart';
+import 'header_click.dart';
 
 /// Column headers, row numbers, cells, and below the table the calc pane.
 ///
@@ -178,6 +180,25 @@ class _SheetGridState extends ConsumerState<SheetGrid> {
       const _TailItem(),
     ];
 
+    final wholeRowIds = selection?.wholeRowIds ?? const <RowId>{};
+    final wholeColumnIds = selection?.wholeColumnIds ?? const <ColumnId>{};
+    final shownRowIds = [
+      for (final item in items)
+        if (item case _RowItem(:final row)) row.id,
+    ];
+    final shownColumnIds = [for (final column in columns) column.id];
+    bool isWholeRowSelectedAt(int index) =>
+        index >= 0 &&
+        index < items.length &&
+        switch (items[index]) {
+          _RowItem(:final row) => wholeRowIds.contains(row.id),
+          _ => false,
+        };
+    bool isWholeColumnSelectedAt(int index) =>
+        index >= 0 &&
+        index < columns.length &&
+        wholeColumnIds.contains(columns[index].id);
+
     double extentOf(_TableListItem item) => switch (item) {
       _RowItem(:final row) => heightOf(row),
       _GroupItem(:final first) =>
@@ -261,7 +282,8 @@ class _SheetGridState extends ConsumerState<SheetGrid> {
       );
     }
 
-    Widget buildItem(_TableListItem item) {
+    Widget buildItem(int index) {
+      final item = items[index];
       switch (item) {
         case _TailItem():
           // The end of the scrolling falls on a whole pixel too.
@@ -295,13 +317,19 @@ class _SheetGridState extends ConsumerState<SheetGrid> {
 
         case _RowItem(:final row):
           final height = heightOf(row);
+          final rowSelected = wholeRowIds.contains(row.id);
           return Row(
             children: [
               _RowNumber(
                 row: row,
                 height: height,
                 active: selection is CellSelected && selection.rowId == row.id,
-                selected: selection is RowSelected && selection.rowId == row.id,
+                selected: rowSelected,
+                selectionJoinsRowAbove:
+                    rowSelected && isWholeRowSelectedAt(index - 1),
+                selectionJoinsRowBelow:
+                    rowSelected && isWholeRowSelectedAt(index + 1),
+                shownRowIds: shownRowIds,
               ),
               for (final column in columns)
                 CellView(
@@ -313,11 +341,8 @@ class _SheetGridState extends ConsumerState<SheetGrid> {
                       selection is CellSelected &&
                       selection.rowId == row.id &&
                       selection.columnId == column.id,
-                  inSelectedColumnOrRow: switch (selection) {
-                    ColumnSelected(:final columnId) => columnId == column.id,
-                    RowSelected(:final rowId) => rowId == row.id,
-                    _ => false,
-                  },
+                  inSelectedColumnOrRow:
+                      rowSelected || wholeColumnIds.contains(column.id),
                 ),
             ],
           );
@@ -358,12 +383,19 @@ class _SheetGridState extends ConsumerState<SheetGrid> {
                         Row(
                           children: [
                             const _Corner(),
-                            for (final column in columns)
+                            for (final (index, column) in columns.indexed)
                               ColumnHeader(
                                 key: ValueKey(column.id),
                                 column: column,
                                 width: widthOf(column),
                                 allColumns: allColumns,
+                                shownColumnIds: shownColumnIds,
+                                selectionJoinsColumnOnLeft:
+                                    isWholeColumnSelectedAt(index) &&
+                                    isWholeColumnSelectedAt(index - 1),
+                                selectionJoinsColumnOnRight:
+                                    isWholeColumnSelectedAt(index) &&
+                                    isWholeColumnSelectedAt(index + 1),
                               ),
                             _AddButton(
                               tooltip: 'Ajouter une colonne',
@@ -385,7 +417,7 @@ class _SheetGridState extends ConsumerState<SheetGrid> {
                               SliverList.builder(
                                 itemCount: items.length,
                                 itemBuilder: (context, index) =>
-                                    buildItem(items[index]),
+                                    buildItem(index),
                               ),
                             ],
                           ),
@@ -430,8 +462,10 @@ class _Corner extends StatelessWidget {
 }
 
 /// As for a column header:
-/// - click: selects the whole row;
-/// - right click: opens the menu of the row;
+/// - click: selects the whole row; Ctrl+click adds it to the selected rows or
+///   takes it out, Shift+click selects the rows up to it;
+/// - right click: opens the menu of the row, or of the selected rows if it is
+///   one of them;
 /// - bottom edge: sets the row height (double-click: default height).
 class _RowNumber extends ConsumerStatefulWidget {
   const _RowNumber({
@@ -439,6 +473,9 @@ class _RowNumber extends ConsumerStatefulWidget {
     required this.height,
     required this.active,
     required this.selected,
+    required this.selectionJoinsRowAbove,
+    required this.selectionJoinsRowBelow,
+    required this.shownRowIds,
   });
 
   final SheetRow row;
@@ -450,6 +487,14 @@ class _RowNumber extends ConsumerStatefulWidget {
   /// The whole row is selected.
   final bool selected;
 
+  /// The row shown right above or below is selected too: the two share the
+  /// frame of the selection.
+  final bool selectionJoinsRowAbove;
+  final bool selectionJoinsRowBelow;
+
+  /// In display order, for Shift+click.
+  final List<RowId> shownRowIds;
+
   @override
   ConsumerState<_RowNumber> createState() => _RowNumberState();
 }
@@ -457,8 +502,6 @@ class _RowNumber extends ConsumerStatefulWidget {
 class _RowNumberState extends ConsumerState<_RowNumber> {
   double? _dragHeight;
   final _menu = PopoverController();
-
-  Future<void> _delete() => deleteRow(context, ref, widget.row);
 
   @override
   Widget build(BuildContext context) {
@@ -475,7 +518,11 @@ class _RowNumberState extends ConsumerState<_RowNumber> {
               : const Line(AppColors.headerLine),
           bottom: const Line(AppColors.headerLine),
         ),
-        if (selected) selectionFrame,
+        if (selected)
+          selectionFrameOpenOn(
+            top: widget.selectionJoinsRowAbove,
+            bottom: widget.selectionJoinsRowBelow,
+          ),
       ],
       child: SizedBox(
         width: PixelScale.snap(context, AppSizes.rowHeaderWidth),
@@ -491,13 +538,26 @@ class _RowNumberState extends ConsumerState<_RowNumber> {
                 width: 220,
                 anchorBuilder: (context, toggle, isOpen) =>
                     const SizedBox.expand(),
-                panelBuilder: (context, close) => PanelItem(
-                  icon: AppIcons.delete,
-                  label: 'Supprimer la ligne ${row.position + 1}',
-                  danger: true,
-                  onTap: () {
-                    close();
-                    _delete();
+                panelBuilder: (context, close) => Consumer(
+                  builder: (context, ref, _) {
+                    final selectedRows = ref.watch(selectedWholeRowsProvider);
+                    final deletesSelectedRows =
+                        selectedRows.length > 1 &&
+                        selectedRows.any((selected) => selected.id == row.id);
+                    return PanelItem(
+                      icon: AppIcons.delete,
+                      label: deletesSelectedRows
+                          ? 'Supprimer les ${selectedRows.length} lignes'
+                          : 'Supprimer la ligne $number',
+                      danger: true,
+                      onTap: () {
+                        close();
+                        deleteRows(
+                          this.context,
+                          deletesSelectedRows ? selectedRows : [row],
+                        );
+                      },
+                    );
                   },
                 ),
               ),
@@ -517,7 +577,11 @@ class _RowNumberState extends ConsumerState<_RowNumber> {
                     child: AppInkWell(
                       onTap: () => ref
                           .read(selectionProvider.notifier)
-                          .selectRow(row.id),
+                          .clickRowNumber(
+                            row.id,
+                            HeaderClick.fromKeyboard(),
+                            shownRowIds: widget.shownRowIds,
+                          ),
                       onSecondaryTap: _menu.toggle,
                       hoverColor: AppColors.hoverOnTint,
                       child: Center(
@@ -628,23 +692,39 @@ class _AddButton extends StatelessWidget {
   }
 }
 
-/// Asks for confirmation if the row holds values.
-Future<void> deleteRow(
-  BuildContext context,
-  WidgetRef ref,
-  SheetRow row,
-) async {
-  final service = ref.read(workbookServiceProvider);
-  if (!row.isEmpty) {
-    final filled = row.cells.length;
+/// Asks for confirmation if the rows hold values. Undone in one step.
+Future<void> deleteRows(BuildContext context, List<SheetRow> rows) async {
+  if (rows.isEmpty) return;
+  // The menu that starts the deletion closes right away: the provider container
+  // is kept rather than the ref of a widget, which may no longer be usable
+  // after the confirmation.
+  final container = ProviderScope.containerOf(context, listen: false);
+  final service = container.read(workbookServiceProvider);
+  final filled = rows.fold(0, (count, row) => count + row.cells.length);
+  if (filled > 0) {
+    final rowNumbers = numbersInFrench(
+      [for (final row in rows) row.position + 1]..sort(),
+    );
+    final whatIsLost = switch ((rows.length, filled)) {
+      (1, 1) => 'Sa valeur sera supprimée.',
+      (1, _) => 'Ses $filled valeurs seront supprimées.',
+      (_, 1) => 'Lignes $rowNumbers. Leur seule valeur sera supprimée.',
+      _ => 'Lignes $rowNumbers. Leurs $filled valeurs seront supprimées.',
+    };
     final confirmed = await confirmDelete(
       context,
-      title: 'Supprimer la ligne ${row.position + 1} ?',
-      message:
-          '${filled > 1 ? 'Ses $filled valeurs seront supprimées' : 'Sa valeur sera supprimée'}'
-          '. Ctrl+Z annule la suppression.',
+      title: switch (rows) {
+        [final row] => 'Supprimer la ligne ${row.position + 1} ?',
+        _ => 'Supprimer les ${rows.length} lignes ?',
+      },
+      message: '$whatIsLost Ctrl+Z annule la suppression.',
     );
     if (!confirmed) return;
   }
-  await service.deleteRow(row);
+  await service.deleteRows(rows);
+  final deletedIds = {for (final row in rows) row.id};
+  if (container.read(selectionProvider)?.wholeRowIds.any(deletedIds.contains) ??
+      false) {
+    container.read(selectionProvider.notifier).clear();
+  }
 }

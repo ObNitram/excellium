@@ -46,7 +46,7 @@ class _ColumnTypeDialog extends ConsumerWidget {
             ? const Text('Cette colonne n\'existe plus.')
             : SingleChildScrollView(
                 child: ColumnTypeList(
-                  column: column,
+                  columns: [column],
                   close: close,
                   // The list selects a column that becomes a formula, for the
                   // edit bar to take its formula: there is no edit bar here,

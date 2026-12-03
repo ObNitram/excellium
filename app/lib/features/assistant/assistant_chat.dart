@@ -33,23 +33,33 @@ final workbookToolContextProvider = Provider<WorkbookToolContext>(
     selection: () => switch (ref.read(selectionProvider)) {
       null => null,
       CellSelected(:final rowId, :final columnId) => (
-        columnId: columnId,
-        rowId: rowId,
+        columnIds: [columnId],
+        rowIds: [rowId],
         calcCellIndex: null,
       ),
       CalcCellSelected(:final index, :final columnId) => (
-        columnId: columnId,
-        rowId: null,
+        columnIds: [columnId],
+        rowIds: const [],
         calcCellIndex: index,
       ),
       ColumnSelected(:final columnId) || GroupCalcSelected(:final columnId) => (
-        columnId: columnId,
-        rowId: null,
+        columnIds: [columnId],
+        rowIds: const [],
+        calcCellIndex: null,
+      ),
+      ColumnsSelected(:final columnIds) => (
+        columnIds: [...columnIds],
+        rowIds: const [],
         calcCellIndex: null,
       ),
       RowSelected(:final rowId) => (
-        columnId: null,
-        rowId: rowId,
+        columnIds: const [],
+        rowIds: [rowId],
+        calcCellIndex: null,
+      ),
+      RowsSelected(:final rowIds) => (
+        columnIds: const [],
+        rowIds: [...rowIds],
         calcCellIndex: null,
       ),
     },

@@ -37,7 +37,8 @@ class ReferencePicker extends ConsumerWidget {
         onPressed: toggle,
         child: const Text('Paramétrer la relation'),
       ),
-      panelBuilder: (context, close) => ReferenceConfigEditor(column: column),
+      panelBuilder: (context, close) =>
+          ReferenceConfigEditor(columns: [column]),
     );
 
     if (target == null || targetSheet == null) {

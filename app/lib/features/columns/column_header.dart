@@ -13,10 +13,12 @@ import '../../shared/pixel_lines.dart';
 import '../../shared/popover.dart';
 import '../../shared/providers.dart';
 import '../grid/grid_providers.dart';
+import '../grid/header_click.dart';
 import '../views/view_providers.dart';
 import 'column_menu.dart';
 
-/// - click: selects the whole column;
+/// - click: selects the whole column; Ctrl+click adds it to the selected
+///   columns or takes it out, Shift+click selects the columns up to it;
 /// - double-click: renames it, right in the header;
 /// - drag: moves the column;
 /// - arrow or right click: opens the menu of the column;
@@ -27,6 +29,9 @@ class ColumnHeader extends ConsumerStatefulWidget {
     required this.column,
     required this.width,
     required this.allColumns,
+    required this.shownColumnIds,
+    required this.selectionJoinsColumnOnLeft,
+    required this.selectionJoinsColumnOnRight,
   });
 
   final ColumnDef column;
@@ -34,6 +39,14 @@ class ColumnHeader extends ConsumerStatefulWidget {
 
   /// Needed to compute a move.
   final List<ColumnDef> allColumns;
+
+  /// In display order, for Shift+click.
+  final List<ColumnId> shownColumnIds;
+
+  /// The column shown right before or after is selected too: the two share the
+  /// frame of the selection.
+  final bool selectionJoinsColumnOnLeft;
+  final bool selectionJoinsColumnOnRight;
 
   @override
   ConsumerState<ColumnHeader> createState() => _ColumnHeaderState();
@@ -55,9 +68,19 @@ class _ColumnHeaderState extends ConsumerState<ColumnHeader> {
   /// A click selects the column right away; a second close click renames it.
   /// The double-click is detected here rather than by the gesture detector,
   /// which would delay every single click to wait for the second one.
+  ///
+  /// A click with Ctrl or Shift only changes the selection: two of them in a
+  /// row do not rename.
   void _onTap() {
-    ref.read(selectionProvider.notifier).selectColumn(column.id);
-    if (_doubleTap.tap()) _rename();
+    final click = HeaderClick.fromKeyboard();
+    ref
+        .read(selectionProvider.notifier)
+        .clickColumnHeader(
+          column.id,
+          click,
+          shownColumnIds: widget.shownColumnIds,
+        );
+    if (click == HeaderClick.plain && _doubleTap.tap()) _rename();
   }
 
   void _rename() => setState(() => _renaming = true);
@@ -80,7 +103,7 @@ class _ColumnHeaderState extends ConsumerState<ColumnHeader> {
     final selection = ref.watch(selectionProvider);
     final spec = ref.watch(viewSpecProvider(column.sheetId));
     final columnSelected =
-        selection is ColumnSelected && selection.columnId == column.id;
+        selection?.wholeColumnIds.contains(column.id) ?? false;
     final active = selection is CellSelected && selection.columnId == column.id;
     final sort = spec.query.sort;
     final sorted = sort?.columnId == column.id;
@@ -108,7 +131,11 @@ class _ColumnHeaderState extends ConsumerState<ColumnHeader> {
                   ? const Line(AppColors.accent, 2)
                   : const Line(AppColors.headerLine),
             ),
-            if (columnSelected) selectionFrame,
+            if (columnSelected)
+              selectionFrameOpenOn(
+                left: widget.selectionJoinsColumnOnLeft,
+                right: widget.selectionJoinsColumnOnRight,
+              ),
             if (dropping && !dropAfter) const Edges(left: dropSide),
             if (dropAfter) const Edges(right: dropSide),
           ],

@@ -12,24 +12,34 @@ import '../grid/grid_providers.dart';
 import '../grid/quantity_unit_ui.dart';
 import '../views/view_providers.dart';
 
-/// Gives [unit] to [column]. The values follow it, and so does the filter of
-/// the current view, when the previous unit converts to it; otherwise the
-/// numbers stay as they are.
+/// Gives [unit] to [columns], in one step. The values of a column follow it,
+/// and so does its filter in the current view, when its previous unit converts
+/// to it; otherwise the numbers stay as they are. [columns] all belong to the
+/// same sheet.
 Future<void> chooseQuantityUnit(
   BuildContext context,
-  ColumnDef column,
+  List<ColumnDef> columns,
   QuantityUnit unit,
 ) async {
+  if (columns.isEmpty) return;
   final container = ProviderScope.containerOf(context, listen: false);
-  final previous = await container
+  final previousUnits = await container
       .read(workbookServiceProvider)
-      .setQuantityUnit(column, unit);
-  if (previous == null || previous == unit || !previous.convertsTo(unit)) {
-    return;
+      .setColumnsQuantityUnit(columns, unit);
+  final view = container.read(viewSpecProvider(columns.first.sheetId).notifier);
+  for (final MapEntry(key: columnId, value: previous)
+      in previousUnits.entries) {
+    if (previous == null || previous == unit || !previous.convertsTo(unit)) {
+      continue;
+    }
+    view.convertQuantityFilter(columnId, previous, unit);
   }
-  container
-      .read(viewSpecProvider(column.sheetId).notifier)
-      .convertQuantityFilter(column.id, previous, unit);
+}
+
+/// The unit [columns] share, or `null` if they have different ones.
+QuantityUnit? _sharedUnit(Iterable<ColumnDef> columns) {
+  final units = {for (final column in columns) column.quantityUnit};
+  return units.length == 1 ? units.single : null;
 }
 
 /// Wide enough for the common units of a dimension to hold on one line.
@@ -53,18 +63,19 @@ class QuantityUnitButton extends StatelessWidget {
       onPressed: toggle,
     ),
     panelBuilder: (context, close) =>
-        QuantityUnitPanel(column: column, close: close),
+        QuantityUnitPanel(columns: [column], close: close),
   );
 }
 
 class QuantityUnitPanel extends StatelessWidget {
   const QuantityUnitPanel({
     super.key,
-    required this.column,
+    required this.columns,
     required this.close,
   });
 
-  final ColumnDef column;
+  /// The picked unit applies to all of them.
+  final List<ColumnDef> columns;
   final VoidCallback close;
 
   @override
@@ -72,8 +83,10 @@ class QuantityUnitPanel extends StatelessWidget {
     crossAxisAlignment: CrossAxisAlignment.stretch,
     mainAxisSize: MainAxisSize.min,
     children: [
-      const PanelTitle('Unité de la colonne'),
-      QuantityUnitPicker(column: column, onPicked: close),
+      PanelTitle(
+        columns.length > 1 ? 'Unité des colonnes' : 'Unité de la colonne',
+      ),
+      QuantityUnitPicker(columns: columns, onPicked: close),
     ],
   );
 }
@@ -81,9 +94,11 @@ class QuantityUnitPanel extends StatelessWidget {
 /// One section per dimension, separated by a line: its common units, and
 /// "Autres" to unfold the rest. The current unit is in the accent color.
 class QuantityUnitPicker extends ConsumerStatefulWidget {
-  const QuantityUnitPicker({super.key, required this.column, this.onPicked});
+  const QuantityUnitPicker({super.key, required this.columns, this.onPicked});
 
-  final ColumnDef column;
+  /// The picked unit applies to all of them. Their shared unit, if they have
+  /// one, shows as picked.
+  final List<ColumnDef> columns;
 
   /// Called once a unit is picked, to close the panel.
   final VoidCallback? onPicked;
@@ -96,7 +111,7 @@ class _QuantityUnitPickerState extends ConsumerState<QuantityUnitPicker> {
   /// The dimensions whose other units are shown. That of the unit of the
   /// column is, when that unit is not a common one: it shows as picked.
   late final Set<QuantityDimension> _unfoldedDimensions = {
-    if (widget.column.quantityUnit case final unit? when !unit.isCommon)
+    if (_sharedUnit(widget.columns) case final unit? when !unit.isCommon)
       unit.dimension,
   };
 
@@ -116,28 +131,29 @@ class _QuantityUnitPickerState extends ConsumerState<QuantityUnitPicker> {
     });
   }
 
-  /// The column as it is now: [widget.column] may be the one the panel was
+  /// The columns as they are now: [widget.columns] may be those the panel was
   /// opened with.
-  ColumnDef _currentColumn() {
-    final columns =
-        ref.watch(columnsProvider(widget.column.sheetId)).value ?? const [];
-    for (final column in columns) {
-      if (column.id == widget.column.id) return column;
-    }
-    return widget.column;
+  List<ColumnDef> _currentColumns() {
+    final stored = {
+      for (final column
+          in ref.watch(columnsProvider(widget.columns.first.sheetId)).value ??
+              const <ColumnDef>[])
+        column.id: column,
+    };
+    return [for (final column in widget.columns) stored[column.id] ?? column];
   }
 
-  Future<void> _pick(ColumnDef column, QuantityUnit unit) async {
+  Future<void> _pick(List<ColumnDef> columns, QuantityUnit unit) async {
     // The container outlives the panel, which the pick closes.
-    final pick = chooseQuantityUnit(context, column, unit);
+    final pick = chooseQuantityUnit(context, columns, unit);
     widget.onPicked?.call();
     await pick;
   }
 
   @override
   Widget build(BuildContext context) {
-    final column = _currentColumn();
-    final currentUnit = column.quantityUnit;
+    final columns = _currentColumns();
+    final currentUnit = _sharedUnit(columns);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
@@ -156,18 +172,21 @@ class _QuantityUnitPickerState extends ConsumerState<QuantityUnitPicker> {
                   ? _unfoldedDimensions.add(dimension)
                   : _unfoldedDimensions.remove(dimension),
             ),
-            onPick: (unit) => _pick(column, unit),
+            onPick: (unit) => _pick(columns, unit),
           ),
         ],
         const PanelDivider(),
-        PanelNote(_help(currentUnit)),
+        PanelNote(_help(currentUnit, severalColumns: columns.length > 1)),
       ],
     );
   }
 
-  static String _help(QuantityUnit? unit) {
+  static String _help(QuantityUnit? unit, {required bool severalColumns}) {
     if (unit == null) {
-      return 'La colonne range et affiche ses valeurs dans l\'unité choisie.';
+      return severalColumns
+          ? 'Les colonnes rangent et affichent leurs valeurs dans l\'unité '
+                'choisie.'
+          : 'La colonne range et affiche ses valeurs dans l\'unité choisie.';
     }
     if (!unit.convertsTo(unit.anotherOfItsDimension)) {
       return 'Les unités ${unit.dimension.unitOfPhrase} ne se convertissent '

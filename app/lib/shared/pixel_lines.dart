@@ -116,7 +116,24 @@ const headerEdges = Edges(
   bottom: Line(AppColors.headerLine),
 );
 
-const selectionFrame = Edges.all(Line(AppColors.accent, 2));
+const _selectionLine = Line(AppColors.accent, 2);
+
+const selectionFrame = Edges.all(_selectionLine);
+
+/// [selectionFrame] of a header selected along with its neighbors: the sides
+/// shared with a selected neighbor stay open, so that the block of headers has
+/// a single frame rather than doubled lines inside it.
+Edges selectionFrameOpenOn({
+  bool top = false,
+  bool right = false,
+  bool bottom = false,
+  bool left = false,
+}) => Edges(
+  top: top ? null : _selectionLine,
+  right: right ? null : _selectionLine,
+  bottom: bottom ? null : _selectionLine,
+  left: left ? null : _selectionLine,
+);
 
 /// Frame of the cell whose input has just been rejected.
 const refusedFrame = Edges.all(Line(AppColors.danger, 2));

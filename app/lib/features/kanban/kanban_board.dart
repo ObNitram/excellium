@@ -196,7 +196,7 @@ class KanbanBoard extends ConsumerWidget {
                             edit: true,
                           ),
                           onShowInGrid: () => showInGrid(row),
-                          onDelete: () => deleteRow(context, ref, row),
+                          onDelete: () => deleteRows(context, [row]),
                         ),
                   ],
                 ),

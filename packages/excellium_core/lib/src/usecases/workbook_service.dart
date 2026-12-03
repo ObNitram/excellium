@@ -206,21 +206,36 @@ final class WorkbookService {
     });
   }, changed: (done) => done);
 
-  /// The saved views of the sheet and the searches of the Reference columns
-  /// that cited it are updated. Returns `false`, without changing anything, if
-  /// it is the last column of the sheet.
-  Future<bool> deleteColumn(ColumnDef column) => _change(() async {
+  /// See [deleteColumns]. Returns `false`, without changing anything, if it is
+  /// the last column of the sheet.
+  Future<bool> deleteColumn(ColumnDef column) => deleteColumns([column]);
+
+  /// Undone in one step. The saved views of their sheets and the searches of
+  /// the Reference columns that cited them are updated.
+  ///
+  /// Returns `false`, without changing anything, if that would leave a sheet
+  /// without columns, or if none of them exists any more.
+  Future<bool> deleteColumns(Iterable<ColumnDef> columns) => _change(() async {
+    final requestedIds = {for (final column in columns) column.id};
+    final sheetIds = {for (final column in columns) column.sheetId};
     return _store.transaction(() async {
-      final columns = await _store.columns.getColumns(column.sheetId);
-      if (columns.length <= 1 || !columns.any((c) => c.id == column.id)) {
-        return false;
+      final deletedIds = <ColumnId>{};
+      for (final sheetId in sheetIds) {
+        final columnsOfSheet = await _store.columns.getColumns(sheetId);
+        final deletedOfSheet = [
+          for (final column in columnsOfSheet)
+            if (requestedIds.contains(column.id)) column.id,
+        ];
+        if (deletedOfSheet.length == columnsOfSheet.length) return false;
+        deletedIds.addAll(deletedOfSheet);
       }
+      if (deletedIds.isEmpty) return false;
       for (final sheet in await _store.sheets.getSheets()) {
         for (final other in await _store.columns.getColumns(sheet.id)) {
           final reference = other.reference;
-          if (other.id == column.id ||
+          if (deletedIds.contains(other.id) ||
               reference == null ||
-              !reference.searchColumnIds.contains(column.id)) {
+              !reference.searchColumnIds.any(deletedIds.contains)) {
             continue;
           }
           await _store.columns.updateColumn(
@@ -228,42 +243,58 @@ final class WorkbookService {
               reference: reference.copyWith(
                 searchColumnIds: [
                   for (final id in reference.searchColumnIds)
-                    if (id != column.id) id,
+                    if (!deletedIds.contains(id)) id,
                 ],
               ),
             ),
           );
         }
       }
-      for (final view in await _store.views.getViews(column.sheetId)) {
-        final cleaned = view.spec.withoutColumn(column.id);
-        if (cleaned != view.spec) {
-          await _store.views.updateView(view.copyWith(spec: cleaned));
+      for (final sheetId in sheetIds) {
+        for (final view in await _store.views.getViews(sheetId)) {
+          final cleaned = deletedIds.fold(
+            view.spec,
+            (spec, id) => spec.withoutColumn(id),
+          );
+          if (cleaned != view.spec) {
+            await _store.views.updateView(view.copyWith(spec: cleaned));
+          }
         }
       }
-      await _store.columns.deleteColumn(column.id);
+      for (final id in deletedIds) {
+        await _store.columns.deleteColumn(id);
+      }
       return true;
     });
   }, changed: (done) => done);
 
-  /// Also removes the row from the Reference cells that targeted it.
-  Future<void> deleteRow(SheetRow row) => _change(() async {
+  /// See [deleteRows].
+  Future<void> deleteRow(SheetRow row) => deleteRows([row]);
+
+  /// Undone in one step. Also removes the rows from the Reference cells that
+  /// targeted them.
+  Future<void> deleteRows(Iterable<SheetRow> rows) => _change(() async {
+    final deletedIds = {for (final row in rows) row.id};
+    final sheetIdsOfDeleted = {for (final row in rows) row.sheetId};
     return _store.transaction(() async {
       for (final sheet in await _store.sheets.getSheets()) {
         final linked = [
           for (final column in await _store.columns.getColumns(sheet.id))
-            if (column.reference?.targetSheetId == row.sheetId) column,
+            if (sheetIdsOfDeleted.contains(column.reference?.targetSheetId))
+              column,
         ];
         if (linked.isEmpty) continue;
         for (final other in await _store.rows.getRows(sheet.id)) {
+          if (deletedIds.contains(other.id)) continue;
           for (final column in linked) {
             final value = other[column.id];
-            if (value is! ReferenceValue || !value.rowIds.contains(row.id)) {
+            if (value is! ReferenceValue ||
+                !value.rowIds.any(deletedIds.contains)) {
               continue;
             }
             final rest = [
               for (final id in value.rowIds)
-                if (id != row.id) id,
+                if (!deletedIds.contains(id)) id,
             ];
             await _store.rows.setCell(
               other.id,
@@ -273,7 +304,7 @@ final class WorkbookService {
           }
         }
       }
-      await _store.rows.deleteRow(row.id);
+      await _store.rows.deleteRows(deletedIds);
     });
   });
 
@@ -549,6 +580,25 @@ final class WorkbookService {
         ),
       );
 
+  /// Undone in one step. [change] receives the configuration each column has
+  /// as it is stored, so that changing the relation of several columns keeps
+  /// the sheet each one is linked to.
+  Future<void> configureColumnsReference(
+    Iterable<ColumnDef> columns,
+    ReferenceConfig Function(ReferenceConfig current) change,
+  ) => _change(
+    () => _store.transaction(() async {
+      for (final column in columns) {
+        await _updateColumn(
+          column,
+          (current) => current.copyWith(
+            reference: change(current.reference ?? const ReferenceConfig()),
+          ),
+        );
+      }
+    }),
+  );
+
   Future<void> setFormula(ColumnDef column, String formula) => _change(
     () =>
         _updateColumn(column, (current) => current.copyWith(formula: formula)),
@@ -600,6 +650,18 @@ final class WorkbookService {
           );
         });
       });
+
+  /// [changeColumnType] for each of [columns], undone in one step.
+  Future<void> changeColumnsType(
+    Iterable<ColumnDef> columns,
+    ColumnType type,
+  ) => _change(
+    () => _store.transaction(() async {
+      for (final column in columns) {
+        await changeColumnType(column, type);
+      }
+    }),
+  );
 
   /// A value that makes no sense in the new type is erased. The whole operation
   /// is atomic: a column never holds values of another type. The values that
@@ -688,6 +750,22 @@ final class WorkbookService {
         }),
         changed: (previous) => previous != unit,
       );
+
+  /// [setQuantityUnit] for each of [columns], undone in one step. Returns the
+  /// unit each column had.
+  Future<Map<ColumnId, QuantityUnit?>> setColumnsQuantityUnit(
+    Iterable<ColumnDef> columns,
+    QuantityUnit unit,
+  ) => _change(
+    () => _store.transaction(
+      () async => {
+        for (final column in columns)
+          column.id: await setQuantityUnit(column, unit),
+      },
+    ),
+    changed: (previousUnits) =>
+        previousUnits.values.any((previous) => previous != unit),
+  );
 
   /// The column as it is stored; [column] if it no longer exists.
   Future<ColumnDef> _storedColumn(ColumnDef column) async {
