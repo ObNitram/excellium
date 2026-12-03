@@ -101,6 +101,133 @@ final class DateValue extends CellValue {
   String toString() => 'DateValue($iso)';
 }
 
+/// A period of the calendar, without time zone, like [DateValue].
+///
+/// Without time, it covers whole days, from the day of [start] to the day of
+/// [end], both included. With time, it runs from the moment [start] to the
+/// moment [end], kept to the minute.
+final class EventValue extends CellValue {
+  /// Throws an [ArgumentError] if [lastDay] comes before [firstDay].
+  EventValue.allDay(DateValue firstDay, DateValue lastDay)
+    : start = firstDay.date,
+      end = lastDay.date,
+      hasTime = false {
+    _checkOrder();
+  }
+
+  /// Throws an [ArgumentError] if [end] comes before [start]. Both are read as
+  /// wall-clock times, whatever their time zone.
+  EventValue.timed(DateTime start, DateTime end)
+    : start = _wallClockToTheMinute(start),
+      end = _wallClockToTheMinute(end),
+      hasTime = true {
+    _checkOrder();
+  }
+
+  /// Wall-clock time stored in UTC, so that adding days does not depend on
+  /// daylight saving time changes. Midnight of the first day without time.
+  final DateTime start;
+
+  /// Midnight of the last day without time.
+  final DateTime end;
+
+  final bool hasTime;
+
+  DateValue get firstDay => DateValue.fromDateTime(start);
+
+  /// With time, an event that ends exactly at midnight does not occupy the day
+  /// that starts then.
+  DateValue get lastDay {
+    final endsAtMidnight =
+        hasTime && end.isAfter(start) && end.hour == 0 && end.minute == 0;
+    return DateValue.fromDateTime(
+      endsAtMidnight ? end.subtract(const Duration(days: 1)) : end,
+    );
+  }
+
+  bool get spansSeveralDays => lastDay != firstDay;
+
+  bool occupies(DateValue day) =>
+      !day.date.isBefore(firstDay.date) && !day.date.isAfter(lastDay.date);
+
+  /// Keeps its length and whether it has a time.
+  EventValue shiftedBy(Duration offset) => hasTime
+      ? EventValue.timed(start.add(offset), end.add(offset))
+      : EventValue.allDay(
+          DateValue.fromDateTime(start.add(offset)),
+          DateValue.fromDateTime(end.add(offset)),
+        );
+
+  /// ISO 8601 interval: `2026-12-03/2026-12-05` without time,
+  /// `2026-12-03T09:00/2026-12-03T11:30` with.
+  String get iso => '${_isoBound(start)}/${_isoBound(end)}';
+
+  String _isoBound(DateTime moment) {
+    final day = DateValue.fromDateTime(moment).iso;
+    if (!hasTime) return day;
+    return '${day}T${moment.hour.toString().padLeft(2, '0')}:'
+        '${moment.minute.toString().padLeft(2, '0')}';
+  }
+
+  /// Expects the form of [iso]; both bounds must have a time, or neither.
+  static EventValue? tryParseIso(String input) {
+    final bounds = input.trim().split('/');
+    if (bounds.length != 2) return null;
+    final firstDay = DateValue.tryParseIso(bounds[0]);
+    final lastDay = DateValue.tryParseIso(bounds[1]);
+    if (firstDay != null && lastDay != null) {
+      return lastDay.date.isBefore(firstDay.date)
+          ? null
+          : EventValue.allDay(firstDay, lastDay);
+    }
+    final start = _tryParseIsoMoment(bounds[0]);
+    final end = _tryParseIsoMoment(bounds[1]);
+    if (start == null || end == null || end.isBefore(start)) return null;
+    return EventValue.timed(start, end);
+  }
+
+  static DateTime? _tryParseIsoMoment(String input) {
+    final match = RegExp(r'^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2})$')
+        .firstMatch(input.trim());
+    if (match == null) return null;
+    final day = DateValue.tryParseIso(match.group(1)!);
+    final hour = int.parse(match.group(2)!);
+    final minute = int.parse(match.group(3)!);
+    if (day == null || hour > 23 || minute > 59) return null;
+    return day.date.add(Duration(hours: hour, minutes: minute));
+  }
+
+  static DateTime _wallClockToTheMinute(DateTime moment) => DateTime.utc(
+    moment.year,
+    moment.month,
+    moment.day,
+    moment.hour,
+    moment.minute,
+  );
+
+  void _checkOrder() {
+    if (end.isBefore(start)) {
+      throw ArgumentError('An event cannot end before it starts: $iso');
+    }
+  }
+
+  @override
+  bool fits(ColumnType type) => type == ColumnType.event;
+
+  @override
+  bool operator ==(Object other) =>
+      other is EventValue &&
+      other.start == start &&
+      other.end == end &&
+      other.hasTime == hasTime;
+
+  @override
+  int get hashCode => Object.hash(EventValue, start, end, hasTime);
+
+  @override
+  String toString() => 'EventValue($iso)';
+}
+
 final class DurationValue extends CellValue {
   const DurationValue(this.duration);
 

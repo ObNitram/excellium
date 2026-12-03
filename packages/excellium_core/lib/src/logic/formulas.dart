@@ -255,6 +255,7 @@ final class SheetFormulas {
         );
 
       case ColumnType.text:
+      case ColumnType.event:
       case ColumnType.singleCategory:
       case ColumnType.multiCategory:
       case ColumnType.reference:

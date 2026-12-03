@@ -186,6 +186,7 @@ class _Controls {
         (type == ColumnType.boolean && style.boolDisplay == BoolDisplay.text);
     final canWrap =
         type == ColumnType.text ||
+        type == ColumnType.event ||
         type == ColumnType.multiCategory ||
         type == ColumnType.reference;
 

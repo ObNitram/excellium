@@ -18,7 +18,7 @@ String formatCell(
     currency: currency,
     quantityUnit: type == ColumnType.quantity ? quantityUnit : null,
   ),
-  DateValue() => cellInputText(value),
+  DateValue() || EventValue() => cellInputText(value),
   DurationValue(:final duration) => _formatDuration(duration),
   CategoryValue(:final categories) => categories.join(', '),
   BoolValue(:final value) => value ? 'Vrai' : 'Faux',

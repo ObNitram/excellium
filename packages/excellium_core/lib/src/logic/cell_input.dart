@@ -5,6 +5,11 @@ import '../model/quantity_unit.dart';
 enum CellInputError {
   notANumber,
   notADate,
+
+  /// Neither a day, nor two days, nor moments written with their time.
+  notAnEvent,
+
+  eventEndsBeforeStart,
   notADuration,
   notABoolean,
 
@@ -44,7 +49,9 @@ final class CellInputRejected extends CellInputResult {
 }
 
 /// Follows French conventions: decimal comma, `DD/MM/YYYY` dates, durations
-/// such as `1:30`, `1 h 30` or `45 min`.
+/// such as `1:30`, `1 h 30` or `45 min`, events such as `04/12/2026`,
+/// `04/12/2026 – 06/12/2026` or `04/12/2026 9:00 – 11:30` (see
+/// [_parseEvent]).
 ///
 /// [quantityUnit] is the unit of a Quantity column: a number alone is in that
 /// unit, and `3 km` is converted to it.
@@ -77,6 +84,9 @@ CellInputResult parseCellInput(
       return date == null
           ? const CellInputRejected(CellInputError.notADate)
           : CellInputOk(date);
+
+    case ColumnType.event:
+      return _parseEvent(text);
 
     case ColumnType.duration:
       final duration = _parseDuration(text);
@@ -114,12 +124,37 @@ String cellInputText(CellValue? value) => switch (value) {
   NumberValue(:final number) => formatNumber(number),
   DateValue(:final date) =>
     '${_two(date.day)}/${_two(date.month)}/${date.year.toString().padLeft(4, '0')}',
+  EventValue() => _eventText(value),
   DurationValue(:final duration) =>
     '${duration.inHours}:${_two(duration.inMinutes.remainder(60))}',
   CategoryValue(:final categories) => categories.join(', '),
   BoolValue(:final value) => value ? 'vrai' : 'faux',
   ReferenceValue() => '',
 };
+
+/// Separates the two bounds of an event, in its text form.
+const String eventBoundsSeparator = ' – ';
+
+/// `04/12/2026`, `04/12/2026 – 06/12/2026`, `04/12/2026 09:00 – 11:30` when it
+/// ends on the day it starts, `04/12/2026 22:00 – 05/12/2026 02:00` otherwise.
+String _eventText(EventValue event) {
+  final firstDay = cellInputText(event.firstDay);
+  final endDay = cellInputText(DateValue.fromDateTime(event.end));
+  if (!event.hasTime) {
+    return event.spansSeveralDays
+        ? '$firstDay$eventBoundsSeparator$endDay'
+        : firstDay;
+  }
+  final start = '$firstDay ${eventTimeText(event.start)}';
+  if (event.end == event.start) return start;
+  final endsOnItsFirstDay = endDay == firstDay;
+  return '$start$eventBoundsSeparator'
+      '${endsOnItsFirstDay ? '' : '$endDay '}${eventTimeText(event.end)}';
+}
+
+/// `09:05`
+String eventTimeText(DateTime moment) =>
+    '${_two(moment.hour)}:${_two(moment.minute)}';
 
 /// French convention: decimal comma, without trailing zeros.
 String formatNumber(double number) {
@@ -145,6 +180,7 @@ CellValue? convertCellValue(
   if (value is CategoryValue && target == ColumnType.singleCategory) {
     return CategoryValue.single(value.categories.first);
   }
+  if (value is EventValue && target == ColumnType.date) return value.firstDay;
   final text = switch ((value, sourceUnit)) {
     (NumberValue(:final number), final unit?) =>
       '${formatNumber(number)} ${unit.symbol}',
@@ -226,6 +262,89 @@ DateValue? _parseDate(String input) {
   final day = match.group(1)!.padLeft(2, '0');
   final month = match.group(2)!.padLeft(2, '0');
   return DateValue.tryParseIso('${match.group(3)}-$month-$day');
+}
+
+/// One bound, or two separated by a dash with spaces around it, an en or em
+/// dash, an arrow or "au", after an optional "du". A bound is a date,
+/// optionally followed by a time (`9:00`, `9h`, `9 h 30`, after "à" if
+/// wanted); the second bound may be a time alone, on the day of the first.
+/// Both bounds have a time, or neither. A single moment is an event that ends
+/// when it starts.
+CellInputResult _parseEvent(String text) {
+  final iso = EventValue.tryParseIso(text);
+  if (iso != null) return CellInputOk(iso);
+
+  final bounds = text
+      .replaceFirst(RegExp(r'^du\s+', caseSensitive: false), '')
+      .split(RegExp(r'\s*[–—→]\s*|\s+-\s+|\s+au\s+', caseSensitive: false));
+  final start = bounds.length > 2 ? null : _parseEventBound(bounds.first);
+  final startDay = start?.day;
+  if (start == null || startDay == null) {
+    return const CellInputRejected(CellInputError.notAnEvent);
+  }
+  final startTime = start.time;
+  if (bounds.length == 1) {
+    return CellInputOk(
+      startTime == null
+          ? EventValue.allDay(startDay, startDay)
+          : EventValue.timed(
+              startDay.date.add(startTime),
+              startDay.date.add(startTime),
+            ),
+    );
+  }
+
+  final end = _parseEventBound(bounds.last);
+  if (end == null || (startTime == null) != (end.time == null)) {
+    return const CellInputRejected(CellInputError.notAnEvent);
+  }
+  final endDay = end.day ?? startDay;
+  if (startTime == null) {
+    if (endDay.date.isBefore(startDay.date)) {
+      return const CellInputRejected(CellInputError.eventEndsBeforeStart);
+    }
+    return CellInputOk(EventValue.allDay(startDay, endDay));
+  }
+  final startMoment = startDay.date.add(startTime);
+  final endMoment = endDay.date.add(end.time!);
+  if (endMoment.isBefore(startMoment)) {
+    return const CellInputRejected(CellInputError.eventEndsBeforeStart);
+  }
+  return CellInputOk(EventValue.timed(startMoment, endMoment));
+}
+
+/// [day] is `null` for a time alone, [time] for a day alone.
+typedef _EventBound = ({DateValue? day, Duration? time});
+
+_EventBound? _parseEventBound(String input) {
+  final text = input.trim();
+  final time = _parseTimeOfDay(text);
+  if (time != null) return (day: null, time: time);
+  final match = RegExp(
+    r'^(\S+)(?:\s+(?:à\s+)?(.+))?$',
+    caseSensitive: false,
+  ).firstMatch(text);
+  if (match == null) return null;
+  final day = _parseDate(match.group(1)!);
+  if (day == null) return null;
+  if (match.group(2) == null) return (day: day, time: null);
+  final timeAfterDay = _parseTimeOfDay(match.group(2)!);
+  return timeAfterDay == null ? null : (day: day, time: timeAfterDay);
+}
+
+/// `9:00`, `09:30`, `9h`, `9 h 30`; from 0:00 to 23:59.
+Duration? _parseTimeOfDay(String input) {
+  final match = RegExp(
+    r'^(\d{1,2})\s*(?::|h)\s*(\d{2})?$',
+    caseSensitive: false,
+  ).firstMatch(input.trim());
+  if (match == null) return null;
+  final usesColon = input.contains(':');
+  if (usesColon && match.group(2) == null) return null;
+  final hours = int.parse(match.group(1)!);
+  final minutes = int.parse(match.group(2) ?? '0');
+  if (hours > 23 || minutes > 59) return null;
+  return Duration(hours: hours, minutes: minutes);
 }
 
 Duration? _parseDuration(String input) {

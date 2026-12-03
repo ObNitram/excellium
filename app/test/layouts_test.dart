@@ -1152,7 +1152,7 @@ void main() {
       await openTasks(tester);
       await chooseLayout(tester, 'Calendrier');
       container
-          .read(calendarMonthProvider(book.tasks.id).notifier)
+          .read(calendarPeriodProvider(book.tasks.id).notifier)
           .show(DateTime(2026, 12));
       await tester.pumpAndSettle();
     }

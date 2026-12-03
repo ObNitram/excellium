@@ -65,7 +65,8 @@ final class NumberRange extends FilterSpec {
   int get hashCode => Object.hash(NumberRange, min, max);
 }
 
-/// For Date columns. Bounds are inclusive.
+/// For Date and Event columns. Bounds are inclusive; an event is kept if it
+/// overlaps the range, even partly.
 final class DateRange extends FilterSpec {
   const DateRange({this.from, this.to});
 

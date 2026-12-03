@@ -107,6 +107,11 @@ abstract final class AppIcons {
     'M4.5 5v2.5M8 5v3.5M11.5 5v2.5',
   );
   static const date = calendar;
+
+  /// A calendar crossed by the bar of a period.
+  static const event = AppIconData(
+    'M3 4.5h10v8.5H3zM3 7.5h10M5.5 2.5v3M10.5 2.5v3M5 10.25h6',
+  );
   static const duration = AppIconData(
     'M8 2.5a5.5 5.5 0 100 11 5.5 5.5 0 000-11zM8 5v3l2 1.5',
   );

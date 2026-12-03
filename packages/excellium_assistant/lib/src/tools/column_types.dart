@@ -9,6 +9,7 @@ String columnTypeName(ColumnType type) => switch (type) {
   ColumnType.percent => 'percent',
   ColumnType.quantity => 'quantity',
   ColumnType.date => 'date',
+  ColumnType.event => 'event',
   ColumnType.duration => 'duration',
   ColumnType.singleCategory => 'single_category',
   ColumnType.multiCategory => 'multi_category',
@@ -16,6 +17,12 @@ String columnTypeName(ColumnType type) => switch (type) {
   ColumnType.reference => 'reference',
   ColumnType.formula => 'formula',
 };
+
+/// "a number column", "an event column": in what the model is told.
+String aColumnOfType(ColumnType type) {
+  final name = columnTypeName(type);
+  return '${'aeiou'.contains(name[0]) ? 'an' : 'a'} $name column';
+}
 
 Map<String, Object?> columnTypeProperty(String description) =>
     ToolSchema.string(

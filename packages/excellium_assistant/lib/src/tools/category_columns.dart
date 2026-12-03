@@ -15,7 +15,7 @@ Future<ColumnDef> categoryColumn(
   if (column.type != ColumnType.singleCategory &&
       column.type != ColumnType.multiCategory) {
     throw ToolRejection(
-      'Column "${column.label}" is a ${columnTypeName(column.type)} column: '
+      'Column "${column.label}" is ${aColumnOfType(column.type)}: '
       'only single_category and multi_category columns have categories.',
     );
   }

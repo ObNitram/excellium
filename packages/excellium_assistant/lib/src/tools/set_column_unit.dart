@@ -31,8 +31,8 @@ AssistantTool setColumnUnit(WorkbookToolContext context) => AssistantTool(
     final column = await context.column(input.string('column_id'));
     if (column.type != ColumnType.quantity) {
       throw ToolRejection(
-        'Column "${column.label}" is a ${columnTypeName(column.type)} '
-        'column. Make it a quantity column first with change_column_type, or '
+        'Column "${column.label}" is ${aColumnOfType(column.type)}. '
+        'Make it a quantity column first with change_column_type, or '
         'add a quantity column with add_column.',
       );
     }
