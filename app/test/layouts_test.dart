@@ -89,6 +89,77 @@ void main() {
       expect(await book.cell(1, 'Statut'), CategoryValue.single('Terminé'));
     });
 
+    /// Cards titled "Longue 0", "Longue 1"… in [step], enough of them to make
+    /// it taller than the window.
+    Future<void> addLongCards(String step, {int count = 12}) async {
+      final status = await book.column('Statut');
+      final title = await book.column('Tâche');
+      for (var index = 0; index < count; index++) {
+        final row = await book.service.addRow(book.tasks.id);
+        await book.service.setValue(row, title, TextValue('Longue $index'));
+        await book.service.setValue(row, status, CategoryValue.single(step));
+      }
+    }
+
+    testWidgets('une carte se dépose sous les cartes d\'une étape courte, sans '
+        'remonter le tableau ; l\'étape s\'allume jusque sous le pointeur', (
+      tester,
+    ) async {
+      await addLongCards('À faire');
+      await openTasks(tester);
+      await chooseLayout(tester, 'Kanban');
+      await tester.dragUntilVisible(
+        find.text('Longue 11'),
+        find.text('Longue 0'),
+        const Offset(0, -200),
+      );
+      await tester.pumpAndSettle();
+      // The cards of "Terminé" have scrolled out of the window.
+      expect(find.text('Terminé').hitTestable(), findsNothing);
+      final from = tester.getCenter(find.text('Longue 11'));
+      final besideInDone = Offset(
+        tester.getCenter(find.text('Terminé')).dx,
+        from.dy,
+      );
+
+      final gesture = await tester.startGesture(from);
+      await tester.pump(const Duration(milliseconds: 50));
+      await gesture.moveTo(besideInDone + const Offset(0, 5));
+      await tester.pump(const Duration(milliseconds: 50));
+      await gesture.moveTo(besideInDone);
+      await tester.pump(const Duration(milliseconds: 50));
+      final litStep = find.byWidgetPredicate(
+        (widget) =>
+            widget is Container &&
+            widget.decoration is BoxDecoration &&
+            (widget.decoration! as BoxDecoration).color ==
+                AppColors.accentTint12,
+      );
+      expect(litStep, findsOneWidget);
+      expect(tester.getRect(litStep).contains(besideInDone), isTrue);
+      await gesture.up();
+      await tester.pumpAndSettle();
+
+      final title = await book.column('Tâche');
+      final moved = (await book.rows()).indexWhere(
+        (row) => row[title.id] == const TextValue('Longue 11'),
+      );
+      expect(await book.cell(moved, 'Statut'), CategoryValue.single('Terminé'));
+    });
+
+    testWidgets('l\'étape la plus haute grandit sans déborder quand des '
+        'cartes y arrivent', (tester) async {
+      await addLongCards('À faire');
+      await openTasks(tester);
+      await chooseLayout(tester, 'Kanban');
+
+      await addLongCards('À faire', count: 3);
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      expect(find.text('Longue 2'), findsNWidgets(2));
+    });
+
     testWidgets('déplacer une étape change l\'ordre des catégories', (
       tester,
     ) async {
