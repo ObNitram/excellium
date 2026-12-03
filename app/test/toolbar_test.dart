@@ -356,6 +356,22 @@ void main() {
       expect((await columnStyle('Tâche')).fillColor, 0);
     });
 
+    testWidgets('le nom d\'une couleur s\'affiche au survol, dans son '
+        'panneau', (tester) async {
+      await openTasks(tester);
+      await selectColumn(tester, 'Tâche');
+      await tap(tester, find.byTooltip('Couleur du texte'));
+
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: Offset.zero);
+      addTearDown(mouse.removePointer);
+      await mouse.moveTo(tester.getCenter(find.byTooltip('Rouge')));
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Rouge'), findsOne);
+    });
+
     testWidgets('encadrer une cellule', (tester) async {
       await openTasks(tester);
       await selectCell(tester, 'A1');
