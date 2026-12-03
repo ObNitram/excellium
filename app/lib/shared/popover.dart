@@ -94,10 +94,8 @@ class _PopoverState extends State<Popover> {
   static const double _frame = 2;
 
   final _controller = OverlayPortalController();
-  final _link = LayerLink();
 
-  /// The panels opened beside this one follow its frame.
-  final _panelLink = LayerLink();
+  /// The panels opened beside this one align on its frame.
   final _panelKey = GlobalKey();
 
   /// The panels opened beside this one grow the same way.
@@ -191,16 +189,13 @@ class _PopoverState extends State<Popover> {
   }
 
   /// False if the panel would also overflow at the top.
-  bool _lacksRoomBelow(BuildContext context, RenderObject? box) {
+  bool _lacksRoomBelow(Rect button, Size window) {
     final height = widget.height;
-    if (height == null || box is! RenderBox || !box.hasSize) return false;
-    final top = box.localToGlobal(Offset.zero).dy;
-    final bottom = box.localToGlobal(Offset(0, box.size.height)).dy;
+    if (height == null) return false;
     // 4 px of gap with the button, 8 px with the edge of the window, and the 2
     // px of the frame.
     final needed = height + 14;
-    return bottom + needed > MediaQuery.sizeOf(context).height &&
-        top - needed >= 0;
+    return button.bottom + needed > window.height && button.top - needed >= 0;
   }
 
   /// Nothing covers the rest of the screen: a click outside the panel and its
@@ -216,9 +211,8 @@ class _PopoverState extends State<Popover> {
         child: FocusScope(
           node: _scope,
           autofocus: true,
-          child: CompositedTransformTarget(
+          child: KeyedSubtree(
             key: _panelKey,
-            link: _panelLink,
             child: Container(
               key: const Key('popover-panel'),
               decoration: BoxDecoration(
@@ -276,24 +270,14 @@ class _PopoverState extends State<Popover> {
 
   /// The panel of [enclosing] is already laid out: the button of this one lies
   /// in it.
-  Widget _buildLeftOfPanel(
-    _PopoverState enclosing,
-    BuildContext overlayContext,
-  ) {
-    final window = MediaQuery.sizeOf(overlayContext);
-    final enclosingBox = enclosing._panelKey.currentContext?.findRenderObject();
-    final enclosingRect = enclosingBox is RenderBox && enclosingBox.hasSize
-        ? enclosingBox.localToGlobal(Offset.zero) & enclosingBox.size
-        : Offset.zero & window;
+  Widget _buildLeftOfPanel(_PopoverState enclosing, Rect button, Size window) {
+    final enclosingRect =
+        _enclosingPanelRect(enclosing, button) ?? Offset.zero & window;
     final above = enclosing._panelIsAboveItsButton;
     _panelIsAboveItsButton = above;
     final width = math.min(
       widget.width,
       math.max(0.0, window.width - 2 * _windowMargin - _frame),
-    );
-    final shiftToStayInWindow = math.max(
-      0.0,
-      _windowMargin - (enclosingRect.left - _gap - _frame - width),
     );
     final height = math.max(
       0.0,
@@ -301,18 +285,66 @@ class _PopoverState extends State<Popover> {
           _windowMargin -
           _frame,
     );
-    final vertical = above ? 1.0 : -1.0;
+    final shiftToStayInWindow = math.max(
+      0.0,
+      _windowMargin - (enclosingRect.left - _gap - _frame - width),
+    );
     return Stack(
       children: [
-        CompositedTransformFollower(
-          link: enclosing._panelLink,
-          targetAnchor: Alignment(-1, vertical),
-          followerAnchor: Alignment(1, vertical),
-          offset: Offset(shiftToStayInWindow - _gap, 0),
-          child: Align(
-            alignment: Alignment(1, vertical),
-            child: _buildPanel(Size(width, height)),
-          ),
+        Positioned(
+          right:
+              window.width - (enclosingRect.left - _gap + shiftToStayInWindow),
+          top: above ? null : enclosingRect.top,
+          bottom: above ? window.height - enclosingRect.bottom : null,
+          child: _buildPanel(Size(width, height)),
+        ),
+      ],
+    );
+  }
+
+  /// Found from the [button] of this panel, which lies in it, in the same
+  /// coordinates.
+  Rect? _enclosingPanelRect(_PopoverState enclosing, Rect button) {
+    final enclosingPanel = enclosing._panelKey.currentContext
+        ?.findRenderObject();
+    final buttonBox = context.findRenderObject();
+    if (enclosingPanel is! RenderBox ||
+        !enclosingPanel.hasSize ||
+        buttonBox is! RenderBox) {
+      return null;
+    }
+    final buttonInPanel = buttonBox.localToGlobal(
+      Offset.zero,
+      ancestor: enclosingPanel,
+    );
+    return (button.topLeft - buttonInPanel) & enclosingPanel.size;
+  }
+
+  Widget _buildBelowButton(Rect button, Size window) {
+    final left = button.left + widget.dx;
+    final width = math.min(
+      widget.width,
+      math.max(0.0, window.width - 2 * _windowMargin - _frame),
+    );
+    // Near the right edge of the window, the panel is aligned on the right of
+    // the button to stay entirely visible.
+    final toLeft = left + width > window.width - _windowMargin;
+    final above = widget.above || _lacksRoomBelow(button, window);
+    final roomAbove = button.top - _gap - _windowMargin - _frame;
+    final height = above
+        ? math.min(_largestHeight, math.max(0.0, roomAbove))
+        : _largestHeight;
+    _panelIsAboveItsButton = above;
+    return Stack(
+      children: [
+        Positioned(
+          left: toLeft ? null : left,
+          right: toLeft ? window.width - button.right : null,
+          // The mockup opens its panels 4 px below the button (34 px below the
+          // top of a 28 px button).
+          top: above ? null : button.bottom + _gap,
+          bottom: above ? window.height - (button.top - _gap) : null,
+          child: _buildPanel(Size(width, height)),
         ),
       ],
     );
@@ -320,93 +352,47 @@ class _PopoverState extends State<Popover> {
 
   @override
   Widget build(BuildContext context) {
-    return CompositedTransformTarget(
-      link: _link,
-      child: OverlayPortal(
-        controller: _controller,
-        overlayChildBuilder: (overlayContext) {
-          if (_enclosingPopover case final enclosing?
-              when widget.opensLeftOfEnclosingPanel) {
-            return _buildLeftOfPanel(enclosing, overlayContext);
-          }
-          // A menu opened by a right click is where the pointer was, in the
-          // coordinates of the window, which the overlay covers.
-          if (_openedAtPointer case final pointer?) {
-            final corner = _cornerNear(
-              pointer,
-              MediaQuery.sizeOf(overlayContext),
-            );
-            _panelIsAboveItsButton = corner.dy < pointer.dy;
-            return Stack(
-              children: [
-                Positioned(
-                  left: corner.dx,
-                  top: corner.dy,
-                  child: _buildPanel(Size(widget.width, _largestHeight)),
-                ),
-              ],
-            );
-          }
-          // Near the right edge of the window, the panel is aligned on the
-          // right of the button to stay entirely visible.
-          final box = context.findRenderObject();
-          final left =
-              (box is RenderBox && box.hasSize
-                  ? box.localToGlobal(Offset.zero).dx
-                  : 0.0) +
-              widget.dx;
-          final windowWidth = MediaQuery.sizeOf(overlayContext).width;
-          final width = math.min(
-            widget.width,
-            math.max(0.0, windowWidth - 2 * _windowMargin - _frame),
-          );
-          final toLeft = left + width > windowWidth - _windowMargin;
-          final above = widget.above || _lacksRoomBelow(overlayContext, box);
-          final roomAbove = box is RenderBox && box.hasSize
-              ? box.localToGlobal(Offset.zero).dy -
-                    _gap -
-                    _windowMargin -
-                    _frame
-              : _largestHeight;
-          final height = above
-              ? math.min(_largestHeight, math.max(0.0, roomAbove))
-              : _largestHeight;
-          _panelIsAboveItsButton = above;
-          final vertical = above ? 1.0 : -1.0;
-          final horizontal = toLeft ? 1.0 : -1.0;
+    // Placed from the frame of the button rather than by a
+    // CompositedTransformFollower: a tooltip in the panel (a color, a unit)
+    // places itself this way too, and Flutter refuses to under a follower.
+    return OverlayPortal.overlayChildLayoutBuilder(
+      controller: _controller,
+      overlayChildBuilder: (overlayContext, layout) {
+        final window = layout.overlaySize;
+        final button = MatrixUtils.transformRect(
+          layout.childPaintTransform,
+          Offset.zero & layout.childSize,
+        );
+        if (_enclosingPopover case final enclosing?
+            when widget.opensLeftOfEnclosingPanel) {
+          return _buildLeftOfPanel(enclosing, button, window);
+        }
+        // A menu opened by a right click is where the pointer was, in the
+        // coordinates of the window, which the overlay covers.
+        if (_openedAtPointer case final pointer?) {
+          final corner = _cornerNear(pointer, window);
+          _panelIsAboveItsButton = corner.dy < pointer.dy;
           return Stack(
             children: [
-              CompositedTransformFollower(
-                link: _link,
-                // Above: bottom of the panel on the top of the button;
-                // otherwise top of the panel under the button.
-                targetAnchor: Alignment(horizontal, -vertical),
-                followerAnchor: Alignment(horizontal, vertical),
-                // The mockup opens its panels 4 px below the button (34 px
-                // below the top of a 28 px button).
-                offset: Offset(toLeft ? 0 : widget.dx, above ? -_gap : _gap),
-                child: Align(
-                  alignment: Alignment(horizontal, vertical),
-                  child: _buildPanel(Size(width, height)),
-                ),
+              Positioned(
+                left: corner.dx,
+                top: corner.dy,
+                child: _buildPanel(Size(widget.width, _largestHeight)),
               ),
             ],
           );
-        },
-        // The button is part of the panel: clicking it closes the panel,
-        // without counting as a click outside.
-        //
-        // Neither for an input field: otherwise, on desktop, it would give up
-        // the focus before the panel has noted whom to give it back to.
-        child: TextFieldTapRegion(
-          child: TapRegion(
-            groupId: this,
-            child: widget.anchorBuilder(
-              context,
-              _toggle,
-              _controller.isShowing,
-            ),
-          ),
+        }
+        return _buildBelowButton(button, window);
+      },
+      // The button is part of the panel: clicking it closes the panel,
+      // without counting as a click outside.
+      //
+      // Neither for an input field: otherwise, on desktop, it would give up
+      // the focus before the panel has noted whom to give it back to.
+      child: TextFieldTapRegion(
+        child: TapRegion(
+          groupId: this,
+          child: widget.anchorBuilder(context, _toggle, _controller.isShowing),
         ),
       ),
     );
