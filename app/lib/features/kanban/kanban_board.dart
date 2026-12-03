@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:excellium_core/excellium_core.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -139,8 +140,10 @@ class KanbanBoard extends ConsumerWidget {
     return Container(
       color: AppColors.header,
       child: _ScrollingBoard(
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
+        // Every step reaches down to the bottom of the board, where it still
+        // receives the cards: a card from far down a long step is dropped
+        // beside it, without scrolling back up to a short step.
+        child: _EqualHeightRow(
           children: [
             for (final (index, step) in [
               ...steps,
@@ -201,7 +204,12 @@ class KanbanBoard extends ConsumerWidget {
                   ],
                 ),
               ),
-            _AddStep(onAdd: (name) => service.addCategory(keyColumn, name)),
+            Align(
+              alignment: Alignment.topCenter,
+              child: _AddStep(
+                onAdd: (name) => service.addCategory(keyColumn, name),
+              ),
+            ),
           ],
         ),
       ),
@@ -432,15 +440,21 @@ class _LaneState extends State<_Lane> {
     final name = widget.name;
     final cards = widget.cards;
     final hidden = widget.hiddenCount;
+    // The step receives the cards over the whole height of the board, below
+    // its own cards included. A card held over it lights up that whole
+    // height, so that the step it will join stays visible wherever the board
+    // is scrolled.
     return DragTarget<RowDrag>(
       onAcceptWithDetails: (details) => widget.onDrop(details.data.id),
       builder: (context, candidates, _) => Container(
         width: 272,
-        padding: const EdgeInsets.all(10),
-        decoration: BoxDecoration(
-          color: candidates.isEmpty ? AppColors.track : AppColors.accentTint12,
-          borderRadius: BorderRadius.circular(10),
-        ),
+        alignment: Alignment.topCenter,
+        decoration: candidates.isEmpty
+            ? null
+            : BoxDecoration(
+                color: AppColors.accentTint12,
+                borderRadius: BorderRadius.circular(10),
+              ),
         // The drop frame is drawn on top, like the inner shadow of the mockup.
         foregroundDecoration: candidates.isEmpty
             ? null
@@ -448,134 +462,207 @@ class _LaneState extends State<_Lane> {
                 borderRadius: BorderRadius.circular(10),
                 border: Border.all(width: 2, color: AppColors.accent),
               ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              constraints: const BoxConstraints(minHeight: 28),
-              padding: const EdgeInsets.symmetric(horizontal: 2),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: switch (widget.onRename) {
-                      final onRename? when _renaming => NameBox(
-                        name: name,
-                        semanticLabel: 'Nom de l\'étape',
-                        style: _nameStyle,
-                        onSave: onRename,
-                        onDone: () {
-                          if (mounted) setState(() => _renaming = false);
-                        },
-                      ),
-                      final onRename => GestureDetector(
-                        onDoubleTap: onRename == null
-                            ? null
-                            : () => setState(() => _renaming = true),
-                        child: Text(
-                          name,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
+        child: Container(
+          padding: const EdgeInsets.all(10),
+          decoration: candidates.isEmpty
+              ? BoxDecoration(
+                  color: AppColors.track,
+                  borderRadius: BorderRadius.circular(10),
+                )
+              : null,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                constraints: const BoxConstraints(minHeight: 28),
+                padding: const EdgeInsets.symmetric(horizontal: 2),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: switch (widget.onRename) {
+                        final onRename? when _renaming => NameBox(
+                          name: name,
+                          semanticLabel: 'Nom de l\'étape',
                           style: _nameStyle,
+                          onSave: onRename,
+                          onDone: () {
+                            if (mounted) setState(() => _renaming = false);
+                          },
+                        ),
+                        final onRename => GestureDetector(
+                          onDoubleTap: onRename == null
+                              ? null
+                              : () => setState(() => _renaming = true),
+                          child: Text(
+                            name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: _nameStyle,
+                          ),
+                        ),
+                      },
+                    ),
+                    const SizedBox(width: 4),
+                    Container(
+                      constraints: const BoxConstraints(minWidth: 20),
+                      padding: const EdgeInsets.symmetric(horizontal: 4),
+                      alignment: Alignment.center,
+                      child: Text(
+                        '${cards.length}',
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: AppColors.textSubtle,
                         ),
                       ),
-                    },
-                  ),
-                  const SizedBox(width: 4),
-                  Container(
-                    constraints: const BoxConstraints(minWidth: 20),
-                    padding: const EdgeInsets.symmetric(horizontal: 4),
-                    alignment: Alignment.center,
-                    child: Text(
-                      '${cards.length}',
-                      style: const TextStyle(
-                        fontSize: 12,
-                        color: AppColors.textSubtle,
+                    ),
+                    // All the named steps have the arrows, as in the mockup; the
+                    // one that leads nowhere is disabled.
+                    if (widget.canMoveLeft || widget.canMoveRight) ...[
+                      const SizedBox(width: 4),
+                      _LaneArrow(
+                        tooltip: 'Déplacer l\'étape $name vers la gauche',
+                        icon: AppIcons.chevronLeft,
+                        onPressed: widget.canMoveLeft
+                            ? widget.onMoveLeft
+                            : null,
                       ),
-                    ),
-                  ),
-                  // All the named steps have the arrows, as in the mockup; the
-                  // one that leads nowhere is disabled.
-                  if (widget.canMoveLeft || widget.canMoveRight) ...[
-                    const SizedBox(width: 4),
-                    _LaneArrow(
-                      tooltip: 'Déplacer l\'étape $name vers la gauche',
-                      icon: AppIcons.chevronLeft,
-                      onPressed: widget.canMoveLeft ? widget.onMoveLeft : null,
-                    ),
-                    const SizedBox(width: 4),
-                    _LaneArrow(
-                      tooltip: 'Déplacer l\'étape $name vers la droite',
-                      icon: AppIcons.chevronRight,
-                      onPressed: widget.canMoveRight
-                          ? widget.onMoveRight
-                          : null,
-                    ),
+                      const SizedBox(width: 4),
+                      _LaneArrow(
+                        tooltip: 'Déplacer l\'étape $name vers la droite',
+                        icon: AppIcons.chevronRight,
+                        onPressed: widget.canMoveRight
+                            ? widget.onMoveRight
+                            : null,
+                      ),
+                    ],
+                    if (widget.onDelete case final onDelete?) ...[
+                      const SizedBox(width: 4),
+                      IconBtn(
+                        tooltip: 'Supprimer l\'étape $name',
+                        icon: AppIcons.delete,
+                        iconSize: 12,
+                        size: 24,
+                        hoverColor: AppColors.hoverOnTint,
+                        color: AppColors.textSubtle,
+                        onPressed: onDelete,
+                      ),
+                    ],
                   ],
-                  if (widget.onDelete case final onDelete?) ...[
-                    const SizedBox(width: 4),
-                    IconBtn(
-                      tooltip: 'Supprimer l\'étape $name',
-                      icon: AppIcons.delete,
-                      iconSize: 12,
-                      size: 24,
-                      hoverColor: AppColors.hoverOnTint,
+                ),
+              ),
+              const SizedBox(height: 8),
+              if (cards.isEmpty && !_adding)
+                const Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+                  child: Text(
+                    'Aucune carte',
+                    style: TextStyle(fontSize: 12, color: AppColors.textSubtle),
+                  ),
+                ),
+              for (final card in cards)
+                Padding(padding: const EdgeInsets.only(bottom: 8), child: card),
+              if (hidden > 0)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8, left: 2),
+                  child: Text(
+                    hidden > 1
+                        ? '$hidden cartes masquées par les filtres'
+                        : '1 carte masquée par les filtres',
+                    style: const TextStyle(
+                      fontSize: 12,
                       color: AppColors.textSubtle,
-                      onPressed: onDelete,
                     ),
-                  ],
-                ],
-              ),
-            ),
-            const SizedBox(height: 8),
-            if (cards.isEmpty && !_adding)
-              const Padding(
-                padding: EdgeInsets.symmetric(horizontal: 4, vertical: 6),
-                child: Text(
-                  'Aucune carte',
-                  style: TextStyle(fontSize: 12, color: AppColors.textSubtle),
-                ),
-              ),
-            for (final card in cards)
-              Padding(padding: const EdgeInsets.only(bottom: 8), child: card),
-            if (hidden > 0)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 8, left: 2),
-                child: Text(
-                  hidden > 1
-                      ? '$hidden cartes masquées par les filtres'
-                      : '1 carte masquée par les filtres',
-                  style: const TextStyle(
-                    fontSize: 12,
-                    color: AppColors.textSubtle,
                   ),
                 ),
-              ),
-            if (widget.onAddCard != null && _adding)
-              _InlineField(
-                fieldKey: Key('new-card-${widget.step}'),
-                controller: _title,
-                focusNode: _focus,
-                hint: 'Titre de la carte',
-                onSubmit: _submit,
-                onCancel: _close,
-              )
-            else if (widget.onAddCard != null)
-              _GhostButton(
-                key: Key('add-card-${widget.step}'),
-                label: 'Ajouter une carte',
-                onPressed: widget.typedTitle
-                    ? () {
-                        setState(() => _adding = true);
-                        _focus.requestFocus();
-                      }
-                    : () => widget.onAddCard!(''),
-              ),
-          ],
+              if (widget.onAddCard != null && _adding)
+                _InlineField(
+                  fieldKey: Key('new-card-${widget.step}'),
+                  controller: _title,
+                  focusNode: _focus,
+                  hint: 'Titre de la carte',
+                  onSubmit: _submit,
+                  onCancel: _close,
+                )
+              else if (widget.onAddCard != null)
+                _GhostButton(
+                  key: Key('add-card-${widget.step}'),
+                  label: 'Ajouter une carte',
+                  onPressed: widget.typedTitle
+                      ? () {
+                          setState(() => _adding = true);
+                          _focus.requestFocus();
+                        }
+                      : () => widget.onAddCard!(''),
+                ),
+            ],
+          ),
         ),
       ),
     );
   }
+}
+
+/// Lays its children side by side, all as tall as the tallest one and at least
+/// as tall as the minimum height it is given.
+///
+/// Unlike an [IntrinsicHeight] around a stretched [Row], it measures the
+/// children with an ordinary layout: no intrinsic pass over every card, and no
+/// restriction on the widgets a card may contain.
+class _EqualHeightRow extends MultiChildRenderObjectWidget {
+  const _EqualHeightRow({required super.children});
+
+  @override
+  RenderObject createRenderObject(BuildContext context) =>
+      _RenderEqualHeightRow();
+}
+
+class _EqualHeightRowParentData extends ContainerBoxParentData<RenderBox> {}
+
+class _RenderEqualHeightRow extends RenderBox
+    with
+        ContainerRenderObjectMixin<RenderBox, _EqualHeightRowParentData>,
+        RenderBoxContainerDefaultsMixin<RenderBox, _EqualHeightRowParentData> {
+  @override
+  void setupParentData(RenderBox child) {
+    if (child.parentData is! _EqualHeightRowParentData) {
+      child.parentData = _EqualHeightRowParentData();
+    }
+  }
+
+  @override
+  void performLayout() {
+    // Each child is laid out twice: at its own height to find the tallest,
+    // then at least at the common height.
+    final ownHeightConstraints = BoxConstraints(
+      maxHeight: constraints.maxHeight,
+    );
+    var commonHeight = constraints.minHeight;
+    for (var child = firstChild; child != null; child = childAfter(child)) {
+      child.layout(ownHeightConstraints, parentUsesSize: true);
+      commonHeight = math.max(commonHeight, child.size.height);
+    }
+    // A minimum, not a tight height: a child given a tight height becomes a
+    // relayout boundary, and would then grow (a card added to the tallest
+    // step) without this row measuring the children again, overflowing the
+    // common height.
+    final atLeastCommonHeight = BoxConstraints(minHeight: commonHeight);
+    var left = 0.0;
+    for (var child = firstChild; child != null; child = childAfter(child)) {
+      child.layout(atLeastCommonHeight, parentUsesSize: true);
+      (child.parentData! as _EqualHeightRowParentData).offset = Offset(left, 0);
+      left += child.size.width;
+    }
+    size = constraints.constrain(Size(left, commonHeight));
+  }
+
+  @override
+  bool hitTestChildren(BoxHitTestResult result, {required Offset position}) =>
+      defaultHitTestChildren(result, position: position);
+
+  @override
+  void paint(PaintingContext context, Offset offset) =>
+      defaultPaint(context, offset);
 }
 
 /// After the last step. The new step is added to the categories of the column.
