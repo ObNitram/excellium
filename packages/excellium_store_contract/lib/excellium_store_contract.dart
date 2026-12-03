@@ -248,6 +248,22 @@ void runStoreContractTests(
         expect(rows.map((r) => r.id), [a.id, c.id]);
         expect(rows.map((r) => r.position), [0, 1]);
       });
+
+      test('supprimer plusieurs lignes, avec leurs cellules, resserre les '
+          'rangs ; une ligne inconnue est ignorée', () async {
+        final a = await store.rows.addRow(sheet.id);
+        final b = await store.rows.addRow(sheet.id);
+        final c = await store.rows.addRow(sheet.id);
+        final d = await store.rows.addRow(sheet.id);
+        await store.rows.setCell(b.id, column.id, const TextValue('b'));
+
+        await store.rows.deleteRows([d.id, b.id, const RowId('inconnue')]);
+
+        final rows = await store.rows.getRows(sheet.id);
+        expect(rows.map((r) => r.id), [a.id, c.id]);
+        expect(rows.map((r) => r.position), [0, 1]);
+        expect(rows.every((r) => r.isEmpty), isTrue);
+      });
     });
 
     group('styles, catégories et hauteur', () {

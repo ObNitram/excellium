@@ -145,7 +145,7 @@ class ColumnTypeButton extends StatelessWidget {
       children: [
         const PanelTitle('Type de la colonne'),
         ColumnTypeList(
-          column: column,
+          columns: [column],
           close: close,
           before: before,
           after: after,

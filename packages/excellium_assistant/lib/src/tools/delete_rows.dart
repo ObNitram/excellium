@@ -54,11 +54,7 @@ AssistantTool deleteRows(WorkbookToolContext context) {
     },
     run: (input) async {
       final (:sheet, :rows) = await rowsToDelete(input);
-      await context.atomically(() async {
-        for (final row in rows) {
-          await context.service.deleteRow(row);
-        }
-      });
+      await context.service.deleteRows(rows);
       return {
         'sheet_id': sheet.id.value,
         'deleted_rows': [for (final row in rows) row.position + 1],

@@ -207,6 +207,103 @@ void main() {
     });
   });
 
+  group('plusieurs colonnes', () {
+    test('supprimer retire chacune, et s\'annule d\'un coup', () async {
+      service.history.clear();
+      final before = await columns(tasks);
+
+      expect(await service.deleteColumns([before[0], before[1]]), isTrue);
+
+      final left = await columns(tasks);
+      expect(left.map((c) => c.id), [before[2].id]);
+      expect(left.single.position, 0);
+      expect((await rows(tasks))[0].cells.keys, [before[2].id]);
+
+      await service.undo();
+      expect((await columns(tasks)).map((c) => c.id), [
+        for (final column in before) column.id,
+      ]);
+      expect((await rows(tasks))[0][before[0].id], const TextValue('Maquette'));
+      expect(service.history.canUndo, isFalse);
+    });
+
+    test('toutes les colonnes d\'une feuille ne se suppriment pas, et rien '
+        'n\'entre dans l\'historique', () async {
+      service.history.clear();
+      final teamColumns = await columns(team);
+
+      expect(await service.deleteColumns(teamColumns), isFalse);
+      expect(await columns(team), hasLength(2));
+      expect(service.history.canUndo, isFalse);
+    });
+
+    test('elles sortent des colonnes de recherche des références', () async {
+      await service.addColumn(team.id);
+      final teamColumns = await columns(team);
+
+      await service.deleteColumns([teamColumns[0], teamColumns[1]]);
+
+      final reference = (await columns(tasks))[2].reference!;
+      expect(reference.searchColumnIds, isEmpty);
+      expect(reference.targetSheetId, team.id);
+    });
+
+    test('elles sortent des vues enregistrées de la feuille', () async {
+      final cols = await columns(tasks);
+      await service.saveView(
+        tasks.id,
+        ViewSpec(
+          query: RowQuery(
+            sort: SortSpec(cols[0].id, ascending: true),
+            filters: {
+              cols[1].id: CategoryAnyOf(['À faire']),
+              cols[2].id: ReferenceAnyOf([(await rows(team))[0].id]),
+            },
+          ),
+          hiddenColumnIds: [cols[0].id, cols[1].id],
+        ),
+        name: 'Suivi',
+      );
+
+      await service.deleteColumns([cols[0], cols[1]]);
+
+      final spec = (await store.views.getViews(tasks.id)).single.spec;
+      expect(spec.query.sort, isNull);
+      expect(spec.query.filters.keys, [cols[2].id]);
+      expect(spec.hiddenColumnIds, isEmpty);
+    });
+  });
+
+  group('plusieurs lignes', () {
+    test('supprimer resserre les rangs, et s\'annule d\'un coup', () async {
+      service.history.clear();
+      final before = await rows(tasks);
+
+      await service.deleteRows([before[0], before[2]]);
+
+      final after = await rows(tasks);
+      expect(after.map((r) => r.id), [before[1].id]);
+      expect(after.single.position, 0);
+
+      await service.undo();
+      final restored = await rows(tasks);
+      expect(restored.map((r) => r.id), [for (final row in before) row.id]);
+      expect(restored.map((r) => r.position), [0, 1, 2]);
+      expect(service.history.canUndo, isFalse);
+    });
+
+    test('elles sortent des cellules Référence qui les visaient', () async {
+      final people = await rows(team);
+      final reference = (await columns(tasks))[2];
+
+      await service.deleteRows(people);
+
+      for (final row in await rows(tasks)) {
+        expect(row[reference.id], isNull);
+      }
+    });
+  });
+
   group('ligne', () {
     test('supprimer retire la ligne et resserre les rangs', () async {
       final before = await rows(tasks);

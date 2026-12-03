@@ -40,9 +40,86 @@ class _ColumnMenuState extends ConsumerState<ColumnMenu> {
   late bool _typeSectionUnfolded = widget.typeSectionInitiallyUnfolded;
   int _filterReset = 0;
 
+  Widget _typeSectionToggle({
+    required AppIconData icon,
+    required String labelPrefix,
+    required String label,
+  }) => _Action(
+    icon: icon,
+    labelPrefix: labelPrefix,
+    label: label,
+    trailing: AppIcon(
+      AppIcons.chevronDown,
+      size: 10,
+      color: AppColors.text,
+      turns: _typeSectionUnfolded ? 2 : 0,
+    ),
+    onTap: () => setState(() => _typeSectionUnfolded = !_typeSectionUnfolded),
+  );
+
+  /// Only what applies to several columns at once.
+  Widget _menuOfSelectedColumns(List<ColumnDef> columns) {
+    final sheetId = columns.first.sheetId;
+    final view = ref.read(viewSpecProvider(sheetId).notifier);
+    final columnCount = ref.watch(columnsProvider(sheetId)).value?.length ?? 1;
+    final types = {for (final column in columns) column.type};
+    // "Quantité (m)" when they share the unit too.
+    final typeLabels = {for (final column in columns) columnTypeLabel(column)};
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        _Action(
+          icon: AppIcons.hide,
+          label: 'Masquer les ${columns.length} colonnes',
+          onTap: () {
+            // Columns out of sight must not stay selected: Édition › Supprimer
+            // would delete them.
+            ref.read(selectionProvider.notifier).clear();
+            for (final column in columns) {
+              view.setHidden(column.id, hidden: true);
+            }
+            widget.close();
+          },
+        ),
+        const PanelDivider(),
+        _typeSectionToggle(
+          icon: types.length == 1 ? types.single.icon : AppIcons.columns,
+          labelPrefix: 'Type des colonnes : ',
+          label: switch ((types, typeLabels)) {
+            (_, Set(length: 1)) => typeLabels.single,
+            (Set(length: 1), _) => types.single.label,
+            _ => 'Plusieurs types',
+          },
+        ),
+        if (_typeSectionUnfolded)
+          ColumnTypeList(columns: columns, close: widget.close),
+        const PanelDivider(),
+        _Action(
+          icon: AppIcons.delete,
+          label: 'Supprimer les ${columns.length} colonnes',
+          danger: true,
+          // A sheet always keeps at least one column.
+          onTap: columnCount > columns.length
+              ? () {
+                  widget.close();
+                  deleteColumns(context, columns);
+                }
+              : null,
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final column = widget.column;
+    // The menu of one of several selected columns acts on them all.
+    final selectedColumns = ref.watch(selectedWholeColumnsProvider);
+    if (selectedColumns.length > 1 &&
+        selectedColumns.any((selected) => selected.id == column.id)) {
+      return _menuOfSelectedColumns(selectedColumns);
+    }
     final sheetId = column.sheetId;
     final spec = ref.watch(viewSpecProvider(sheetId));
     final view = ref.read(viewSpecProvider(sheetId).notifier);
@@ -157,21 +234,13 @@ class _ColumnMenuState extends ConsumerState<ColumnMenu> {
             },
           ),
         const PanelDivider(),
-        _Action(
+        _typeSectionToggle(
           icon: column.type.icon,
           labelPrefix: 'Type : ',
           label: columnTypeLabel(column),
-          trailing: AppIcon(
-            AppIcons.chevronDown,
-            size: 10,
-            color: AppColors.text,
-            turns: _typeSectionUnfolded ? 2 : 0,
-          ),
-          onTap: () =>
-              setState(() => _typeSectionUnfolded = !_typeSectionUnfolded),
         ),
         if (_typeSectionUnfolded)
-          ColumnTypeList(column: column, close: widget.close),
+          ColumnTypeList(columns: [column], close: widget.close),
         const PanelDivider(),
         _Action(
           icon: AppIcons.delete,
@@ -181,7 +250,7 @@ class _ColumnMenuState extends ConsumerState<ColumnMenu> {
           onTap: columnCount > 1
               ? () {
                   widget.close();
-                  deleteColumn(context, column);
+                  deleteColumns(context, [column]);
                 }
               : null,
         ),
@@ -190,17 +259,19 @@ class _ColumnMenuState extends ConsumerState<ColumnMenu> {
   }
 }
 
-/// Shared by the header and the edit bar. Picking a type applies it.
+/// Shared by the header and the edit bar. Picking a type applies it to all of
+/// [columns]; the type they share, if they have one, shows as picked.
 class ColumnTypeList extends ConsumerStatefulWidget {
   const ColumnTypeList({
     super.key,
-    required this.column,
+    required this.columns,
     required this.close,
     this.before,
     this.after,
   });
 
-  final ColumnDef column;
+  /// All belong to the same sheet.
+  final List<ColumnDef> columns;
   final VoidCallback close;
 
   /// Called right before the type changes.
@@ -217,22 +288,31 @@ class _ColumnTypeListState extends ConsumerState<ColumnTypeList> {
   /// Beside the list, so that the type and the unit are both in view.
   final _quantityUnitPanel = PopoverController();
 
+  /// The type all of [ColumnTypeList.columns] have, or `null` if they differ.
+  ColumnType? get _sharedType {
+    final types = {for (final column in widget.columns) column.type};
+    return types.length == 1 ? types.single : null;
+  }
+
   Future<void> _choose(ColumnType type) async {
     final selection = ref.read(selectionProvider.notifier);
-    if (type != widget.column.type) {
+    if (type != _sharedType) {
       await widget.before?.call();
       if (!mounted) return;
-      final changed = await changeColumnTypeAfterConfirmingLostValues(
+      final changed = await changeColumnsTypeAfterConfirmingLostValues(
         context,
-        widget.column,
+        widget.columns,
         type,
       );
       // The list stays open: another type can be picked.
       if (!changed) return;
     }
-    // A formula is entered in the edit bar: the column gets selected so that it
-    // can be written right away.
-    if (type == ColumnType.formula) selection.selectColumn(widget.column.id);
+    // A formula is entered in the edit bar: a single column gets selected so
+    // that it can be written right away. Several columns each get their own
+    // formula later.
+    if (type == ColumnType.formula) {
+      if (widget.columns case [final column]) selection.selectColumn(column.id);
+    }
     // A reference or a unit is configured right after: the panel stays open.
     if (type == ColumnType.reference) return;
     if (type == ColumnType.quantity) {
@@ -251,8 +331,8 @@ class _ColumnTypeListState extends ConsumerState<ColumnTypeList> {
   /// Opens the units beside the list, rather than below the types: the
   /// picker is too tall to unfold there.
   Widget _quantityItem() {
-    final isQuantity = widget.column.type == ColumnType.quantity;
-    final unit = widget.column.quantityUnit;
+    final isQuantity = _sharedType == ColumnType.quantity;
+    final units = {for (final column in widget.columns) column.quantityUnit};
     return Popover(
       controller: _quantityUnitPanel,
       width: quantityUnitPanelWidth,
@@ -269,11 +349,15 @@ class _ColumnTypeListState extends ConsumerState<ColumnTypeList> {
               _hint(ColumnType.quantity)
             else
               Text(
-                unit?.symbol ?? 'Choisir l\'unité',
+                units.length > 1
+                    ? 'Plusieurs unités'
+                    : units.single?.symbol ?? 'Choisir l\'unité',
                 style: TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.w600,
-                  color: unit == null ? AppColors.textMuted : AppColors.accent,
+                  color: units.length == 1 && units.single != null
+                      ? AppColors.accent
+                      : AppColors.textMuted,
                 ),
               ),
             const SizedBox(width: 8),
@@ -290,7 +374,7 @@ class _ColumnTypeListState extends ConsumerState<ColumnTypeList> {
       ),
       // Picking the unit ends the choice of the type: both panels close.
       panelBuilder: (context, close) => QuantityUnitPanel(
-        column: widget.column,
+        columns: widget.columns,
         close: () {
           close();
           widget.close();
@@ -312,12 +396,12 @@ class _ColumnTypeListState extends ConsumerState<ColumnTypeList> {
           PanelItem(
             icon: type.icon,
             label: type.label,
-            selected: type == widget.column.type,
-            trailing: type == widget.column.type ? null : _hint(type),
+            selected: type == _sharedType,
+            trailing: type == _sharedType ? null : _hint(type),
             onTap: () => _choose(type),
           ),
-      if (widget.column.type == ColumnType.reference)
-        ReferenceConfigEditor(column: widget.column),
+      if (_sharedType == ColumnType.reference)
+        ReferenceConfigEditor(columns: widget.columns),
     ],
   );
 }
@@ -373,20 +457,29 @@ class _SortButton extends StatelessWidget {
 }
 
 class ReferenceConfigEditor extends ConsumerWidget {
-  const ReferenceConfigEditor({super.key, required this.column});
+  const ReferenceConfigEditor({super.key, required this.columns});
 
-  final ColumnDef column;
+  /// The settings apply to all of them; what they share shows as picked.
+  /// [columns] all belong to the same sheet.
+  final List<ColumnDef> columns;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final config = column.reference ?? const ReferenceConfig();
+    final configs = [
+      for (final column in columns) column.reference ?? const ReferenceConfig(),
+    ];
+    final targetSheetIds = {for (final config in configs) config.targetSheetId};
+    final sharedTargetSheetId = targetSheetIds.length == 1
+        ? targetSheetIds.single
+        : null;
+    final cardinality = configs.first.cardinality;
     final sheets = ref.watch(sheetsProvider).value ?? const [];
     final others = [
       for (final sheet in sheets)
-        if (sheet.id != column.sheetId) sheet,
+        if (sheet.id != columns.first.sheetId) sheet,
     ];
     final service = ref.read(workbookServiceProvider);
-    final many = config.cardinality == Cardinality.many;
+    final many = cardinality == Cardinality.many;
 
     const label = TextStyle(
       fontSize: 12,
@@ -414,12 +507,12 @@ class ReferenceConfigEditor extends ConsumerWidget {
             if (index > 0) const SizedBox(height: 6),
             _SheetChoice(
               name: sheet.name,
-              selected: sheet.id == config.targetSheetId,
-              onTap: () => service.configureReference(
-                column,
-                ReferenceConfig(
+              selected: sheet.id == sharedTargetSheetId,
+              onTap: () => service.configureColumnsReference(
+                columns,
+                (current) => ReferenceConfig(
                   targetSheetId: sheet.id,
-                  cardinality: config.cardinality,
+                  cardinality: current.cardinality,
                 ),
               ),
             ),
@@ -429,10 +522,10 @@ class ReferenceConfigEditor extends ConsumerWidget {
           const SizedBox(height: 6),
           Segmented<Cardinality>(
             expanded: true,
-            selected: config.cardinality,
-            onSelected: (value) => service.configureReference(
-              column,
-              config.copyWith(cardinality: value),
+            selected: cardinality,
+            onSelected: (value) => service.configureColumnsReference(
+              columns,
+              (current) => current.copyWith(cardinality: value),
             ),
             options: const [
               (value: Cardinality.one, label: '1 – n', icon: null),

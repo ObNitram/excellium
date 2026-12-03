@@ -107,6 +107,8 @@ class _EditBarState extends ConsumerState<EditBar> {
     final column = ref.watch(selectedColumnProvider);
     final calcColumn = ref.watch(calcColumnProvider);
     final row = ref.watch(selectedRowProvider);
+    final selectedRows = ref.watch(selectedWholeRowsProvider);
+    final selectedColumns = ref.watch(selectedWholeColumnsProvider);
 
     final Widget content;
     if (calcColumn != null && selection != null) {
@@ -131,27 +133,33 @@ class _EditBarState extends ConsumerState<EditBar> {
     } else if (selection is ColumnSelected && column != null) {
       content = _Line(
         column: column,
-        child: const Text(
-          'Colonne entière sélectionnée : les réglages de la barre de '
-          'style s\'appliquent à toutes ses cellules.',
-          style: TextStyle(
-            fontSize: 13,
-            height: 1.4,
-            color: AppColors.textSubtle,
-          ),
+        child: const _SelectionHint(
+          'Colonne entière sélectionnée : la barre de style règle toutes ses '
+          'cellules. Ctrl+clic ou Maj+clic en sélectionne d\'autres.',
+        ),
+      );
+    } else if (selection is ColumnsSelected && selectedColumns.length > 1) {
+      content = _Line(
+        reference: '${selectedColumns.length} colonnes',
+        child: const _SelectionHint(
+          'Colonnes entières sélectionnées : un clic droit sur l\'un de leurs '
+          'en-têtes ouvre leur menu, pour les supprimer d\'un coup.',
         ),
       );
     } else if (selection is RowSelected && row != null) {
       content = _Line(
         reference: 'Ligne ${row.position + 1}',
-        child: const Text(
+        child: const _SelectionHint(
           'Ligne entière sélectionnée : un clic droit sur son numéro ouvre '
-          'son menu.',
-          style: TextStyle(
-            fontSize: 13,
-            height: 1.4,
-            color: AppColors.textSubtle,
-          ),
+          'son menu. Ctrl+clic ou Maj+clic en sélectionne d\'autres.',
+        ),
+      );
+    } else if (selection is RowsSelected && selectedRows.length > 1) {
+      content = _Line(
+        reference: '${selectedRows.length} lignes',
+        child: const _SelectionHint(
+          'Lignes entières sélectionnées : un clic droit sur l\'un de leurs '
+          'numéros ouvre leur menu, pour les supprimer d\'un coup.',
         ),
       );
     } else if (cell == null) {
@@ -615,6 +623,23 @@ class _Reference extends StatelessWidget {
 /// For a cell or a column, pressing the colored box renames the column and
 /// pressing the type changes it. A calc cell displays [reference], [icon] and
 /// [type], which cannot be changed here.
+/// In place of an editor, when whole columns or rows are selected.
+class _SelectionHint extends StatelessWidget {
+  const _SelectionHint(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Text(
+    text,
+    style: const TextStyle(
+      fontSize: 13,
+      height: 1.4,
+      color: AppColors.textSubtle,
+    ),
+  );
+}
+
 class _Line extends StatelessWidget {
   const _Line({
     this.column,

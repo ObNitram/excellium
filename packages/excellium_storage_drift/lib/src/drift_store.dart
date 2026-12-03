@@ -461,24 +461,36 @@ final class _Rows implements RowRepository {
           .write(RowRecordsCompanion(height: Value(height)));
 
   @override
-  Future<void> deleteRow(RowId id) {
+  Future<void> deleteRow(RowId id) => deleteRows([id]);
+
+  @override
+  Future<void> deleteRows(Iterable<RowId> ids) {
     return _db.transaction(() async {
-      final record = await (_db.select(
-        _db.rowRecords,
-      )..where((t) => t.id.equals(id.value))).getSingleOrNull();
-      if (record == null) return;
-      await (_db.delete(
-        _db.rowRecords,
-      )..where((t) => t.id.equals(id.value))).go();
-      final remaining =
-          await (_db.select(_db.rowRecords)
-                ..where((t) => t.sheetId.equals(record.sheetId))
-                ..orderBy([(t) => OrderingTerm.asc(t.position)]))
-              .get();
-      for (final (index, other) in remaining.indexed) {
-        if (other.position == index) continue;
-        await (_db.update(_db.rowRecords)..where((t) => t.id.equals(other.id)))
-            .write(RowRecordsCompanion(position: Value(index)));
+      final sheetIdsToRenumber = <String>{};
+      // One row at a time, by its key: a single "IN" query would run into the
+      // limit SQLite sets on the number of parameters of a statement.
+      for (final id in ids) {
+        final record = await (_db.select(
+          _db.rowRecords,
+        )..where((t) => t.id.equals(id.value))).getSingleOrNull();
+        if (record == null) continue;
+        sheetIdsToRenumber.add(record.sheetId);
+        await (_db.delete(
+          _db.rowRecords,
+        )..where((t) => t.id.equals(id.value))).go();
+      }
+      for (final sheetId in sheetIdsToRenumber) {
+        final remaining =
+            await (_db.select(_db.rowRecords)
+                  ..where((t) => t.sheetId.equals(sheetId))
+                  ..orderBy([(t) => OrderingTerm.asc(t.position)]))
+                .get();
+        for (final (index, other) in remaining.indexed) {
+          if (other.position == index) continue;
+          await (_db.update(_db.rowRecords)
+                ..where((t) => t.id.equals(other.id)))
+              .write(RowRecordsCompanion(position: Value(index)));
+        }
       }
     });
   }

@@ -355,11 +355,20 @@ final class _Rows implements RowRepository {
   }
 
   @override
-  Future<void> deleteRow(RowId id) async {
-    final row = _store._rows.remove(id);
-    if (row == null) return;
-    for (final (index, other) in _store._sortedRows(row.sheetId).indexed) {
-      _store._rows[other.id] = other.copyWith(position: index);
+  Future<void> deleteRow(RowId id) => deleteRows([id]);
+
+  @override
+  Future<void> deleteRows(Iterable<RowId> ids) async {
+    final sheetIdsToRenumber = <SheetId>{};
+    for (final id in ids) {
+      final row = _store._rows.remove(id);
+      if (row != null) sheetIdsToRenumber.add(row.sheetId);
+    }
+    if (sheetIdsToRenumber.isEmpty) return;
+    for (final sheetId in sheetIdsToRenumber) {
+      for (final (index, other) in _store._sortedRows(sheetId).indexed) {
+        _store._rows[other.id] = other.copyWith(position: index);
+      }
     }
     _store._notify();
   }

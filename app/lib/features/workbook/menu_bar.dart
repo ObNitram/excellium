@@ -14,7 +14,7 @@ import '../columns/delete_column.dart';
 import '../files/workbook_file_actions.dart';
 import '../grid/column_type_ui.dart';
 import '../grid/grid_providers.dart';
-import '../grid/sheet_grid.dart' show deleteRow;
+import '../grid/sheet_grid.dart' show deleteRows;
 import '../schema/schema_providers.dart';
 import '../views/view_providers.dart';
 import 'sheet_actions.dart';
@@ -192,9 +192,16 @@ List<Widget> _edit(
   final cell = watch.watch(selectedCellProvider);
   final row = watch.watch(selectedRowProvider);
   final column = watch.watch(selectedColumnProvider);
-  final columns = column == null
-      ? const <ColumnDef>[]
-      : watch.watch(columnsProvider(column.sheetId)).value ?? const [];
+  final selectedRows = watch.watch(selectedWholeRowsProvider);
+  final selectedColumns = watch.watch(selectedWholeColumnsProvider);
+  final rowsToDelete = selectedRows.length > 1 ? selectedRows : [?row];
+  final columnsToDelete = selectedColumns.length > 1
+      ? selectedColumns
+      : [?column];
+  final sheetId = columnsToDelete.firstOrNull?.sheetId;
+  final columnCount = sheetId == null
+      ? 0
+      : watch.watch(columnsProvider(sheetId)).value?.length ?? 0;
   return [
     _item(
       label: 'Annuler',
@@ -220,24 +227,31 @@ List<Widget> _edit(
           : () => service.setValue(cell.row, cell.column, null),
     ),
     _item(
-      label: row == null
-          ? 'Supprimer la ligne'
-          : 'Supprimer la ligne ${row.position + 1}',
+      label: switch (rowsToDelete) {
+        [] => 'Supprimer la ligne',
+        [final row] => 'Supprimer la ligne ${row.position + 1}',
+        _ => 'Supprimer les ${rowsToDelete.length} lignes',
+      },
       icon: AppIcons.delete,
       danger: true,
       close: close,
-      onTap: row == null ? null : () => deleteRow(screen, act, row),
+      onTap: rowsToDelete.isEmpty
+          ? null
+          : () => deleteRows(screen, rowsToDelete),
     ),
     _item(
-      label: column == null
-          ? 'Supprimer la colonne'
-          : 'Supprimer la colonne ${column.label}',
+      label: switch (columnsToDelete) {
+        [] => 'Supprimer la colonne',
+        [final column] => 'Supprimer la colonne ${column.label}',
+        _ => 'Supprimer les ${columnsToDelete.length} colonnes',
+      },
       icon: AppIcons.delete,
       danger: true,
       close: close,
-      onTap: column == null || columns.length < 2
+      // A sheet always keeps at least one column.
+      onTap: columnsToDelete.isEmpty || columnsToDelete.length >= columnCount
           ? null
-          : () => deleteColumn(screen, column),
+          : () => deleteColumns(screen, columnsToDelete),
     ),
   ];
 }

@@ -31,8 +31,8 @@ void main() {
         'ligne', () async {
       final budget = await book.column('Budget');
       book.selection = (
-        columnId: budget.id,
-        rowId: (await book.rows())[1].id,
+        columnIds: [budget.id],
+        rowIds: [(await book.rows())[1].id],
         calcCellIndex: null,
       );
 
@@ -46,7 +46,11 @@ void main() {
 
     test('une colonne entière sélectionnée', () async {
       final statut = await book.column('Statut');
-      book.selection = (columnId: statut.id, rowId: null, calcCellIndex: null);
+      book.selection = (
+        columnIds: [statut.id],
+        rowIds: const [],
+        calcCellIndex: null,
+      );
 
       expect((await describeUserView(book.context))['selection'], {
         'kind': 'column',
@@ -57,8 +61,8 @@ void main() {
 
     test('une ligne entière sélectionnée : son numéro', () async {
       book.selection = (
-        columnId: null,
-        rowId: (await book.rows())[2].id,
+        columnIds: const [],
+        rowIds: [(await book.rows())[2].id],
         calcCellIndex: null,
       );
 
@@ -68,10 +72,43 @@ void main() {
       });
     });
 
+    test('plusieurs lignes entières sélectionnées : leurs numéros, dans '
+        'l\'ordre de la feuille, sans celles qui ont disparu', () async {
+      final rows = await book.rows();
+      book.selection = (
+        columnIds: const [],
+        rowIds: [rows[2].id, const RowId('gone'), rows[0].id],
+        calcCellIndex: null,
+      );
+
+      expect((await describeUserView(book.context))['selection'], {
+        'kind': 'rows',
+        'rows': [1, 3],
+      });
+    });
+
+    test('plusieurs colonnes entières sélectionnées', () async {
+      final budget = await book.column('Budget');
+      final statut = await book.column('Statut');
+      book.selection = (
+        columnIds: [statut.id, budget.id],
+        rowIds: const [],
+        calcCellIndex: null,
+      );
+
+      expect((await describeUserView(book.context))['selection'], {
+        'kind': 'columns',
+        'columns': [
+          {'column_id': budget.id.value, 'column_name': 'Budget'},
+          {'column_id': statut.id.value, 'column_name': 'Statut'},
+        ],
+      });
+    });
+
     test('une sélection restée sur une ligne disparue est ignorée', () async {
       book.selection = (
-        columnId: null,
-        rowId: const RowId('gone'),
+        columnIds: const [],
+        rowIds: [const RowId('gone')],
         calcCellIndex: null,
       );
 
@@ -80,7 +117,11 @@ void main() {
 
     test('une case de calcul sélectionnée : sa ligne à partir de 1', () async {
       final budget = await book.column('Budget');
-      book.selection = (columnId: budget.id, rowId: null, calcCellIndex: 0);
+      book.selection = (
+        columnIds: [budget.id],
+        rowIds: const [],
+        calcCellIndex: 0,
+      );
 
       expect((await describeUserView(book.context))['selection'], {
         'kind': 'calc_cell',
@@ -92,8 +133,8 @@ void main() {
 
     test('une sélection restée sur une colonne disparue est ignorée', () async {
       book.selection = (
-        columnId: const ColumnId('gone'),
-        rowId: null,
+        columnIds: [const ColumnId('gone')],
+        rowIds: const [],
         calcCellIndex: null,
       );
 

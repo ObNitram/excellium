@@ -33,37 +33,57 @@ Map<String, Object?>? _describeSelection(
   SheetReading sheet,
 ) {
   if (selection == null) return null;
-  SheetRow? selectedRow;
-  for (final row in sheet.rows) {
-    if (row.id == selection.rowId) selectedRow = row;
-  }
-  if (selection.columnId == null) {
-    // The selection may outlive the row it was made in.
-    if (selectedRow == null) return null;
-    return {'kind': 'row', 'row': selectedRow.position + 1};
-  }
-  ColumnDef? column;
-  for (final candidate in sheet.columns) {
-    if (candidate.id == selection.columnId) column = candidate;
-  }
-  // The selection may outlive the column it was made in.
-  if (column == null) return null;
-  final selectedColumn = {
+  // The selection may outlive the rows and columns it was made in.
+  final selectedRows = [
+    for (final row in sheet.rows)
+      if (selection.rowIds.contains(row.id)) row,
+  ];
+  final selectedColumns = [
+    for (final column in sheet.columns)
+      if (selection.columnIds.contains(column.id)) column,
+  ];
+  Map<String, Object?> describeColumn(ColumnDef column) => {
     'column_id': column.id.value,
     'column_name': column.label,
   };
 
-  if (selection.calcCellIndex case final calcCellIndex?) {
-    return {'kind': 'calc_cell', ...selectedColumn, 'line': calcCellIndex + 1};
-  }
-  if (selectedRow != null) {
-    return {
-      'kind': 'cell',
-      ...selectedColumn,
-      'row': selectedRow.position + 1,
+  if (selection.columnIds.isEmpty) {
+    return switch (selectedRows) {
+      [] => null,
+      [final row] => {'kind': 'row', 'row': row.position + 1},
+      _ => {
+        'kind': 'rows',
+        'rows': [for (final row in selectedRows) row.position + 1],
+      },
     };
   }
-  return {'kind': 'column', ...selectedColumn};
+  switch (selectedColumns) {
+    case []:
+      return null;
+    case [final column]:
+      if (selection.calcCellIndex case final calcCellIndex?) {
+        return {
+          'kind': 'calc_cell',
+          ...describeColumn(column),
+          'line': calcCellIndex + 1,
+        };
+      }
+      if (selectedRows case [final row, ...]) {
+        return {
+          'kind': 'cell',
+          ...describeColumn(column),
+          'row': row.position + 1,
+        };
+      }
+      return {'kind': 'column', ...describeColumn(column)};
+    case _:
+      return {
+        'kind': 'columns',
+        'columns': [
+          for (final column in selectedColumns) describeColumn(column),
+        ],
+      };
+  }
 }
 
 /// What the model receives in place of [message]. The block comes first so

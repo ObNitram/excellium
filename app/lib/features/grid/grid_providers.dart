@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../shared/providers.dart';
 import '../workbook/workbook_providers.dart';
+import 'header_click.dart';
 
 /// In display order.
 final columnsProvider = StreamProvider.family<List<ColumnDef>, SheetId>(
@@ -40,9 +41,16 @@ class RowToReveal extends Notifier<RowId?> {
 
 sealed class GridSelection {
   const GridSelection();
+
+  /// Selected by clicks on their headers.
+  Set<ColumnId> get wholeColumnIds => const {};
+
+  /// Selected by clicks on their numbers.
+  Set<RowId> get wholeRowIds => const {};
 }
 
-/// Everything but a whole row: a selection that lies in a single column.
+/// A cell, a calc cell or one whole column: a selection that lies in a single
+/// column.
 sealed class SelectionInColumn extends GridSelection {
   const SelectionInColumn(this.columnId);
 
@@ -68,11 +76,40 @@ final class ColumnSelected extends SelectionInColumn {
   const ColumnSelected(super.columnId);
 
   @override
+  Set<ColumnId> get wholeColumnIds => {columnId};
+
+  @override
   bool operator ==(Object other) =>
       other is ColumnSelected && other.columnId == columnId;
 
   @override
   int get hashCode => Object.hash(ColumnSelected, columnId);
+}
+
+/// Two whole columns or more, picked with Ctrl+click or Shift+click. A single
+/// one is a [ColumnSelected]: only that one can be styled, sorted, grouped or
+/// given a formula.
+final class ColumnsSelected extends GridSelection {
+  ColumnsSelected(Iterable<ColumnId> columnIds, {required this.anchor})
+    : columnIds = Set.unmodifiable(columnIds);
+
+  final Set<ColumnId> columnIds;
+
+  /// Where Shift+click extends the selection from.
+  final ColumnId anchor;
+
+  @override
+  Set<ColumnId> get wholeColumnIds => columnIds;
+
+  @override
+  bool operator ==(Object other) =>
+      other is ColumnsSelected &&
+      other.anchor == anchor &&
+      _sameIds(other.columnIds, columnIds);
+
+  @override
+  int get hashCode =>
+      Object.hash(ColumnsSelected, anchor, Object.hashAllUnordered(columnIds));
 }
 
 /// A calc cell below a column, at the bottom of the grid. [index] is a
@@ -115,12 +152,43 @@ final class RowSelected extends GridSelection {
   final RowId rowId;
 
   @override
+  Set<RowId> get wholeRowIds => {rowId};
+
+  @override
   bool operator ==(Object other) =>
       other is RowSelected && other.rowId == rowId;
 
   @override
   int get hashCode => Object.hash(RowSelected, rowId);
 }
+
+/// Two whole rows or more, picked with Ctrl+click or Shift+click. A single one
+/// is a [RowSelected].
+final class RowsSelected extends GridSelection {
+  RowsSelected(Iterable<RowId> rowIds, {required this.anchor})
+    : rowIds = Set.unmodifiable(rowIds);
+
+  final Set<RowId> rowIds;
+
+  /// Where Shift+click extends the selection from.
+  final RowId anchor;
+
+  @override
+  Set<RowId> get wholeRowIds => rowIds;
+
+  @override
+  bool operator ==(Object other) =>
+      other is RowsSelected &&
+      other.anchor == anchor &&
+      _sameIds(other.rowIds, rowIds);
+
+  @override
+  int get hashCode =>
+      Object.hash(RowsSelected, anchor, Object.hashAllUnordered(rowIds));
+}
+
+bool _sameIds<T>(Set<T> some, Set<T> others) =>
+    some.length == others.length && some.containsAll(others);
 
 final selectionProvider = NotifierProvider<Selection, GridSelection?>(
   Selection.new,
@@ -144,6 +212,86 @@ class Selection extends Notifier<GridSelection?> {
   void selectColumn(ColumnId columnId) => state = ColumnSelected(columnId);
 
   void selectRow(RowId rowId) => state = RowSelected(rowId);
+
+  /// [shownColumnIds], in display order, gives the range of a Shift+click.
+  void clickColumnHeader(
+    ColumnId columnId,
+    HeaderClick click, {
+    required List<ColumnId> shownColumnIds,
+  }) {
+    final current = state;
+    final (:ids, :anchor) = _afterHeaderClick<ColumnId>(
+      columnId,
+      click,
+      selected: current?.wholeColumnIds ?? const {},
+      anchor: switch (current) {
+        ColumnsSelected(:final anchor) => anchor,
+        SelectionInColumn(:final columnId) => columnId,
+        _ => null,
+      },
+      shownInOrder: shownColumnIds,
+    );
+    state = switch (ids.length) {
+      0 => null,
+      1 => ColumnSelected(ids.single),
+      _ => ColumnsSelected(ids, anchor: anchor),
+    };
+  }
+
+  /// [shownRowIds], in display order, gives the range of a Shift+click.
+  void clickRowNumber(
+    RowId rowId,
+    HeaderClick click, {
+    required List<RowId> shownRowIds,
+  }) {
+    final current = state;
+    final (:ids, :anchor) = _afterHeaderClick<RowId>(
+      rowId,
+      click,
+      selected: current?.wholeRowIds ?? const {},
+      anchor: switch (current) {
+        RowsSelected(:final anchor) => anchor,
+        RowSelected(:final rowId) || CellSelected(:final rowId) => rowId,
+        _ => null,
+      },
+      shownInOrder: shownRowIds,
+    );
+    state = switch (ids.length) {
+      0 => null,
+      1 => RowSelected(ids.single),
+      _ => RowsSelected(ids, anchor: anchor),
+    };
+  }
+
+  /// Shared by columns and rows. A Shift+click without an anchor in view
+  /// selects the clicked one alone.
+  static ({Set<T> ids, T anchor}) _afterHeaderClick<T>(
+    T clicked,
+    HeaderClick click, {
+    required Set<T> selected,
+    required T? anchor,
+    required List<T> shownInOrder,
+  }) {
+    switch (click) {
+      case HeaderClick.plain:
+        return (ids: {clicked}, anchor: clicked);
+      case HeaderClick.toggling:
+        final ids = {...selected};
+        if (!ids.remove(clicked)) ids.add(clicked);
+        return (ids: ids, anchor: clicked);
+      case HeaderClick.extending:
+        final from = anchor == null ? -1 : shownInOrder.indexOf(anchor);
+        final to = shownInOrder.indexOf(clicked);
+        if (anchor == null || from < 0 || to < 0) {
+          return (ids: {clicked}, anchor: clicked);
+        }
+        final (first, last) = from < to ? (from, to) : (to, from);
+        return (
+          ids: shownInOrder.sublist(first, last + 1).toSet(),
+          anchor: anchor,
+        );
+    }
+  }
 
   void selectCalcCell(int index, ColumnId columnId, {bool edit = false}) {
     state = CalcCellSelected(index, columnId);
@@ -205,6 +353,32 @@ final selectedRowProvider = Provider<SheetRow?>((ref) {
     if (row.id == rowId) return row;
   }
   return null;
+});
+
+/// The rows selected by clicks on their numbers, up to date, in the order of
+/// the sheet.
+final selectedWholeRowsProvider = Provider<List<SheetRow>>((ref) {
+  final sheet = ref.watch(activeSheetProvider);
+  final ids = ref.watch(selectionProvider)?.wholeRowIds ?? const {};
+  if (sheet == null || ids.isEmpty) return const [];
+  final rows = ref.watch(rowsProvider(sheet.id)).value ?? const [];
+  return [
+    for (final row in rows)
+      if (ids.contains(row.id)) row,
+  ];
+});
+
+/// The columns selected by clicks on their headers, up to date, in the order of
+/// the sheet.
+final selectedWholeColumnsProvider = Provider<List<ColumnDef>>((ref) {
+  final sheet = ref.watch(activeSheetProvider);
+  final ids = ref.watch(selectionProvider)?.wholeColumnIds ?? const {};
+  if (sheet == null || ids.isEmpty) return const [];
+  final columns = ref.watch(columnsProvider(sheet.id)).value ?? const [];
+  return [
+    for (final column in columns)
+      if (ids.contains(column.id)) column,
+  ];
 });
 
 /// The column of the selected cell, or the entirely selected column. `null` for

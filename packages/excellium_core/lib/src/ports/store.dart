@@ -80,6 +80,10 @@ abstract interface class RowRepository {
 
   /// Also deletes its cells.
   Future<void> deleteRow(RowId id);
+
+  /// Also deletes their cells. The rows that remain are renumbered once, rather
+  /// than once per deleted row. Identifiers of missing rows are ignored.
+  Future<void> deleteRows(Iterable<RowId> ids);
 }
 
 /// Views are sorted by position.
