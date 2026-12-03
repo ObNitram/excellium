@@ -224,7 +224,7 @@ class _ColumnMenuState extends ConsumerState<ColumnMenu> {
               widget.close();
             },
           ),
-        if (column.type == ColumnType.date)
+        if (column.type.placesRowsOnCalendar)
           _Action(
             icon: AppIcons.calendar,
             label: 'Utiliser comme vue Calendrier',

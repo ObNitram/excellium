@@ -273,12 +273,9 @@ class _ViewBarState extends ConsumerState<ViewBar> {
                       onPressed: toggle,
                     ),
                     panelBuilder: (context, close) {
-                      final wanted = kind == LayoutKind.kanban
-                          ? ColumnType.singleCategory
-                          : ColumnType.date;
                       final candidates = [
                         for (final column in columns)
-                          if (column.type == wanted) column,
+                          if (isLayoutKeyCandidate(kind, column)) column,
                       ];
                       return Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -291,8 +288,14 @@ class _ViewBarState extends ConsumerState<ViewBar> {
                           ),
                           if (candidates.isEmpty)
                             PanelNote(
-                              'Aucune colonne de type « ${wanted.label} » dans '
-                              'cette feuille.',
+                              kind == LayoutKind.kanban
+                                  ? 'Aucune colonne de type '
+                                        '« ${ColumnType.singleCategory.label} » '
+                                        'dans cette feuille.'
+                                  : 'Aucune colonne de type '
+                                        '« ${ColumnType.date.label} » ou '
+                                        '« ${ColumnType.event.label} » dans '
+                                        'cette feuille.',
                             ),
                           for (final column in candidates)
                             PanelItem(

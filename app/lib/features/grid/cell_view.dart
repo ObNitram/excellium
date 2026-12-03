@@ -273,6 +273,7 @@ class CellView extends ConsumerWidget {
         return _text(formatCell(value, column.type), style, opensLinks: true);
 
       case ColumnType.date:
+      case ColumnType.event:
       case ColumnType.duration:
         return _text(formatCell(value, column.type), style);
     }

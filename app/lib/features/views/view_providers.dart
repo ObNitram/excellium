@@ -2,6 +2,7 @@ import 'package:excellium_core/excellium_core.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../shared/providers.dart';
+import '../grid/column_type_ui.dart';
 import '../grid/grid_providers.dart';
 
 /// The current view of a sheet. It lives in memory; the user can save it.
@@ -230,8 +231,14 @@ class CollapsedGroups extends Notifier<Set<String>> {
   }
 }
 
-/// Steps of a kanban or date of a calendar. Without a valid choice, the first
-/// column of the right type.
+bool isLayoutKeyCandidate(LayoutKind kind, ColumnDef column) => switch (kind) {
+  LayoutKind.grid => false,
+  LayoutKind.kanban => column.type == ColumnType.singleCategory,
+  LayoutKind.calendar => column.type.placesRowsOnCalendar,
+};
+
+/// Steps of a kanban, or Date or Event column of a calendar. Without a valid
+/// choice, the first suitable column.
 final layoutKeyColumnProvider = Provider.family<ColumnDef?, SheetId>((
   ref,
   sheetId,
@@ -239,16 +246,11 @@ final layoutKeyColumnProvider = Provider.family<ColumnDef?, SheetId>((
   final layout = ref.watch(
     viewSpecProvider(sheetId).select((spec) => spec.layout),
   );
-  final wanted = switch (layout.kind) {
-    LayoutKind.grid => null,
-    LayoutKind.kanban => ColumnType.singleCategory,
-    LayoutKind.calendar => ColumnType.date,
-  };
-  if (wanted == null) return null;
+  if (layout.kind == LayoutKind.grid) return null;
   final columns = ref.watch(columnsProvider(sheetId)).value ?? const [];
   final candidates = [
     for (final column in columns)
-      if (column.type == wanted) column,
+      if (isLayoutKeyCandidate(layout.kind, column)) column,
   ];
   for (final column in candidates) {
     if (column.id == layout.keyColumnId) return column;

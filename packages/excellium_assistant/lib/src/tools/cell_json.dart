@@ -8,8 +8,10 @@ import 'column_types.dart';
 const String cellValuesReadFormat =
     'Values: a string for text, a number for number and percent cells (12.5 '
     'means 12.5 %), a number in the unit of the column for quantity cells '
-    '(get_workbook_structure gives it), "YYYY-MM-DD" for a date, "H:MM" for '
-    'a duration, true or false for a boolean, the name of the category for a '
+    '(get_workbook_structure gives it), "YYYY-MM-DD" for a date, '
+    '"YYYY-MM-DD/YYYY-MM-DD" for an event over whole days (last day '
+    'included), "YYYY-MM-DDTHH:MM/YYYY-MM-DDTHH:MM" for an event with times, '
+    '"H:MM" for a duration, true or false for a boolean, the name of the category for a '
     'single category, a list of names for several categories, a list of '
     '{row, label} naming rows of the linked sheet for a reference, and null '
     'for an empty cell.';
@@ -19,7 +21,10 @@ const String cellValuesWrittenFormat =
     'Values: a string for text, a number for number and percent columns (12.5 '
     'means 12.5 %), a number in the unit of the column for a quantity, or a '
     'string with another unit of the same dimension that is converted to it '
-    '("3 km" in a column of meters), "YYYY-MM-DD" for a date, "H:MM" for a '
+    '("3 km" in a column of meters), "YYYY-MM-DD" for a date, '
+    '"YYYY-MM-DD/YYYY-MM-DD" for an event over whole days (last day '
+    'included), "YYYY-MM-DDTHH:MM/YYYY-MM-DDTHH:MM" for an event with times '
+    '(both bounds have a time, or neither), "H:MM" for a '
     'duration, true or false for a boolean, the name of the category for a '
     'single category, a list of names for several categories (a new name '
     'creates the category), the number of a row of the linked sheet for a '
@@ -37,6 +42,7 @@ Object? cellValueToJson(CellValue? value, ColumnType type) => switch (value) {
         ? number.toInt()
         : number,
   DateValue() => value.iso,
+  EventValue() => value.iso,
   DurationValue() => cellInputText(value),
   CategoryValue(:final categories) =>
     type == ColumnType.multiCategory ? categories : categories.first,
@@ -95,14 +101,14 @@ CellValue? cellValueFromJson(
       )) {
         CellInputOk(:final value) => value,
         CellInputRejected(:final error) => throw ToolRejection(
-          'Column "${column.label}" is a ${columnTypeName(type)} column: '
+          'Column "${column.label}" is ${aColumnOfType(type)}: '
           '${jsonEncodable(json)} is not ${_expected(column)}.'
           '${_rejectedUnit(error, column)}',
         ),
       };
     default:
       throw ToolRejection(
-        'Column "${column.label}" is a ${columnTypeName(type)} column: it '
+        'Column "${column.label}" is ${aColumnOfType(type)}: it '
         'takes ${_expected(column)}.',
       );
   }
@@ -183,6 +189,10 @@ String _expected(ColumnDef column) => switch (column.type) {
     null => 'a number',
   },
   ColumnType.date => 'a date written "YYYY-MM-DD"',
+  ColumnType.event =>
+    'an event written "YYYY-MM-DD/YYYY-MM-DD" (whole days, last day '
+        'included) or "YYYY-MM-DDTHH:MM/YYYY-MM-DDTHH:MM", ending after it '
+        'starts',
   ColumnType.duration => 'a duration written "H:MM", such as "1:30"',
   ColumnType.boolean => 'true or false',
   ColumnType.multiCategory => 'a list of category names',

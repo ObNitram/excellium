@@ -101,6 +101,8 @@ class ColumnFilterEditor extends ConsumerWidget {
         );
 
       case ColumnType.date:
+      case ColumnType.event:
+        // An event is kept if it overlaps the range, even partly.
         final range = filter is DateRange ? filter : const DateRange();
         return Row(
           children: [

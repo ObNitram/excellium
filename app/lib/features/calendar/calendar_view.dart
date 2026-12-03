@@ -4,112 +4,205 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../app/theme.dart';
 import '../../shared/app_icons.dart';
-import '../../shared/app_ink_well.dart';
 import '../../shared/controls.dart';
 import '../../shared/dates.dart';
-import '../../shared/pixel_lines.dart';
-import '../../shared/popover.dart';
 import '../../shared/drag_data.dart';
+import '../../shared/popover.dart';
 import '../../shared/providers.dart';
+import '../../shared/segmented.dart';
 import '../grid/cell_format.dart';
 import '../grid/grid_providers.dart';
 import '../kanban/kanban_board.dart' show LayoutNotice;
 import '../views/view_providers.dart';
+import 'calendar_layout.dart';
+import 'calendar_month.dart';
+import 'calendar_week.dart';
 
-/// Holds the first day of the displayed month.
-final calendarMonthProvider =
-    NotifierProvider.family<CalendarMonth, DateTime, SheetId>(
-      CalendarMonth.new,
+enum CalendarScale { month, week }
+
+/// [day] lies in the displayed period: the first of the month after moving from
+/// month to month, any day of the week otherwise.
+typedef CalendarPeriod = ({CalendarScale scale, DateValue day});
+
+/// Display state, only kept for the session.
+final calendarPeriodProvider =
+    NotifierProvider.family<CalendarPeriodState, CalendarPeriod, SheetId>(
+      CalendarPeriodState.new,
     );
 
-class CalendarMonth extends Notifier<DateTime> {
-  CalendarMonth(this.sheetId);
+class CalendarPeriodState extends Notifier<CalendarPeriod> {
+  CalendarPeriodState(this.sheetId);
 
   final SheetId sheetId;
 
   @override
-  DateTime build() {
-    final now = DateTime.now();
-    return DateTime(now.year, now.month);
+  CalendarPeriod build() =>
+      (scale: CalendarScale.month, day: DateValue.fromDateTime(DateTime.now()));
+
+  /// By months or by weeks, according to the scale.
+  void shift(int periods) => state = (
+    scale: state.scale,
+    day: switch (state.scale) {
+      CalendarScale.month => DateValue(
+        state.day.date.year,
+        state.day.date.month + periods,
+        1,
+      ),
+      CalendarScale.week => addDays(state.day, 7 * periods),
+    },
+  );
+
+  void show(DateTime date) =>
+      state = (scale: state.scale, day: DateValue.fromDateTime(date));
+
+  /// From a month to a week: the week of today if it is in that month, its
+  /// first week otherwise.
+  void setScale(CalendarScale scale) {
+    if (scale == state.scale) return;
+    final today = DateValue.fromDateTime(DateTime.now());
+    final showsMonthOfToday =
+        state.day.date.year == today.date.year &&
+        state.day.date.month == today.date.month;
+    state = (
+      scale: scale,
+      day: scale == CalendarScale.week && showsMonthOfToday ? today : state.day,
+    );
   }
-
-  void shift(int months) => state = DateTime(state.year, state.month + months);
-
-  void show(DateTime date) => state = DateTime(date.year, date.month);
 }
 
-/// "lun.", "mar."…
-final _abbreviatedWeekdays = [
-  for (final name in weekdayNames) '${name.substring(0, 3)}.',
-];
-
-/// Each row is placed on the day of its Date column. Dragging a row to another
-/// day changes its date.
-class CalendarView extends ConsumerWidget {
+/// Each row is placed on the days of its Date or Event column, by month or by
+/// week. Dragging a row moves it to another day, or in the hours of the week to
+/// another time; dragging the end of an event lengthens or shortens it. A click
+/// on an empty spot creates a row there.
+class CalendarView extends ConsumerStatefulWidget {
   const CalendarView({super.key, required this.sheet});
 
   final Sheet sheet;
 
-  /// Beyond this, "+ N autres" is shown; fewer rows are shown if the cell is
-  /// too low.
-  static const int maxPerDay = 4;
+  @override
+  ConsumerState<CalendarView> createState() => _CalendarViewState();
+}
+
+class _CalendarViewState extends ConsumerState<CalendarView> {
+  final _hover = ValueNotifier<CalendarHover?>(null);
+  final _newRowPanel = PopoverController();
+
+  /// Where the panel of a new row creates it.
+  ({DateValue day, Duration? time})? _newRowSpot;
+
+  /// A click that closes the panel of a new row only closes it, rather than
+  /// opening it again elsewhere.
+  bool _newRowPanelOpen = false;
+  bool _pointerDownClosedPanel = false;
+
+  Sheet get sheet => widget.sheet;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  void dispose() {
+    _hover.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final keyColumn = ref.watch(layoutKeyColumnProvider(sheet.id));
     if (keyColumn == null) {
       return const LayoutNotice(
-        'Aucune colonne de type « Date » dans cette feuille. Donnez ce type à '
-        'une colonne pour placer les lignes sur le calendrier.',
+        'Aucune colonne de type « Date » ou « Événement » dans cette feuille. '
+        'Donnez l\'un de ces types à une colonne pour placer les lignes sur le '
+        'calendrier.',
       );
     }
-    final month = ref.watch(calendarMonthProvider(sheet.id));
-    final monthState = ref.read(calendarMonthProvider(sheet.id).notifier);
-    final allRows = ref.watch(rowsProvider(sheet.id)).value ?? const [];
-    final rows = [
-      for (final row in ref.watch(visibleRowsProvider(sheet.id)))
-        if (!row.isEmpty) row,
-    ];
+    final period = ref.watch(calendarPeriodProvider(sheet.id));
+    final periodState = ref.read(calendarPeriodProvider(sheet.id).notifier);
     final columns = ref.watch(visibleColumnsProvider(sheet.id));
     final selection = ref.watch(selectionProvider);
     final service = ref.read(workbookServiceProvider);
+    final titleColumn = _titleColumn(columns, keyColumn);
 
-    ColumnDef? titleColumn;
-    for (final column in columns) {
-      if (column.id != keyColumn.id && column.type == ColumnType.text) {
-        titleColumn = column;
-        break;
-      }
-    }
-    for (final column in columns) {
-      if (titleColumn == null && column.id != keyColumn.id) {
-        titleColumn = column;
-      }
-    }
-
-    final byDay = <String, List<SheetRow>>{};
+    final items = <CalendarItem>[];
     var undated = 0;
-    for (final row in rows) {
-      final value = row[keyColumn.id];
-      if (value is DateValue) {
-        byDay.putIfAbsent(value.iso, () => []).add(row);
-      } else {
+    for (final row in ref.watch(visibleRowsProvider(sheet.id))) {
+      if (row.isEmpty) continue;
+      final placed = _placed(row[keyColumn.id]);
+      if (placed == null) {
         undated++;
+      } else {
+        items.add(
+          CalendarItem(
+            row: row,
+            title: _title(row, titleColumn),
+            period: placed,
+          ),
+        );
       }
     }
+    final allRows = ref.watch(rowsProvider(sheet.id)).value ?? const [];
+    final hiddenByFilters =
+        allRows
+            .where((row) => !row.isEmpty && _placed(row[keyColumn.id]) != null)
+            .length -
+        items.length;
 
-    // The grid starts on a Monday and covers whole weeks.
-    final lead = (DateTime(month.year, month.month).weekday + 6) % 7;
-    final daysInMonth = DateTime(month.year, month.month + 1, 0).day;
-    final weeks = ((lead + daysInMonth) / 7).ceil();
-    final today = DateValue.fromDateTime(DateTime.now()).iso;
+    late final CalendarContent calendar;
+    calendar = CalendarContent(
+      items: items,
+      hover: _hover,
+      endsCanMove: keyColumn.type == ColumnType.event,
+      isSelected: (row) =>
+          selection is CellSelected && selection.rowId == row.id,
+      onTap: titleColumn == null
+          ? null
+          : (row) => ref
+                .read(selectionProvider.notifier)
+                .select(row.id, titleColumn.id),
+      onDrop: (drag, day, {minute}) {
+        final item = calendar.itemOf(drag.rowId);
+        final moved = calendar.periodAfter(drag, day, minute: minute);
+        if (item == null || moved == null || moved == item.period) return;
+        service.setValue(
+          item.row,
+          keyColumn,
+          keyColumn.type == ColumnType.date ? moved.firstDay : moved,
+        );
+      },
+      onPointerDownOnEmptySpot: () =>
+          _pointerDownClosedPanel = _newRowPanelOpen,
+      onEmptySpotTapped: (day, time, globalPosition) {
+        if (_pointerDownClosedPanel) {
+          _pointerDownClosedPanel = false;
+          return;
+        }
+        setState(() => _newRowSpot = (day: day, time: time));
+        _newRowPanelOpen = true;
+        _newRowPanel.openAt(globalPosition);
+      },
+    );
 
-    void move(RowId rowId, DateValue date) {
-      for (final row in allRows) {
-        if (row.id == rowId) service.setValue(row, keyColumn, date);
-      }
+    Future<void> createRow(String title) async {
+      final spot = _newRowSpot;
+      if (spot == null) return;
+      final typedTitle = titleColumn?.type == ColumnType.text;
+      final text = title.trim();
+      final created = await service.addRowWith(sheet.id, {
+        keyColumn.id: _newRowValue(keyColumn, spot.day, spot.time),
+        if (typedTitle && text.isNotEmpty) titleColumn!.id: TextValue(text),
+      });
+      // As a new card of the kanban: its other values can be completed in the
+      // edit bar.
+      ref
+          .read(selectionProvider.notifier)
+          .select(created.id, (titleColumn ?? keyColumn).id);
     }
 
+    final isMonth = period.scale == CalendarScale.month;
+    final notes = [
+      if (undated > 0) '$undated ${undated > 1 ? 'lignes' : 'ligne'} sans date',
+      if (hiddenByFilters > 0)
+        hiddenByFilters > 1
+            ? '$hiddenByFilters lignes masquées par les filtres'
+            : '1 ligne masquée par les filtres',
+    ];
     return Container(
       color: AppColors.header,
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
@@ -119,30 +212,32 @@ class CalendarView extends ConsumerWidget {
           Row(
             children: [
               IconBtn(
-                tooltip: 'Mois précédent',
+                tooltip: isMonth ? 'Mois précédent' : 'Semaine précédente',
                 icon: AppIcons.chevronLeft,
                 iconSize: 10,
                 size: 28,
                 bordered: true,
                 color: AppColors.text,
-                onPressed: () => monthState.shift(-1),
+                onPressed: () => periodState.shift(-1),
               ),
               const SizedBox(width: 8),
               IconBtn(
-                tooltip: 'Mois suivant',
+                tooltip: isMonth ? 'Mois suivant' : 'Semaine suivante',
                 icon: AppIcons.chevronRight,
                 iconSize: 10,
                 size: 28,
                 bordered: true,
                 color: AppColors.text,
-                onPressed: () => monthState.shift(1),
+                onPressed: () => periodState.shift(1),
               ),
               const SizedBox(width: 8),
               Container(
-                constraints: const BoxConstraints(minWidth: 150),
+                constraints: const BoxConstraints(minWidth: 220),
                 padding: const EdgeInsets.symmetric(horizontal: 4),
                 child: Text(
-                  monthLabel(month),
+                  isMonth
+                      ? monthLabel(period.day.date)
+                      : weekLabel(mondayOf(period.day).date),
                   style: const TextStyle(
                     fontSize: 16,
                     fontWeight: FontWeight.w600,
@@ -154,227 +249,102 @@ class CalendarView extends ConsumerWidget {
               BarButton(
                 label: 'Aujourd\'hui',
                 dropdown: false,
-                onPressed: () => monthState.show(DateTime.now()),
+                onPressed: () => periodState.show(DateTime.now()),
+              ),
+              const SizedBox(width: 12),
+              Segmented<CalendarScale>(
+                selected: period.scale,
+                onSelected: periodState.setScale,
+                options: const [
+                  (value: CalendarScale.month, label: 'Mois', icon: null),
+                  (value: CalendarScale.week, label: 'Semaine', icon: null),
+                ],
+              ),
+              // Opened where the empty spot was clicked, not below itself.
+              Popover(
+                controller: _newRowPanel,
+                width: 300,
+                anchorBuilder: (context, toggle, isOpen) =>
+                    const SizedBox.shrink(),
+                panelBuilder: (context, close) => _NewRowPanel(
+                  value: switch (_newRowSpot) {
+                    null => null,
+                    final spot => _newRowValue(keyColumn, spot.day, spot.time),
+                  },
+                  typesTitle: titleColumn?.type == ColumnType.text,
+                  onClosed: () => _newRowPanelOpen = false,
+                  onCreate: (title) {
+                    close();
+                    createRow(title);
+                  },
+                ),
               ),
               const Spacer(),
-              if (undated > 0)
+              for (final (index, note) in notes.indexed) ...[
+                if (index > 0) const SizedBox(width: 12),
                 Text(
-                  '$undated ${undated > 1 ? 'lignes' : 'ligne'} sans date',
+                  note,
                   style: const TextStyle(
                     fontSize: 12,
                     color: AppColors.textSubtle,
                   ),
                 ),
+              ],
             ],
           ),
           const SizedBox(height: 10),
-          LinedBox(
-            color: AppColors.header,
-            edges: const [
-              Edges(
-                top: Line(AppColors.headerLine),
-                left: Line(AppColors.headerLine),
-              ),
-            ],
-            child: Row(
-              children: [
-                for (final (index, day) in _abbreviatedWeekdays.indexed)
-                  Expanded(
-                    child: LinedBox(
-                      // 1 more point above and below, for the lines.
-                      padding: const EdgeInsets.fromLTRB(8, 7, 8, 7),
-                      edges: [
-                        Edges(
-                          // Light lines between the days, dark at the edge.
-                          right: Line(
-                            index == _abbreviatedWeekdays.length - 1
-                                ? AppColors.headerLine
-                                : AppColors.gridLine,
-                          ),
-                          bottom: const Line(AppColors.headerLine),
-                        ),
-                      ],
-                      child: Text(
-                        day,
-                        style: const TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                          color: AppColors.textSubtle,
-                        ),
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-          ),
           Expanded(
-            child: LinedBox(
-              edges: const [Edges(left: Line(AppColors.headerLine))],
-              child: Column(
-                children: [
-                  for (var week = 0; week < weeks; week++)
-                    Expanded(
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          for (var weekday = 0; weekday < 7; weekday++)
-                            Expanded(
-                              child: _dayCell(
-                                ref,
-                                date: DateValue.fromDateTime(
-                                  DateTime(
-                                    month.year,
-                                    month.month,
-                                    1 - lead + week * 7 + weekday,
-                                  ),
-                                ),
-                                month: month,
-                                today: today,
-                                byDay: byDay,
-                                titleColumn: titleColumn,
-                                selection: selection,
-                                onDrop: move,
-                              ),
-                            ),
-                        ],
-                      ),
+            child: isMonth
+                ? CalendarMonth(
+                    firstOfMonth: DateValue(
+                      period.day.date.year,
+                      period.day.date.month,
+                      1,
                     ),
-                ],
-              ),
-            ),
+                    content: calendar,
+                  )
+                : CalendarWeek(monday: mondayOf(period.day), content: calendar),
           ),
         ],
       ),
     );
   }
 
-  Widget _dayCell(
-    WidgetRef ref, {
-    required DateValue date,
-    required DateTime month,
-    required String today,
-    required Map<String, List<SheetRow>> byDay,
-    required ColumnDef? titleColumn,
-    required GridSelection? selection,
-    required void Function(RowId, DateValue) onDrop,
-  }) {
-    final inMonth = date.date.month == month.month;
-    final isToday = date.iso == today;
-    final rows = byDay[date.iso] ?? const <SheetRow>[];
+  static EventValue? _placed(CellValue? value) => switch (value) {
+    final DateValue day => EventValue.allDay(day, day),
+    final EventValue event => event,
+    _ => null,
+  };
 
-    return DragTarget<RowDrag>(
-      onAcceptWithDetails: (details) => onDrop(details.data.id, date),
-      builder: (context, candidates, _) => LinedBox(
-        padding: const EdgeInsets.all(6),
-        color: candidates.isNotEmpty
-            ? AppColors.accentTint12
-            : (inMonth ? AppColors.surface : AppColors.header),
-        // The drop frame is drawn on top, without shifting the content.
-        edges: [headerEdges, if (candidates.isNotEmpty) selectionFrame],
-        child: LayoutBuilder(
-          builder: (context, box) {
-            // The number of rows that fit below the day number depends on the
-            // height of the window and on the number of weeks in the month.
-            final slots = ((box.maxHeight - _dayNumberHeight) / _slotHeight)
-                .floor()
-                .clamp(0, maxPerDay);
-            // If not everything fits, the last slot is used to announce the
-            // rest.
-            final shown = rows.length <= slots
-                ? rows.length
-                : (slots - 1).clamp(0, rows.length);
-            final extra = rows.length - shown;
-            final more = '+ $extra ${extra > 1 ? 'autres' : 'autre'}';
-            const moreStyle = TextStyle(
-              fontSize: 11,
-              color: AppColors.textSubtle,
-            );
-
-            return ClipRect(
-              child: SingleChildScrollView(
-                physics: const NeverScrollableScrollPhysics(),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Row(
-                      children: [
-                        Container(
-                          constraints: const BoxConstraints(minWidth: 22),
-                          height: _dayNumberHeight,
-                          alignment: Alignment.center,
-                          padding: const EdgeInsets.symmetric(horizontal: 5),
-                          decoration: BoxDecoration(
-                            color: isToday ? AppColors.accent : null,
-                            borderRadius: BorderRadius.circular(11),
-                          ),
-                          child: Text(
-                            '${date.date.day}',
-                            semanticsLabel: formatCell(date, ColumnType.date),
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: isToday
-                                  ? FontWeight.w600
-                                  : FontWeight.w500,
-                              color: isToday
-                                  ? Colors.white
-                                  : (inMonth
-                                        ? AppColors.text
-                                        : AppColors.textMuted),
-                            ),
-                          ),
-                        ),
-                        // Cell too low for even one row: the count goes next to
-                        // the day number.
-                        if (extra > 0 && slots == 0) ...[
-                          const SizedBox(width: 6),
-                          Flexible(
-                            child: Text(
-                              more,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: moreStyle,
-                            ),
-                          ),
-                        ],
-                      ],
-                    ),
-                    for (final row in rows.take(shown))
-                      Padding(
-                        padding: const EdgeInsets.only(top: _eventGap),
-                        child: _Event(
-                          row: row,
-                          title: _title(row, titleColumn),
-                          selected:
-                              selection is CellSelected &&
-                              selection.rowId == row.id,
-                          onTap: titleColumn == null
-                              ? null
-                              : () => ref
-                                    .read(selectionProvider.notifier)
-                                    .select(row.id, titleColumn.id),
-                        ),
-                      ),
-                    if (extra > 0 && slots > 0)
-                      Container(
-                        height: _Event.height,
-                        margin: const EdgeInsets.only(top: _eventGap),
-                        padding: const EdgeInsets.symmetric(horizontal: 2),
-                        alignment: Alignment.centerLeft,
-                        child: Text(more, maxLines: 1, style: moreStyle),
-                      ),
-                  ],
-                ),
-              ),
-            );
-          },
-        ),
-      ),
+  /// A day, or an hour from [time] in the hours of the week.
+  static CellValue _newRowValue(
+    ColumnDef keyColumn,
+    DateValue day,
+    Duration? time,
+  ) {
+    if (keyColumn.type == ColumnType.date) return day;
+    if (time == null) return EventValue.allDay(day, day);
+    final start = day.date.add(time);
+    final end = start.add(const Duration(hours: 1));
+    final nextMidnight = day.date.add(const Duration(days: 1));
+    return EventValue.timed(
+      start,
+      end.isAfter(nextMidnight) ? nextMidnight : end,
     );
   }
 
-  static const double _dayNumberHeight = 22;
-  static const double _eventGap = 4;
-  static const double _slotHeight = _Event.height + _eventGap;
+  /// The first Text column other than [keyColumn], or else the first other
+  /// column.
+  static ColumnDef? _titleColumn(List<ColumnDef> columns, ColumnDef keyColumn) {
+    final others = [
+      for (final column in columns)
+        if (column.id != keyColumn.id) column,
+    ];
+    return others
+            .where((column) => column.type == ColumnType.text)
+            .firstOrNull ??
+        others.firstOrNull;
+  }
 
   static String _title(SheetRow row, ColumnDef? titleColumn) {
     final text = titleColumn == null
@@ -388,63 +358,188 @@ class CalendarView extends ConsumerWidget {
   }
 }
 
-class _Event extends StatelessWidget {
-  const _Event({
-    required this.row,
-    required this.title,
-    required this.selected,
+/// A row being dragged over a day, or over the hours of a day at [minute].
+typedef CalendarHover = ({
+  CalendarDrag drag,
+  DateValue day,
+  int? minute,
+  bool inHours,
+});
+
+/// What the month and the week display, and what they do.
+final class CalendarContent {
+  CalendarContent({
+    required this.items,
+    required this.hover,
+    required this.endsCanMove,
+    required this.isSelected,
     required this.onTap,
+    required this.onDrop,
+    required this.onPointerDownOnEmptySpot,
+    required this.onEmptySpotTapped,
   });
 
-  final SheetRow row;
-  final String title;
-  final bool selected;
-  final VoidCallback? onTap;
+  final List<CalendarItem> items;
 
-  /// Fixed height: the calendar computes how many rows fit per day. 4 px of
-  /// padding above and below, one line of 12 px × 1.3.
-  static const double height = 24;
+  /// Shows, while a row is dragged, where it would land.
+  final ValueNotifier<CalendarHover?> hover;
+
+  /// An Event column, rather than a Date column, whose rows only last a day.
+  final bool endsCanMove;
+
+  final bool Function(SheetRow row) isSelected;
+
+  /// `null` when the sheet has no other column to select.
+  final void Function(SheetRow row)? onTap;
+
+  /// [minute] is given when the row is dropped in the hours of the week.
+  final void Function(CalendarDrag drag, DateValue day, {int? minute}) onDrop;
+
+  final VoidCallback onPointerDownOnEmptySpot;
+
+  /// [time] is given in the hours of the week.
+  final void Function(DateValue day, Duration? time, Offset globalPosition)
+  onEmptySpotTapped;
+
+  late final Map<RowId, CalendarItem> _byRowId = {
+    for (final item in items) item.row.id: item,
+  };
+
+  CalendarItem? itemOf(RowId rowId) => _byRowId[rowId];
+
+  /// The period the row of [drag] gets once dropped on [day], or at [minute]
+  /// in its hours: what is shown while it is dragged, and what is saved.
+  ///
+  /// A moved row keeps its length. A moved end stays after the start: on the
+  /// days, it ends on [day]; in the hours, at [minute] of its own day, at least
+  /// a quarter of an hour after its start.
+  EventValue? periodAfter(CalendarDrag drag, DateValue day, {int? minute}) {
+    final period = itemOf(drag.rowId)?.period;
+    if (period == null) return null;
+    if (!drag.movesEnd) {
+      if (minute != null && drag.placedAtItsTime) {
+        final start = day.date.add(Duration(minutes: minute));
+        return period.shiftedBy(start.difference(period.start));
+      }
+      final firstDay = addDays(day, -drag.grabbedDayOffset);
+      return period.shiftedBy(firstDay.date.difference(period.firstDay.date));
+    }
+    const shortest = Duration(minutes: 15);
+    if (minute != null && drag.placedAtItsTime) {
+      final end = period.firstDay.date.add(Duration(minutes: minute));
+      return EventValue.timed(
+        period.start,
+        end.isBefore(period.start.add(shortest))
+            ? period.start.add(shortest)
+            : end,
+      );
+    }
+    final lastDay = day.date.isBefore(period.firstDay.date)
+        ? period.firstDay
+        : day;
+    if (!period.hasTime) return EventValue.allDay(period.firstDay, lastDay);
+    final end = lastDay.date.add(period.end.difference(period.lastDay.date));
+    return EventValue.timed(
+      period.start,
+      end.isBefore(period.start.add(shortest))
+          ? period.start.add(shortest)
+          : end,
+    );
+  }
+
+  /// [hover] once dropped, `null` without hover.
+  EventValue? hoveredPeriod() {
+    final hovered = hover.value;
+    return hovered == null
+        ? null
+        : periodAfter(hovered.drag, hovered.day, minute: hovered.minute);
+  }
+}
+
+/// What the row is created with, then its title when the title column is a
+/// Text column. Enter creates the row.
+class _NewRowPanel extends StatefulWidget {
+  const _NewRowPanel({
+    required this.value,
+    required this.typesTitle,
+    required this.onClosed,
+    required this.onCreate,
+  });
+
+  final CellValue? value;
+  final bool typesTitle;
+  final VoidCallback onClosed;
+  final ValueChanged<String> onCreate;
+
+  @override
+  State<_NewRowPanel> createState() => _NewRowPanelState();
+}
+
+class _NewRowPanelState extends State<_NewRowPanel> {
+  final _title = TextEditingController();
+
+  @override
+  void dispose() {
+    widget.onClosed();
+    _title.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
-    final label = Container(
-      height: height,
-      alignment: Alignment.centerLeft,
-      padding: const EdgeInsets.symmetric(horizontal: 8),
-      decoration: BoxDecoration(
-        color: AppColors.accentTint18,
-        borderRadius: BorderRadius.circular(4),
-      ),
-      foregroundDecoration: selected
-          ? BoxDecoration(
-              borderRadius: BorderRadius.circular(4),
-              border: Border.all(width: 2, color: AppColors.accent),
-            )
-          : null,
-      child: Text(
-        title,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: const TextStyle(
-          fontSize: 12,
-          height: 1.3,
-          color: AppColors.text,
+    final when = switch (widget.value) {
+      final DateValue day => longDate(day.date),
+      EventValue(hasTime: false, :final firstDay) => longDate(firstDay.date),
+      EventValue(:final start, :final end) =>
+        '${longDate(start)}, ${eventTimeText(start)} – ${eventTimeText(end)}',
+      _ => null,
+    };
+    if (when == null) return const SizedBox.shrink();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        const PanelTitle('Nouvelle ligne'),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(10, 0, 10, 8),
+          child: Text(
+            when,
+            style: const TextStyle(fontSize: 13, color: AppColors.text),
+          ),
         ),
-      ),
-    );
-    return Draggable<RowDrag>(
-      data: RowDrag(row.id),
-      feedback: Material(
-        elevation: 6,
-        borderRadius: BorderRadius.circular(4),
-        child: SizedBox(width: 180, child: label),
-      ),
-      childWhenDragging: Opacity(opacity: 0.4, child: label),
-      child: Semantics(
-        button: true,
-        selected: selected,
-        child: AppInkWell(onTap: onTap, child: label),
-      ),
+        if (widget.typesTitle)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 6),
+            child: SizedBox(
+              height: 32,
+              child: TextField(
+                key: const Key('calendar-new-row-title'),
+                controller: _title,
+                autofocus: true,
+                style: const TextStyle(fontSize: 13),
+                textAlignVertical: TextAlignVertical.center,
+                decoration: const InputDecoration(
+                  hintText: 'Titre',
+                  contentPadding: EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 6,
+                  ),
+                ),
+                onSubmitted: (_) => widget.onCreate(_title.text),
+              ),
+            ),
+          ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(6, 8, 6, 2),
+          child: Align(
+            alignment: Alignment.centerRight,
+            child: TextButton(
+              onPressed: () => widget.onCreate(_title.text),
+              child: const Text('Créer'),
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

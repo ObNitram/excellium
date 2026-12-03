@@ -11,7 +11,7 @@ AssistantTool setStyle(WorkbookToolContext context) => AssistantTool(
       'the whole column also overrides what its cells had of their own for '
       'those properties. Some properties only show on some column types: '
       'bold, italic and underline on text, numbers, quantities, dates, '
-      'durations and formulas; "number_format" on numbers and formulas; '
+      'events, durations and formulas; "number_format" on numbers and formulas; '
       '"decimals" on numbers, quantities and formulas; '
       '"boolean_display" on booleans; "percent_display" on percentages.',
   inputSchema: ToolSchema.object(

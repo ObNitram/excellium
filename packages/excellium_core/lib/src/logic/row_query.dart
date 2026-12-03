@@ -85,9 +85,15 @@ bool _matches(CellValue? value, ColumnDef column, FilterSpec filter) {
           (max == null || value.number <= max);
 
     case DateRange(:final from, :final to):
-      if (value is! DateValue) return false;
-      return (from == null || !value.date.isBefore(from.date)) &&
-          (to == null || !value.date.isAfter(to.date));
+      // An event is kept if it overlaps the range, even partly.
+      final (firstDay, lastDay) = switch (value) {
+        DateValue() => (value, value),
+        EventValue(:final firstDay, :final lastDay) => (firstDay, lastDay),
+        _ => (null, null),
+      };
+      if (firstDay == null || lastDay == null) return false;
+      return (from == null || !lastDay.date.isBefore(from.date)) &&
+          (to == null || !firstDay.date.isAfter(to.date));
 
     case DurationRange(:final min, :final max):
       if (value is! DurationValue) return false;
@@ -124,6 +130,7 @@ Comparable<Object>? _sortKey(
     TextValue(:final text) => _Key<String>(text.toLowerCase()),
     NumberValue(:final number) => _Key<num>(number),
     DateValue(:final date) => _Key<num>(date.millisecondsSinceEpoch),
+    EventValue(:final start) => _Key<num>(start.millisecondsSinceEpoch),
     DurationValue(:final duration) => _Key<num>(duration.inMicroseconds),
     CategoryValue(:final categories) => _Key<String>(
       categories.join(', ').toLowerCase(),
