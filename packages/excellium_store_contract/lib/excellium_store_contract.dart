@@ -88,6 +88,28 @@ void runStoreContractTests(
         },
       );
 
+      test('l\'unité d\'une colonne Quantité est relue, et gardée quand la '
+          'colonne change de type', () async {
+        final column = await store.columns.addColumn(
+          sheet.id,
+          type: ColumnType.quantity,
+        );
+        Future<ColumnDef> saved() async =>
+            (await store.columns.getColumns(sheet.id)).single;
+        expect((await saved()).quantityUnit, isNull);
+
+        await store.columns.updateColumn(
+          column.copyWith(quantityUnit: QuantityUnit.squareMeter),
+        );
+        expect((await saved()).quantityUnit, QuantityUnit.squareMeter);
+
+        await store.columns.updateColumn(
+          (await saved()).copyWith(type: ColumnType.text),
+        );
+        expect((await saved()).type, ColumnType.text);
+        expect((await saved()).quantityUnit, QuantityUnit.squareMeter);
+      });
+
       test('modifier le nom, le type, la largeur et la référence', () async {
         final target = await store.sheets.createSheet(name: 'Cible');
         final searched = await store.columns.addColumn(target.id);
@@ -684,6 +706,27 @@ void runStoreContractTests(
         final restored = (await store.rows.getRows(sheet.id)).single;
         expect(restored.id, row.id);
         expect(restored.cells, {column.id: const TextValue('A')});
+      });
+
+      test('l\'unité d\'une colonne revient avec l\'instantané', () async {
+        final sheet = await store.sheets.createSheet(name: 'Trajets');
+        final column = await store.columns.addColumn(
+          sheet.id,
+          type: ColumnType.quantity,
+        );
+        await store.columns.updateColumn(
+          column.copyWith(quantityUnit: QuantityUnit.kilometer),
+        );
+        Future<ColumnDef> saved() async =>
+            (await store.columns.getColumns(sheet.id)).single;
+        final snapshot = await store.snapshot();
+
+        await store.columns.updateColumn(
+          (await saved()).copyWith(quantityUnit: QuantityUnit.meter),
+        );
+        await store.restore(snapshot);
+
+        expect((await saved()).quantityUnit, QuantityUnit.kilometer);
       });
 
       test('les flux ouverts voient la restauration', () async {

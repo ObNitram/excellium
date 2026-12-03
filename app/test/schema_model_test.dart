@@ -145,6 +145,18 @@ void main() {
       );
     });
 
+    test('une quantité donne son unité, une fois choisie', () {
+      final quantity = column('q', tasks.id, 0, type: ColumnType.quantity);
+
+      expect(schema.typeLabel(quantity), 'Quantité');
+      expect(
+        schema.typeLabel(
+          quantity.copyWith(quantityUnit: QuantityUnit.kilometer),
+        ),
+        'Quantité (km)',
+      );
+    });
+
     test('pour une référence, la table liée et sa multiplicité', () {
       expect(schema.typeLabel(owner), 'Équipe [0..1]');
       expect(schema.typeLabel(helpers), 'Équipe [*]');

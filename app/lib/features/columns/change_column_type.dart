@@ -45,12 +45,21 @@ class _LostValues {
     required this.reducedToFirstCategory,
   });
 
-  /// Counts with [convertCellValue], which is what the change itself applies.
+  /// Counts with [convertCellValue], which is what the change itself applies,
+  /// with the same units.
   factory _LostValues.byChangingType(
     List<SheetRow> rows,
     ColumnDef column,
     ColumnType type,
   ) {
+    final sourceUnit = column.type == ColumnType.quantity
+        ? column.quantityUnit
+        : null;
+    final targetUnit = type == ColumnType.quantity
+        ? unitOnBecomingQuantity(column, [
+            for (final row in rows) row[column.id],
+          ])
+        : null;
     var filled = 0;
     var erased = 0;
     var reducedToFirstCategory = 0;
@@ -58,7 +67,12 @@ class _LostValues {
       final before = row[column.id];
       if (before == null) continue;
       filled++;
-      final after = convertCellValue(before, type);
+      final after = convertCellValue(
+        before,
+        type,
+        sourceUnit: sourceUnit,
+        targetUnit: targetUnit,
+      );
       if (after == null) {
         erased++;
       } else if (before is CategoryValue &&

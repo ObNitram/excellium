@@ -135,7 +135,7 @@ class ColumnTypeButton extends StatelessWidget {
     anchorBuilder: (context, toggle, _) => DropButton(
       tooltip: 'Changer le type de la colonne',
       icon: column.type.icon,
-      label: column.type.label,
+      label: columnTypeLabel(column),
       color: AppColors.textMuted,
       onPressed: toggle,
     ),

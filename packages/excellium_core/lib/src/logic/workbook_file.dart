@@ -3,6 +3,7 @@ import 'dart:convert';
 import '../model/cell_value.dart';
 import '../model/column.dart';
 import '../model/ids.dart';
+import '../model/quantity_unit.dart';
 import '../model/query.dart';
 import '../model/row.dart';
 import '../model/sheet.dart';
@@ -156,6 +157,8 @@ Map<String, Object?> _encodeColumn(ColumnDef column) => {
       if (reference.searchColumnIds.isNotEmpty)
         'search': [for (final id in reference.searchColumnIds) id.value],
     },
+  // Kept by a column that is no longer a Quantity column, for the next time.
+  if (column.quantityUnit case final unit?) 'unit': unit.name,
   if (!column.style.isEmpty) 'style': _encodeStyle(column.style),
   if (column.options.isNotEmpty) 'options': column.options,
   if (column.formula.isNotEmpty) 'formula': column.formula,
@@ -335,6 +338,8 @@ ColumnDef? _decodeColumn(
             ],
           )
         : const ReferenceConfig(),
+    // An unknown unit is left out: the numbers stay, without a unit.
+    quantityUnit: QuantityUnit.values.asNameMap()[map['unit']],
     style: _decodeStyle(map['style']),
     options: _strings(map['options']).toList(),
     formula: _string(map['formula']),

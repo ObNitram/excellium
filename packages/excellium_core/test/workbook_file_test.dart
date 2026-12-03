@@ -16,8 +16,8 @@ void main() {
   tearDown(() => store.close());
 
   /// Uses everything the format can write: each type of value, styles,
-  /// categories, formula, calc cells, reference between sheets, row height and
-  /// saved view.
+  /// categories, formula, calc cells, reference between sheets, unit of a
+  /// quantity, row height and saved view.
   Future<void> seed() async {
     final team = await service.createSheet(
       name: 'Équipe',
@@ -40,7 +40,7 @@ void main() {
 
     final tasks = await service.createSheet(
       name: 'Tâches',
-      columnCount: 10,
+      columnCount: 11,
       rowCount: 3,
     );
     const types = [
@@ -54,6 +54,7 @@ void main() {
       ColumnType.boolean,
       ColumnType.reference,
       ColumnType.formula,
+      ColumnType.quantity,
     ];
     const names = [
       'Tâche',
@@ -66,6 +67,7 @@ void main() {
       'Validé',
       'Responsable',
       'Double',
+      'Distance',
     ];
     for (final (index, type) in types.indexed) {
       var column = (await store.columns.getColumns(tasks.id))[index];
@@ -88,6 +90,10 @@ void main() {
     ]);
     await service.reorderCategories((await columns())[6], ['Design', 'Urgent']);
     await service.setFormula((await columns())[9], '[Budget] × 2');
+    await service.setQuantityUnit(
+      (await columns())[10],
+      QuantityUnit.kilometer,
+    );
     await service.setCalcCell((await columns())[1], 0, '=SOMME([Budget])');
     await service.setCalcCell((await columns())[1], 3, 'Total');
     await service.setGroupCalc((await columns())[1], '=MOYENNE([Budget])');
@@ -120,6 +126,7 @@ void main() {
       await store.rows.setCell(rows[0].id, cols[index].id, value);
     }
     await store.rows.setCell(rows[2].id, cols[1].id, const NumberValue(-3));
+    await store.rows.setCell(rows[0].id, cols[10].id, const NumberValue(3.5));
     await service.styleCell(
       rows[0],
       cols[0],
@@ -148,6 +155,7 @@ void main() {
             cols[5].id: CategoryAnyOf(['À faire']),
             cols[7].id: const BoolIs(true),
             cols[8].id: ReferenceAnyOf([people[1].id]),
+            cols[10].id: const NumberRange(max: 5),
           },
         ),
         hiddenColumnIds: [cols[2].id],
@@ -304,6 +312,41 @@ void main() {
 
       expect(file, encodeWorkbookFile(content(reversed: false)));
       expect(file.indexOf('"un"'), lessThan(file.indexOf('"deux"')));
+    });
+
+    test('l\'unité d\'une colonne Quantité, par son nom', () {
+      const sheetId = SheetId('s1');
+      final content = WorkbookContent([
+        SheetContent(
+          sheet: const Sheet(id: sheetId, name: 'Trajets', position: 0),
+          columns: const [
+            ColumnDef(
+              id: ColumnId('c1'),
+              sheetId: sheetId,
+              position: 0,
+              name: 'Distance',
+              type: ColumnType.quantity,
+              quantityUnit: QuantityUnit.kilometer,
+            ),
+          ],
+          rows: [
+            SheetRow(
+              id: const RowId('r1'),
+              sheetId: sheetId,
+              position: 0,
+              cells: const {ColumnId('c1'): NumberValue(3.5)},
+            ),
+          ],
+        ),
+      ]);
+
+      final file = jsonDecode(encodeWorkbookFile(content)) as Map;
+      final sheet = (file['sheets'] as List).single as Map;
+      final column = (sheet['columns'] as List).single as Map;
+
+      expect(column['type'], 'quantity');
+      expect(column['unit'], 'kilometer');
+      expect(decodeWorkbookFile(encodeWorkbookFile(content)), content);
     });
 
     test('une marque en tête de fichier est ignorée', () async {
@@ -476,6 +519,31 @@ void main() {
       expect(sheet.views.single.spec, ViewSpec.full);
     });
 
+    test('une unité inconnue est laissée de côté, pas ses nombres', () {
+      final content = read({
+        'id': 's1',
+        'name': 'A',
+        'columns': [
+          {'id': 'c1', 'type': 'quantity', 'unit': 'lightYear'},
+        ],
+        'rows': [
+          {
+            'id': 'r1',
+            'cells': {
+              'c1': {'type': 'number', 'value': 4.2},
+            },
+          },
+        ],
+      });
+
+      final sheet = content.sheets.single;
+      expect(sheet.columns.single.type, ColumnType.quantity);
+      expect(sheet.columns.single.quantityUnit, isNull);
+      expect(sheet.rows.single.cells, {
+        const ColumnId('c1'): const NumberValue(4.2),
+      });
+    });
+
     test('les rangs suivent l\'ordre du fichier', () {
       final content = read({
         'id': 's1',
@@ -574,11 +642,13 @@ void main() {
         columns[5].id,
         columns[7].id,
         columns[8].id,
+        columns[10].id,
       });
       expect(
         view.spec.query.filters[columns[8].id],
         ReferenceAnyOf([people[1].id]),
       );
+      expect(columns[10].quantityUnit, QuantityUnit.kilometer);
     });
 
     test('s\'annule d\'un coup', () async {

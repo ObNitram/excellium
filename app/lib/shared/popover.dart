@@ -28,7 +28,8 @@ class Popover extends StatefulWidget {
     this.dx = 0,
     this.controller,
     this.opensLeftOfEnclosingPanel = false,
-  });
+    this.opensBesideEnclosingPanel = false,
+  }) : assert(!opensLeftOfEnclosingPanel || !opensBesideEnclosingPanel);
 
   /// To open the panel from elsewhere than its button.
   final PopoverController? controller;
@@ -62,6 +63,12 @@ class Popover extends StatefulWidget {
   /// away from it, up to the edge of the window. In a window too narrow for
   /// both, it covers that panel as much as needed.
   final bool opensLeftOfEnclosingPanel;
+
+  /// Like [opensLeftOfEnclosingPanel], but against the right edge of that
+  /// panel when the window has room there: a panel that completes the other
+  /// one, both in view (the units of a quantity, next to the types of a
+  /// column). Without such a panel, it opens below its button.
+  final bool opensBesideEnclosingPanel;
 
   @override
   State<Popover> createState() => _PopoverState();
@@ -270,7 +277,11 @@ class _PopoverState extends State<Popover> {
 
   /// The panel of [enclosing] is already laid out: the button of this one lies
   /// in it.
-  Widget _buildLeftOfPanel(_PopoverState enclosing, Rect button, Size window) {
+  Widget _buildBesideEnclosingPanel(
+    _PopoverState enclosing,
+    Rect button,
+    Size window,
+  ) {
     final enclosingRect =
         _enclosingPanelRect(enclosing, button) ?? Offset.zero & window;
     final above = enclosing._panelIsAboveItsButton;
@@ -285,15 +296,22 @@ class _PopoverState extends State<Popover> {
           _windowMargin -
           _frame,
     );
+    final left = enclosingRect.right + _gap;
+    final fitsOnTheRight =
+        left + _frame + width <= window.width - _windowMargin;
     final shiftToStayInWindow = math.max(
       0.0,
       _windowMargin - (enclosingRect.left - _gap - _frame - width),
     );
+    final onTheRight = widget.opensBesideEnclosingPanel && fitsOnTheRight;
     return Stack(
       children: [
         Positioned(
-          right:
-              window.width - (enclosingRect.left - _gap + shiftToStayInWindow),
+          left: onTheRight ? left : null,
+          right: onTheRight
+              ? null
+              : window.width -
+                    (enclosingRect.left - _gap + shiftToStayInWindow),
           top: above ? null : enclosingRect.top,
           bottom: above ? window.height - enclosingRect.bottom : null,
           child: _buildPanel(Size(width, height)),
@@ -364,8 +382,9 @@ class _PopoverState extends State<Popover> {
           Offset.zero & layout.childSize,
         );
         if (_enclosingPopover case final enclosing?
-            when widget.opensLeftOfEnclosingPanel) {
-          return _buildLeftOfPanel(enclosing, button, window);
+            when widget.opensLeftOfEnclosingPanel ||
+                widget.opensBesideEnclosingPanel) {
+          return _buildBesideEnclosingPanel(enclosing, button, window);
         }
         // A menu opened by a right click is where the pointer was, in the
         // coordinates of the window, which the overlay covers.

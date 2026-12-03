@@ -100,6 +100,12 @@ abstract final class AppIcons {
     'M4 12l8-8M5 3.5a1.5 1.5 0 100 3 1.5 1.5 0 000-3zM11 9.5a1.5 1.5 0 100 '
     '3 1.5 1.5 0 000-3z',
   );
+
+  /// A ruler.
+  static const quantity = AppIconData(
+    'M2 5h12a.5.5 0 01.5.5v5a.5.5 0 01-.5.5H2a.5.5 0 01-.5-.5v-5A.5.5 0 012 5z'
+    'M4.5 5v2.5M8 5v3.5M11.5 5v2.5',
+  );
   static const date = calendar;
   static const duration = AppIconData(
     'M8 2.5a5.5 5.5 0 100 11 5.5 5.5 0 000-11zM8 5v3l2 1.5',

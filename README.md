@@ -1,6 +1,6 @@
 # Excellium
 
-Un tableur à colonnes typées (texte, nombre, pourcentage, date, durée, catégories, booléen, référence vers une autre feuille), écrit en Flutter.
+Un tableur à colonnes typées (texte, nombre, pourcentage, quantité avec unité, date, durée, catégories, booléen, référence vers une autre feuille), écrit en Flutter.
 
 ## Organisation
 
@@ -18,7 +18,7 @@ Le dépôt est un espace de travail Dart composé de sept paquets. Les dépendan
 
 ### Le cœur (`excellium_core`)
 
-- `model/` : `Sheet`, `ColumnDef`, `SheetRow`, `CellValue`, styles (`CellStyle`), critères de tri et de filtre, vues (`ViewSpec`, `SavedView`). Les cellules sont rattachées à l'identifiant de leur colonne, pas à sa lettre ni à sa position.
+- `model/` : `Sheet`, `ColumnDef`, `SheetRow`, `CellValue`, unités des colonnes Quantité (`QuantityUnit`), styles (`CellStyle`), critères de tri et de filtre, vues (`ViewSpec`, `SavedView`). Les cellules sont rattachées à l'identifiant de leur colonne, pas à sa lettre ni à sa position.
 - `logic/` : interprétation d'une saisie selon le type de colonne (`parseCellInput`), conversion lors d'un changement de type, tri et filtres (`applyRowQuery`), style effectif d'une cellule (`resolveStyle`), catégories d'une colonne, libellé et recherche des lignes référencées.
 - `logic/workbook_file.dart` : le format de fichier d'un classeur (voir « Fichiers »).
 - `logic/formulas.dart` : `SheetFormulas` relie colonnes et lignes au moteur de formules (colonnes Formule, dépendances entre elles, cases de calcul) ; `logic/grouping.dart` répartit les lignes en groupes.
@@ -182,7 +182,7 @@ Le modèle désigne les feuilles et les colonnes par leur identifiant, et les li
 |---|---|
 | Lire | `get_workbook_structure` (feuilles et colonnes), `read_rows` (cellules, valeurs des formules, libellés des références, cases de calcul ; au choix toutes les lignes ou seulement celles que la vue affiche ; 50 lignes par lecture, 500 si le modèle le demande, et de quoi lire la suite) |
 | Feuilles | `create_sheet`, `rename_sheet`, `delete_sheet` |
-| Colonnes | `add_column`, `rename_column`, `change_column_type`, `set_column_reference` (la feuille liée d'une colonne Référence, la relation 1 – n ou n – n et les colonnes de recherche), `delete_column`, `set_style` (toute la colonne ou certaines de ses cellules) |
+| Colonnes | `add_column`, `rename_column`, `change_column_type`, `set_column_reference` (la feuille liée d'une colonne Référence, la relation 1 – n ou n – n et les colonnes de recherche), `set_column_unit` (l'unité d'une colonne Quantité), `delete_column`, `set_style` (toute la colonne ou certaines de ses cellules) |
 | Lignes et cellules | `add_rows`, `set_cells`, `delete_rows` |
 | Formules | `list_formula_functions` (la syntaxe et les fonctions du moteur), `set_column_formula`, `set_calc_cell` |
 | Vue | `sort_rows`, `filter_rows`, `group_rows`, `clear_view`, `save_view` |
@@ -191,7 +191,7 @@ Les outils de vue changent la vue en cours de la feuille, pas le classeur : comm
 
 Une formule ou un calcul en erreur est refusé avant d'être écrit, avec la raison, pour que le modèle le réécrive ; `set_calc_cell` rend le résultat du calcul et ouvre le volet des cases de calcul.
 
-Une colonne Formule ou Référence se crée comme les autres (`add_column`, `create_sheet`, `change_column_type`), puis reçoit ce qui lui manque d'un outil à part : sa formule de `set_column_formula`, sa feuille liée de `set_column_reference`. Le même outil sert à modifier le lien ; lier la colonne à une autre feuille vide ses cellules, qui visaient des lignes de l'ancienne. Une cellule Référence s'écrit avec `set_cells` ou `add_rows`, par le numéro de la ligne liée (une liste quand la relation en permet plusieurs) ; une ligne vide de la feuille liée est refusée, comme dans l'application, qui ne la propose jamais.
+Une colonne Formule, Référence ou Quantité se crée comme les autres (`add_column`, `create_sheet`, `change_column_type`), puis reçoit ce qui lui manque d'un outil à part : sa formule de `set_column_formula`, sa feuille liée de `set_column_reference`, son unité de `set_column_unit`. Le même outil sert à modifier le lien ; lier la colonne à une autre feuille vide ses cellules, qui visaient des lignes de l'ancienne. Une cellule Référence s'écrit avec `set_cells` ou `add_rows`, par le numéro de la ligne liée (une liste quand la relation en permet plusieurs) ; une ligne vide de la feuille liée est refusée, comme dans l'application, qui ne la propose jamais. Une cellule Quantité se lit et s'écrit en nombre dans l'unité de la colonne, que donnent `get_workbook_structure` et `read_rows` ; elle s'écrit aussi avec une autre unité de la même grandeur (`"3 km"`), convertie comme une saisie.
 
 ### Confirmation avant une suppression
 
@@ -388,7 +388,8 @@ Le format (`excellium_core`, `logic/workbook_file.dart`) est du JSON, écrit par
 
 - L'ordre des listes est celui de l'affichage. Le même classeur donne toujours le même fichier.
 - Les identifiants ne servent qu'à l'intérieur du fichier (cellules, références entre feuilles, vues). À l'ouverture, le classeur en reçoit de nouveaux.
-- La lecture est tolérante sur les détails : une valeur, un style ou un filtre illisible est laissé de côté, un type de colonne inconnu devient Texte. Une valeur qui ne convient pas au type de sa colonne n'est pas reprise.
+- La lecture est tolérante sur les détails : une valeur, un style ou un filtre illisible est laissé de côté, un type de colonne inconnu devient Texte, une unité inconnue est oubliée (les nombres restent). Une valeur qui ne convient pas au type de sa colonne n'est pas reprise.
+- Une colonne qui a une unité l'écrit sous son nom (`"unit": "kilometer"`), même si elle n'est plus de type Quantité : elle la retrouvera si elle le redevient.
 - Ce format ne dépend pas du moteur de stockage : `WorkbookService` (`exportWorkbook`, `replaceWorkbook`) ne passe que par les dépôts, et la suite de contrat vérifie l'aller-retour pour chaque moteur.
 - Un changement incompatible du format demande d'augmenter `workbookFileVersion` et de continuer à lire les versions précédentes.
 
@@ -422,6 +423,18 @@ Une confirmation annonce ce qui sera supprimé ; Ctrl+Z annule la suppression. E
 Une catégorie est toujours déclarée sur sa colonne (`ColumnDef.options`) : c'est la colonne, et elle seule, qui dit quelles catégories existent et dans quel ordre, pour les pastilles de la barre d'édition, les filtres, les groupes et les étapes du kanban. Une catégorie reste donc disponible même quand plus aucune cellule ne la porte, jusqu'à ce qu'on la supprime.
 
 Écrire dans une cellule une catégorie que la colonne n'a pas l'y ajoute, dans la même modification : la saisie, une carte créée ou déplacée dans le kanban, une écriture de l'assistant, et la conversion d'une colonne vers un type catégorie, dont les valeurs deviennent les catégories dans l'ordre des lignes. Ouvrir un fichier déclare de même les catégories que seules ses cellules citaient, et la migration de la base vers la version 5 l'a fait pour les classeurs existants.
+
+## Quantités
+
+Une colonne Quantité range des nombres dans une unité qui est la sienne (`ColumnDef.quantityUnit`) : une colonne en mètres affiche « 3 000 m », et ses formules, filtres, tris et cases de calcul travaillent en mètres. L'unité se choisit dans un panneau qui présente une section par grandeur, avec ses unités courantes en pastilles ; « Autres » déplie les autres unités de la section, et la section de l'unité de la colonne est dépliée d'emblée si cette unité n'est pas courante. Cliquer sur Quantité dans la liste des types ouvre ce panneau à côté du menu, pour voir les deux à la fois : à droite, ou à gauche quand la fenêtre manque de place à droite. Si la colonne n'était pas encore une quantité, le clic change d'abord son type (après confirmation si des valeurs seraient effacées). Choisir une unité referme les deux panneaux ; Échap ou un clic ailleurs ne referme que celui des unités. Le panneau s'ouvre aussi par le bouton de l'unité à côté du champ de la barre d'édition.
+
+- Les grandeurs et leurs unités : comptage (pièce, sac, lot), masse (mg à t, quintal, once, livre), volume (mL à hL, cm³ à m³, gallon américain), longueur (mm à km, pouce, pied, yard, mile), surface (mm² à km², are, hectare, pied carré, acre), température (°C, °F, K), vitesse (m/s, km/h, mph, nœud), énergie (J, kJ, MJ, Wh, kWh, MWh, cal, kcal), puissance (W, kW, MW, cheval-vapeur), pression (Pa, hPa, kPa, MPa, mbar, bar, atm, psi) et données (o à To, Kio à Tio).
+- **Saisie** : un nombre seul est dans l'unité de la colonne ; un nombre suivi d'une autre unité de la même grandeur est converti (« 3 km » donne 3000 dans une colonne en mètres). Une unité d'une autre grandeur est refusée, comme un texte qui n'est pas un nombre. Les unités de comptage ne se convertissent pas entre elles (un sac n'a pas un nombre fixe de pièces) : « 3 sacs » est refusé dans une colonne en pièces. Les symboles s'écrivent sans tenir compte de la casse, sauf un M initial (`mW` n'est pas `MW`) ; `m2` vaut `m²`, et quelques symboles anglais ou sans signe de degré sont acceptés (`kB`, `C`, `kn`…).
+- **Changer d'unité** pour une autre de la même grandeur convertit les cellules, ainsi que les filtres de la vue en cours et des vues enregistrées. Pour une unité d'une autre grandeur, ou une autre unité de comptage, les nombres restent tels quels. Ctrl+Z annule l'un comme l'autre.
+- **Changer de type** : une colonne qui devient Quantité prend l'unité de la première de ses valeurs écrite avec une unité (« 3 km »), qui sont alors converties, et à défaut celle qu'elle avait la dernière fois qu'elle était une colonne Quantité. Une colonne Quantité qui devient Texte écrit l'unité après chaque nombre (« 3000 m »).
+- Une conversion est arrondie à 12 chiffres significatifs, pour effacer les erreurs du calcul en virgule flottante : 1,1 km donne 1100 m, pas 1100,0000000000002. Ces chiffres se comptent à partir du plus grand terme du calcul, décalage des températures compris : 0 °F donne -17,777777778 °C, qui redonne 0 °F et non -0,00000000004 °F.
+
+Les unités sont décrites dans `excellium_core` (`model/quantity_unit.dart`) : grandeur, symbole, facteur (et décalage, pour les températures) vers l'unité de référence de la grandeur, autres symboles acceptés ; une unité de comptage n'a pas de facteur. Une unité s'ajoute à cette liste, avec son nom en français dans `app/lib/features/grid/quantity_unit_ui.dart`, où `isCommon` dit aussi si le panneau la montre sans déplier « Autres ». La base garde le nom de l'unité depuis la version 7 de son schéma.
 
 ## Où sont les données
 
@@ -462,7 +475,8 @@ Fait :
 - zoom de la feuille de 50 à 200 % (menu, Ctrl++ / Ctrl+- / Ctrl+0) ;
 - barre de style, limitée aux réglages qui ont un sens pour le type : police (Inter, Liberation Serif, JetBrains Mono) et taille, gras, italique, souligné, couleur du texte, couleur de fond, bordure, alignement, retour à la ligne, format des nombres (décimales, €, pourcentage), booléen en case à cocher, interrupteur ou texte, pourcentage en valeur ou en barre de progression ; par colonne ou par cellule ;
 - Σ écrit sous la colonne une case de calcul (somme, moyenne…) ;
-- barre d'édition adaptée au type : texte, nombre, pourcentage, date, durée, catégories en pastilles (chacune avec sa corbeille pour la supprimer de la colonne), Vrai / Faux, recherche d'une ligne dans la feuille liée (avec choix des colonnes de recherche et relation 1 – n ou n – n) ;
+- colonnes Quantité : une unité par colonne, dans onze grandeurs, saisie dans n'importe quelle unité de la même grandeur et convertie (voir « Quantités ») ;
+- barre d'édition adaptée au type : texte, nombre, pourcentage, quantité (avec le bouton de son unité), date, durée, catégories en pastilles (chacune avec sa corbeille pour la supprimer de la colonne), Vrai / Faux, recherche d'une ligne dans la feuille liée (avec choix des colonnes de recherche et relation 1 – n ou n – n) ;
 - saisie dans la case : un clic sur une cellule de texte, de nombre, de pourcentage, de date ou de durée y fait apparaître son texte et le curseur, comme dans la maquette. Le texte est sélectionné (taper le remplace) et la barre d'édition montre la même saisie. Entrée valide et passe à la ligne suivante ; sélectionner autre chose valide aussi ; Échap abandonne. Une saisie refusée encadre la case en rouge ;
 - pour les autres cases, le clic donne la saisie à la barre d'édition : champ « Nouvelle catégorie », formule (le curseur se place à la fin), case de calcul ;
 - tri et filtres depuis le menu de la colonne, critères rappelés dans la barre de vue ;

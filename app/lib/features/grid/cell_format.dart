@@ -1,12 +1,13 @@
 import 'package:excellium_core/excellium_core.dart';
 
 /// Presentation only: the stored value does not change. [currency] adds the €
-/// symbol.
+/// symbol, [quantityUnit] the symbol of the unit of a Quantity column.
 String formatCell(
   CellValue? value,
   ColumnType type, {
   int? decimals,
   bool currency = false,
+  QuantityUnit? quantityUnit,
 }) => switch (value) {
   null => '',
   TextValue(:final text) => text,
@@ -15,6 +16,7 @@ String formatCell(
     percent: type == ColumnType.percent,
     decimals: decimals,
     currency: currency,
+    quantityUnit: type == ColumnType.quantity ? quantityUnit : null,
   ),
   DateValue() => cellInputText(value),
   DurationValue(:final duration) => _formatDuration(duration),
@@ -37,10 +39,12 @@ String formatAmount(
   bool percent = false,
   int? decimals,
   bool currency = false,
+  QuantityUnit? quantityUnit,
 }) {
   final text = _groupThousands(number, decimals);
   if (percent) return '$text %';
   if (currency) return '$text €';
+  if (quantityUnit != null) return '$text ${quantityUnit.symbol}';
   return text;
 }
 

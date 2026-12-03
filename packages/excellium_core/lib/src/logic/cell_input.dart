@@ -1,11 +1,26 @@
 import '../model/cell_value.dart';
 import '../model/column.dart';
+import '../model/quantity_unit.dart';
 
 enum CellInputError {
   notANumber,
   notADate,
   notADuration,
   notABoolean,
+
+  /// Neither a number nor a number followed by a known unit.
+  notAQuantity,
+
+  /// A known unit, but one that measures something else than the unit of the
+  /// column: kilograms in a column of meters.
+  unitOfAnotherDimension,
+
+  /// A unit of the same dimension that does not convert to the one of the
+  /// column: bags in a column of pieces.
+  unconvertibleUnit,
+
+  /// A unit was typed, but the column has none yet to convert it to.
+  quantityUnitNotChosen,
 
   /// The type is not entered with the keyboard (a reference is picked).
   notTypable,
@@ -30,13 +45,23 @@ final class CellInputRejected extends CellInputResult {
 
 /// Follows French conventions: decimal comma, `DD/MM/YYYY` dates, durations
 /// such as `1:30`, `1 h 30` or `45 min`.
-CellInputResult parseCellInput(ColumnType type, String input) {
+///
+/// [quantityUnit] is the unit of a Quantity column: a number alone is in that
+/// unit, and `3 km` is converted to it.
+CellInputResult parseCellInput(
+  ColumnType type,
+  String input, {
+  QuantityUnit? quantityUnit,
+}) {
   final text = input.trim();
   if (text.isEmpty) return const CellInputOk(null);
 
   switch (type) {
     case ColumnType.text:
       return CellInputOk(TextValue(text));
+
+    case ColumnType.quantity:
+      return _parseQuantity(text, quantityUnit);
 
     case ColumnType.number:
     case ColumnType.percent:
@@ -105,17 +130,82 @@ String formatNumber(double number) {
 }
 
 /// Returns `null` if the value makes no sense in the new type.
-CellValue? convertCellValue(CellValue? value, ColumnType target) {
+///
+/// [sourceUnit] is the unit of the column when it is a Quantity column: its
+/// numbers become a text such as `3 km`. [targetUnit] is the one it has once
+/// it is a Quantity column (see [unitOnBecomingQuantity]).
+CellValue? convertCellValue(
+  CellValue? value,
+  ColumnType target, {
+  QuantityUnit? sourceUnit,
+  QuantityUnit? targetUnit,
+}) {
   if (value == null) return null;
   if (value.fits(target)) return value;
   if (value is CategoryValue && target == ColumnType.singleCategory) {
     return CategoryValue.single(value.categories.first);
   }
-  final result = parseCellInput(target, cellInputText(value));
+  final text = switch ((value, sourceUnit)) {
+    (NumberValue(:final number), final unit?) =>
+      '${formatNumber(number)} ${unit.symbol}',
+    _ => cellInputText(value),
+  };
+  final result = parseCellInput(target, text, quantityUnit: targetUnit);
   return switch (result) {
     CellInputOk(:final value) => value,
     CellInputRejected() => null,
   };
+}
+
+/// The unit a column takes when it becomes a Quantity column: that of the
+/// first of its [values] written with a unit (`3 km`), so that they convert;
+/// otherwise the one it had the last time it was a Quantity column.
+QuantityUnit? unitOnBecomingQuantity(
+  ColumnDef column,
+  Iterable<CellValue?> values,
+) {
+  for (final value in values) {
+    if (value == null || value is NumberValue) continue;
+    if (_splitQuantity(cellInputText(value)) case (:final symbol, number: _)
+        when symbol.isNotEmpty) {
+      if (quantityUnitWithSymbol(symbol) case final unit?) return unit;
+    }
+  }
+  return column.quantityUnit;
+}
+
+CellInputResult _parseQuantity(String text, QuantityUnit? columnUnit) {
+  final parts = _splitQuantity(text);
+  final number = parts == null ? null : _parseNumber(parts.number);
+  if (parts == null || number == null) {
+    return const CellInputRejected(CellInputError.notAQuantity);
+  }
+  if (parts.symbol.isEmpty) return CellInputOk(NumberValue(number));
+  final unit = quantityUnitWithSymbol(
+    parts.symbol,
+    within: columnUnit?.dimension,
+  );
+  if (unit == null) return const CellInputRejected(CellInputError.notAQuantity);
+  if (columnUnit == null) {
+    return const CellInputRejected(CellInputError.quantityUnitNotChosen);
+  }
+  if (unit.dimension != columnUnit.dimension) {
+    return const CellInputRejected(CellInputError.unitOfAnotherDimension);
+  }
+  if (!unit.convertsTo(columnUnit)) {
+    return const CellInputRejected(CellInputError.unconvertibleUnit);
+  }
+  return CellInputOk(NumberValue(unit.convert(number, columnUnit)));
+}
+
+/// `1 200,5 km` gives `1 200,5` and `km`; `null` when the text does not start
+/// with a number.
+({String number, String symbol})? _splitQuantity(String text) {
+  final match = RegExp(r'^([+-]?[\d\s\u00a0\u202f]*[.,]?\d*)\s*(.*)$')
+      .firstMatch(text.trim());
+  final number = match?.group(1)?.trim() ?? '';
+  if (!number.contains(RegExp(r'\d'))) return null;
+  return (number: number, symbol: match!.group(2)!.trim());
 }
 
 String _two(int n) => n.toString().padLeft(2, '0');

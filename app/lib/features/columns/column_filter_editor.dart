@@ -41,14 +41,21 @@ class ColumnFilterEditor extends ConsumerWidget {
 
       case ColumnType.number:
       case ColumnType.percent:
+      case ColumnType.quantity:
       case ColumnType.formula:
         final range = filter is NumberRange ? filter : const NumberRange();
+        // The bounds are in the unit of the column, as its values.
+        final inUnit = switch (column.quantityUnit) {
+          final unit? when column.type == ColumnType.quantity =>
+            ' (${unit.symbol})',
+          _ => '',
+        };
         return Row(
           children: [
             Expanded(
               child: _Field(
                 key: ValueKey('filter-min-${column.id.value}'),
-                label: 'Minimum',
+                label: 'Minimum$inUnit',
                 initial: range.min == null ? '' : formatNumber(range.min!),
                 onChanged: (text) =>
                     set(NumberRange(min: _number(text), max: range.max)),
@@ -58,7 +65,7 @@ class ColumnFilterEditor extends ConsumerWidget {
             Expanded(
               child: _Field(
                 key: ValueKey('filter-max-${column.id.value}'),
-                label: 'Maximum',
+                label: 'Maximum$inUnit',
                 initial: range.max == null ? '' : formatNumber(range.max!),
                 onChanged: (text) =>
                     set(NumberRange(min: range.min, max: _number(text))),

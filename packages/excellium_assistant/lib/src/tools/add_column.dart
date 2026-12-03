@@ -8,9 +8,10 @@ AssistantTool addColumn(WorkbookToolContext context) => AssistantTool(
   name: 'add_column',
   description:
       'Adds a column at the right end of a sheet. Its cells start empty. A '
-      'formula column then gets its formula from set_column_formula, and a '
-      'reference column its linked sheet from set_column_reference. Returns '
-      'the identifier of the column.',
+      'formula column then gets its formula from set_column_formula, a '
+      'reference column its linked sheet from set_column_reference, and a '
+      'quantity column its unit from set_column_unit. Returns the identifier '
+      'of the column.',
   inputSchema: ToolSchema.object(
     properties: {
       'sheet_id': ToolSchema.string('Identifier of the sheet.'),

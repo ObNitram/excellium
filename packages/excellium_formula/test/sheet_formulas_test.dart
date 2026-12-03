@@ -185,6 +185,31 @@ void main() {
       expect((sheet.evaluate('Nombre(Tâche)') as FormulaScalar).value, 3);
     });
 
+    test('une quantité se calcule comme un nombre, dans l\'unité de sa '
+        'colonne', () {
+      final sheet = SheetFormulas(
+        engine: engine,
+        columns: [
+          const ColumnDef(
+            id: ColumnId('Distance'),
+            sheetId: sheetId,
+            position: 0,
+            name: 'Distance',
+            type: ColumnType.quantity,
+            quantityUnit: QuantityUnit.kilometer,
+          ),
+        ],
+        rows: [
+          row(0, {'Distance': const NumberValue(3)}),
+          row(1, {'Distance': const NumberValue(0.5)}),
+        ],
+      );
+
+      final sum = sheet.evaluate('Somme(Distance)') as FormulaScalar;
+      expect(sum.value, 3.5);
+      expect(sum.unit, FormulaUnit.number);
+    });
+
     test('une colonne sans nom se cite par sa lettre', () {
       final sheet = SheetFormulas(
         engine: engine,

@@ -17,8 +17,10 @@ import '../../shared/workbook_fields.dart';
 import '../../shared/segmented.dart';
 import '../columns/column_buttons.dart';
 import '../columns/delete_category.dart';
+import '../columns/quantity_unit_editor.dart';
 import '../columns/rename_category.dart';
 import '../grid/grid_providers.dart';
+import '../grid/quantity_unit_ui.dart';
 import 'calc_editor.dart';
 import 'cell_entry.dart';
 import 'reference_picker.dart';
@@ -78,6 +80,7 @@ class _EditBarState extends ConsumerState<EditBar> {
         case ColumnType.text:
         case ColumnType.number:
         case ColumnType.percent:
+        case ColumnType.quantity:
         case ColumnType.date:
         case ColumnType.duration:
           (_entry.cellField ?? _focusNode).requestFocus();
@@ -202,7 +205,7 @@ class _EditBarState extends ConsumerState<EditBar> {
                     ),
                     const SizedBox(width: 6),
                     Text(
-                      _message(error),
+                      _message(error, cell.column.quantityUnit),
                       style: const TextStyle(
                         fontSize: 12,
                         color: AppColors.danger,
@@ -273,6 +276,7 @@ class _EditBarState extends ConsumerState<EditBar> {
 
       case ColumnType.number:
       case ColumnType.percent:
+      case ColumnType.quantity:
         final number = value is NumberValue ? value.number : 0.0;
         return Row(
           children: [
@@ -302,6 +306,10 @@ class _EditBarState extends ConsumerState<EditBar> {
                   ),
                 ),
               ),
+            ],
+            if (cell.column.type == ColumnType.quantity) ...[
+              const SizedBox(width: 4),
+              QuantityUnitButton(column: cell.column),
             ],
             const SizedBox(width: 4),
             IconBtn(
@@ -535,20 +543,42 @@ class _EditBarState extends ConsumerState<EditBar> {
 
   static String _hint(ColumnType type) => switch (type) {
     ColumnType.text => 'Saisir un texte',
-    ColumnType.number || ColumnType.percent => '0',
+    ColumnType.number || ColumnType.percent || ColumnType.quantity => '0',
     ColumnType.date => 'JJ/MM/AAAA',
     ColumnType.duration => '1:30 ou 45 min',
     _ => '',
   };
 
-  static String _message(CellInputError error) => switch (error) {
-    CellInputError.notANumber => 'Saisissez un nombre, par exemple 12,5.',
-    CellInputError.notADate => 'Saisissez une date, par exemple 04/12/2026.',
-    CellInputError.notADuration =>
-      'Saisissez une durée, par exemple 1:30 ou 45 min.',
-    CellInputError.notABoolean => 'Saisissez vrai ou faux.',
-    CellInputError.notTypable => 'Ce type ne se saisit pas au clavier.',
-  };
+  static String _message(CellInputError error, QuantityUnit? quantityUnit) =>
+      switch ((error, quantityUnit)) {
+        (CellInputError.notANumber, _) || (CellInputError.notAQuantity, null) =>
+          'Saisissez un nombre, par exemple 12,5.',
+        (CellInputError.notAQuantity, final unit?)
+            when !unit.convertsTo(unit.anotherOfItsDimension) =>
+          'Saisissez un nombre de ${unit.symbol}, par exemple 12.',
+        (CellInputError.notAQuantity, final unit?) =>
+          'Saisissez un nombre, seul ou suivi d\'une unité '
+              '${unit.dimension.unitOfPhrase}, par exemple 12,5 ou '
+              '3 ${unit.anotherOfItsDimension.symbol}.',
+        (CellInputError.unitOfAnotherDimension, final unit?) =>
+          'Cette unité n\'est pas une unité ${unit.dimension.unitOfPhrase} : '
+              'la colonne est en ${unit.symbol}.',
+        (CellInputError.unconvertibleUnit, final unit?) =>
+          'Les unités ${unit.dimension.unitOfPhrase} ne se convertissent pas '
+              'entre elles : saisissez le nombre de ${unit.symbol} seul.',
+        (CellInputError.unitOfAnotherDimension, null) ||
+        (CellInputError.unconvertibleUnit, null) ||
+        (CellInputError.quantityUnitNotChosen, _) =>
+          'La colonne n\'a pas encore d\'unité : choisissez-la, ou saisissez '
+              'le nombre seul.',
+        (CellInputError.notADate, _) =>
+          'Saisissez une date, par exemple 04/12/2026.',
+        (CellInputError.notADuration, _) =>
+          'Saisissez une durée, par exemple 1:30 ou 45 min.',
+        (CellInputError.notABoolean, _) => 'Saisissez vrai ou faux.',
+        (CellInputError.notTypable, _) =>
+          'Ce type ne se saisit pas au clavier.',
+      };
 }
 
 class _Reference extends StatelessWidget {

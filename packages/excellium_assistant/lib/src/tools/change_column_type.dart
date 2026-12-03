@@ -1,3 +1,5 @@
+import 'package:excellium_core/excellium_core.dart';
+
 import '../assistant_tool.dart';
 import '../workbook_tool_context.dart';
 import 'column_types.dart';
@@ -10,7 +12,10 @@ AssistantTool changeColumnType(WorkbookToolContext context) => AssistantTool(
       'number 12); the others are erased, and "erased_cell_count" tells how '
       'many. Turning a column into a formula or a reference column erases '
       'all its values: set_column_formula then gives it its formula, or '
-      'set_column_reference its linked sheet.',
+      'set_column_reference its linked sheet. A column turned into a quantity '
+      'column takes the unit its texts are written in ("3 km"), or the one '
+      'it had as a quantity column before; "unit" tells which, and is null '
+      'until set_column_unit gives one.',
   inputSchema: ToolSchema.object(
     properties: {
       'column_id': ToolSchema.string('Identifier of the column.'),
@@ -31,11 +36,13 @@ AssistantTool changeColumnType(WorkbookToolContext context) => AssistantTool(
     final filledBefore = await countFilledCells();
     await context.service.changeColumnType(column, type);
     final filledAfter = await countFilledCells();
+    final changed = await context.column(column.id.value);
 
     return {
       'column_id': column.id.value,
       'name': column.label,
       'type': columnTypeName(type),
+      if (type == ColumnType.quantity) 'unit': changed.quantityUnit?.symbol,
       'erased_cell_count': filledBefore - filledAfter,
     };
   },

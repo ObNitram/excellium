@@ -30,7 +30,8 @@ final class TextValue extends CellValue {
   String toString() => 'TextValue($text)';
 }
 
-/// Used by Number and Percent columns. For a percentage, 12.5 means 12.5 %.
+/// Used by Number, Percent and Quantity columns. For a percentage, 12.5 means
+/// 12.5 %; for a quantity, the number is in the unit of its column.
 final class NumberValue extends CellValue {
   const NumberValue(this.number);
 
@@ -38,7 +39,9 @@ final class NumberValue extends CellValue {
 
   @override
   bool fits(ColumnType type) =>
-      type == ColumnType.number || type == ColumnType.percent;
+      type == ColumnType.number ||
+      type == ColumnType.percent ||
+      type == ColumnType.quantity;
 
   @override
   bool operator ==(Object other) =>

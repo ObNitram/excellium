@@ -440,8 +440,13 @@ class _ViewBarState extends ConsumerState<ViewBar> {
       case TextContains(:final query):
         return '$name contient « ${query.trim()} »';
       case NumberRange(:final min, :final max):
-        String? show(double? v) =>
-            v == null ? null : formatCell(NumberValue(v), column.type);
+        String? show(double? v) => v == null
+            ? null
+            : formatCell(
+                NumberValue(v),
+                column.type,
+                quantityUnit: column.quantityUnit,
+              );
         return range(show(min), show(max));
       case DateRange(:final from, :final to):
         String? show(DateValue? v) =>

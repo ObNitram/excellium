@@ -23,6 +23,7 @@ import 'tools/set_calc_cell.dart';
 import 'tools/set_cells.dart';
 import 'tools/set_column_formula.dart';
 import 'tools/set_column_reference.dart';
+import 'tools/set_column_unit.dart';
 import 'tools/set_style.dart';
 import 'tools/sort_rows.dart';
 import 'workbook_tool_context.dart';
@@ -41,6 +42,7 @@ List<AssistantTool> workbookTools(WorkbookToolContext context) => [
   renameColumn(context),
   changeColumnType(context),
   setColumnReference(context),
+  setColumnUnit(context),
   deleteColumn(context),
   addRows(context),
   setCells(context),

@@ -92,6 +92,7 @@ Future<void> writeWorkbook(
                       ?columnIds[id],
                   ],
                 ),
+          quantityUnit: column.quantityUnit,
           style: column.style,
           // A file may hold categories that only its cells mention: they
           // become categories of the column like the others.

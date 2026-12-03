@@ -7,6 +7,7 @@ extension ColumnTypeUi on ColumnType {
     ColumnType.text => 'Texte',
     ColumnType.number => 'Nombre',
     ColumnType.percent => 'Pourcentage',
+    ColumnType.quantity => 'Quantité',
     ColumnType.date => 'Date',
     ColumnType.duration => 'Durée',
     ColumnType.singleCategory => 'Catégorie unique',
@@ -20,6 +21,7 @@ extension ColumnTypeUi on ColumnType {
     ColumnType.text => AppIcons.text,
     ColumnType.number => AppIcons.number,
     ColumnType.percent => AppIcons.percent,
+    ColumnType.quantity => AppIcons.quantity,
     ColumnType.date => AppIcons.date,
     ColumnType.duration => AppIcons.duration,
     ColumnType.singleCategory => AppIcons.singleCategory,
@@ -34,6 +36,7 @@ extension ColumnTypeUi on ColumnType {
     ColumnType.text => 'Abc',
     ColumnType.number => '123',
     ColumnType.percent => '12,5 %',
+    ColumnType.quantity => '3,5 km',
     ColumnType.date => '31/12/2026',
     ColumnType.duration => '1 h 30',
     ColumnType.singleCategory => 'Une valeur',
@@ -52,12 +55,21 @@ extension ColumnTypeUi on ColumnType {
     ColumnType.text ||
     ColumnType.number ||
     ColumnType.percent ||
+    ColumnType.quantity ||
     ColumnType.date ||
     ColumnType.duration ||
     ColumnType.formula => true,
     _ => false,
   };
 }
+
+/// "Quantité (km)" for a Quantity column whose unit is chosen; otherwise the
+/// label of its type.
+String columnTypeLabel(ColumnDef column) => switch (column) {
+  ColumnDef(type: ColumnType.quantity, quantityUnit: final unit?) =>
+    '${ColumnType.quantity.label} (${unit.symbol})',
+  _ => column.type.label,
+};
 
 /// Falls back to "Colonne A" when the column has no name.
 String columnTitle(ColumnDef column) => column.name.trim().isEmpty

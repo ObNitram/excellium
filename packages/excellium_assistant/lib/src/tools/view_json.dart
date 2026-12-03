@@ -8,8 +8,9 @@ import 'sheet_reading.dart';
 /// Part of the description of what tells the model about a view.
 const String filterCriteriaFormat =
     'A filter depends on the type of its column: "contains" (a text) for a '
-    'text column; "min" and "max", either or both, for a number, percent or '
-    'formula column (numbers), a date column ("YYYY-MM-DD") or a duration '
+    'text column; "min" and "max", either or both, for a number, percent, '
+    'quantity (in the unit of the column) or formula column (numbers), a '
+    'date column ("YYYY-MM-DD") or a duration '
     'column ("H:MM"); "any_of" (a list of category names) for a category '
     'column; "checked" (true or false) for a boolean column; "linked_rows" '
     '(row numbers of the linked sheet) for a reference column.';
@@ -124,6 +125,7 @@ FilterSpec? filterFromInput(
 
     case ColumnType.number:
     case ColumnType.percent:
+    case ColumnType.quantity:
     case ColumnType.formula:
       accept({'min', 'max'}, '"min" and "max"');
       NumberValue? number(String property) =>

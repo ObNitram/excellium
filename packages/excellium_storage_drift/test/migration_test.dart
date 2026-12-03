@@ -90,7 +90,55 @@ INSERT INTO assistant_conversations VALUES ('a', 'Titre', 0, 'modele', '[]', '[]
 PRAGMA user_version = 5;
 ''';
 
+/// Before the unit of the Quantity columns was kept.
+const _schemaV6 = '''
+CREATE TABLE sheets (id TEXT NOT NULL, name TEXT NOT NULL, position INTEGER NOT NULL, PRIMARY KEY (id));
+CREATE TABLE columns (id TEXT NOT NULL, sheet_id TEXT NOT NULL REFERENCES sheets (id) ON DELETE CASCADE, name TEXT NOT NULL, type TEXT NOT NULL, position INTEGER NOT NULL, width REAL NOT NULL, reference TEXT NULL, style TEXT NULL, options TEXT NULL, formula TEXT NULL, group_calc TEXT NULL, calc_cells TEXT NULL, PRIMARY KEY (id));
+CREATE TABLE rows (id TEXT NOT NULL, sheet_id TEXT NOT NULL REFERENCES sheets (id) ON DELETE CASCADE, position INTEGER NOT NULL, height REAL NULL, PRIMARY KEY (id));
+CREATE TABLE cells (row_id TEXT NOT NULL REFERENCES rows (id) ON DELETE CASCADE, column_id TEXT NOT NULL REFERENCES columns (id) ON DELETE CASCADE, value TEXT NOT NULL, PRIMARY KEY (row_id, column_id));
+CREATE TABLE cell_styles (row_id TEXT NOT NULL REFERENCES rows (id) ON DELETE CASCADE, column_id TEXT NOT NULL REFERENCES columns (id) ON DELETE CASCADE, style TEXT NOT NULL, PRIMARY KEY (row_id, column_id));
+CREATE TABLE views (id TEXT NOT NULL, sheet_id TEXT NOT NULL REFERENCES sheets (id) ON DELETE CASCADE, name TEXT NOT NULL, position INTEGER NOT NULL, spec TEXT NOT NULL, PRIMARY KEY (id));
+CREATE TABLE assistant_conversations (id TEXT NOT NULL, title TEXT NOT NULL, last_message_at INTEGER NOT NULL, model_id TEXT NOT NULL, transcript TEXT NOT NULL, model_memory TEXT NOT NULL, PRIMARY KEY (id));
+CREATE TABLE assistant_choice (id INTEGER NOT NULL, model_id TEXT NOT NULL, effort TEXT NULL, PRIMARY KEY (id));
+INSERT INTO sheets VALUES ('s1', 'Trajets', 0);
+INSERT INTO columns VALUES ('c1', 's1', 'Distance', 'number', 0, 150.0, NULL, NULL, NULL, NULL, NULL, NULL);
+INSERT INTO rows VALUES ('r1', 's1', 0, NULL);
+INSERT INTO cells VALUES ('r1', 'c1', '{"t":"number","v":3.5}');
+INSERT INTO assistant_choice VALUES (0, 'claude-opus-5-5', 'high');
+PRAGMA user_version = 6;
+''';
+
 void main() {
+  test('une base en version 6 reçoit de quoi garder l\'unité des colonnes '
+      'Quantité, sans perdre de données', () async {
+    final raw = sqlite3.openInMemory()..execute(_schemaV6);
+    final store = DriftStore(NativeDatabase.opened(raw));
+    addTearDown(store.close);
+
+    final sheet = (await store.sheets.getSheets()).single;
+    final column = (await store.columns.getColumns(sheet.id)).single;
+    expect(column.quantityUnit, isNull);
+    expect(
+      (await store.rows.getRows(sheet.id)).single[column.id],
+      const NumberValue(3.5),
+    );
+    expect(
+      await store.assistantChoice.getChoice(),
+      const AssistantChoice(modelId: 'claude-opus-5-5', effort: 'high'),
+    );
+
+    await store.columns.updateColumn(
+      column.copyWith(
+        type: ColumnType.quantity,
+        quantityUnit: QuantityUnit.kilometer,
+      ),
+    );
+    final quantity = (await store.columns.getColumns(sheet.id)).single;
+    expect(quantity.type, ColumnType.quantity);
+    expect(quantity.quantityUnit, QuantityUnit.kilometer);
+    expect(raw.select('PRAGMA user_version').single.values.single, 7);
+  });
+
   test('une base en version 5 reçoit de quoi garder le choix de '
       'l\'assistant, sans perdre de données', () async {
     final raw = sqlite3.openInMemory()..execute(_schemaV5);
@@ -110,7 +158,7 @@ void main() {
     const choice = AssistantChoice(modelId: 'claude-opus-5-5', effort: 'high');
     await store.assistantChoice.saveChoice(choice);
     expect(await store.assistantChoice.getChoice(), choice);
-    expect(raw.select('PRAGMA user_version').single.values.single, 6);
+    expect(raw.select('PRAGMA user_version').single.values.single, 7);
   });
 
   test('une base en version 4 déclare sur chaque colonne les catégories que '
@@ -135,7 +183,7 @@ void main() {
       (await store.assistantConversations.getConversations()).single.title,
       'Titre',
     );
-    expect(raw.select('PRAGMA user_version').single.values.single, 6);
+    expect(raw.select('PRAGMA user_version').single.values.single, 7);
   });
 
   test('une base en version 3 reçoit de quoi garder les conversations, sans '

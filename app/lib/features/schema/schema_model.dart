@@ -40,7 +40,7 @@ final class WorkbookSchema {
   /// The type of an attribute, in the UML way: for a reference, the linked
   /// table and how many of its rows a cell may hold.
   String typeLabel(ColumnDef column) {
-    if (column.type != ColumnType.reference) return column.type.label;
+    if (column.type != ColumnType.reference) return columnTypeLabel(column);
     final linked = switch (column.reference?.targetSheetId) {
       null => null,
       final linkedSheetId => table(linkedSheetId),
