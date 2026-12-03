@@ -81,6 +81,13 @@ class ViewSpecNotifier extends Notifier<ViewSpec> {
   /// Meant for a renamed category.
   void renameCategory(ColumnId columnId, String category, String newName) =>
       state = state.withRenamedCategory(columnId, category, newName);
+
+  /// Meant for a Quantity column whose values were converted to another unit.
+  void convertQuantityFilter(
+    ColumnId columnId,
+    QuantityUnit from,
+    QuantityUnit to,
+  ) => state = state.withQuantityFilterConverted(columnId, from, to);
 }
 
 final savedViewsProvider = StreamProvider.family<List<SavedView>, SheetId>(

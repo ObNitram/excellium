@@ -106,6 +106,8 @@ AssistantTool readRows(WorkbookToolContext context) => AssistantTool(
             'id': column.id.value,
             'name': column.label,
             'type': columnTypeName(column.type),
+            if (column.type == ColumnType.quantity)
+              'unit': column.quantityUnit?.symbol,
           },
       ],
       'rows': returnedRows,

@@ -2,6 +2,7 @@ import 'package:collection/collection.dart';
 import 'package:meta/meta.dart';
 
 import 'ids.dart';
+import 'quantity_unit.dart';
 import 'query.dart';
 
 enum LayoutKind { grid, kanban, calendar }
@@ -100,6 +101,31 @@ final class ViewSpec {
               entry.key: entry.value
             else if (remaining.isNotEmpty)
               columnId: CategoryAnyOf(remaining),
+        },
+      ),
+    );
+  }
+
+  /// For a Quantity column whose values were converted from [from] to [to]:
+  /// the bounds of its filter are converted too, and keep the same rows.
+  ViewSpec withQuantityFilterConverted(
+    ColumnId columnId,
+    QuantityUnit from,
+    QuantityUnit to,
+  ) {
+    final filter = query.filters[columnId];
+    if (filter is! NumberRange || from == to || !from.convertsTo(to)) {
+      return this;
+    }
+    return copyWith(
+      query: RowQuery(
+        sort: query.sort,
+        filters: {
+          ...query.filters,
+          columnId: NumberRange(
+            min: filter.min == null ? null : from.convert(filter.min!, to),
+            max: filter.max == null ? null : from.convert(filter.max!, to),
+          ),
         },
       ),
     );

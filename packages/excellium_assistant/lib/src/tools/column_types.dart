@@ -7,6 +7,7 @@ String columnTypeName(ColumnType type) => switch (type) {
   ColumnType.text => 'text',
   ColumnType.number => 'number',
   ColumnType.percent => 'percent',
+  ColumnType.quantity => 'quantity',
   ColumnType.date => 'date',
   ColumnType.duration => 'duration',
   ColumnType.singleCategory => 'single_category',

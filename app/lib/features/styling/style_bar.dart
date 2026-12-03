@@ -179,7 +179,8 @@ class _Controls {
     }
 
     final isNumber = type == ColumnType.number;
-    final hasDecimals = isNumber || type == ColumnType.percent;
+    final hasDecimals =
+        isNumber || type == ColumnType.percent || type == ColumnType.quantity;
     final hasText =
         type.hasTextStyle ||
         (type == ColumnType.boolean && style.boolDisplay == BoolDisplay.text);

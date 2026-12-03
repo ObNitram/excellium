@@ -197,6 +197,7 @@ final class SheetFormulas {
     switch (column.type) {
       case ColumnType.number:
       case ColumnType.percent:
+      case ColumnType.quantity:
         return FormulaSeries(
           [
             for (final row in rows)

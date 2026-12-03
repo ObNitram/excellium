@@ -2,12 +2,17 @@ import 'package:collection/collection.dart';
 import 'package:meta/meta.dart';
 
 import 'ids.dart';
+import 'quantity_unit.dart';
 import 'style.dart';
 
 enum ColumnType {
   text,
   number,
   percent,
+
+  /// A number in the unit of its column; entries in another unit of the same
+  /// dimension are converted to it.
+  quantity,
   date,
   duration,
   singleCategory,
@@ -82,6 +87,7 @@ final class ColumnDef {
     this.type = ColumnType.text,
     this.width = defaultWidth,
     this.reference,
+    this.quantityUnit,
     this.style = CellStyle.none,
     this.options = const [],
     this.formula = '',
@@ -106,6 +112,9 @@ final class ColumnDef {
 
   /// Only set for [ColumnType.reference].
   final ReferenceConfig? reference;
+
+  /// Only set for [ColumnType.quantity], and `null` until the unit is chosen.
+  final QuantityUnit? quantityUnit;
 
   final CellStyle style;
 
@@ -136,6 +145,7 @@ final class ColumnDef {
     double? width,
     ReferenceConfig? reference,
     bool clearReference = false,
+    QuantityUnit? quantityUnit,
     CellStyle? style,
     List<String>? options,
     String? formula,
@@ -149,6 +159,7 @@ final class ColumnDef {
     type: type ?? this.type,
     width: width ?? this.width,
     reference: clearReference ? null : (reference ?? this.reference),
+    quantityUnit: quantityUnit ?? this.quantityUnit,
     style: style ?? this.style,
     options: options ?? this.options,
     formula: formula ?? this.formula,
@@ -166,6 +177,7 @@ final class ColumnDef {
       other.type == type &&
       other.width == width &&
       other.reference == reference &&
+      other.quantityUnit == quantityUnit &&
       other.style == style &&
       other.formula == formula &&
       other.groupCalc == groupCalc &&
@@ -181,6 +193,7 @@ final class ColumnDef {
     type,
     width,
     reference,
+    quantityUnit,
     style,
     formula,
     groupCalc,

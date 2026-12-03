@@ -28,6 +28,7 @@ typedef ResolvedStyle = ({
 TextAlignment defaultAlignment(ColumnType type) => switch (type) {
   ColumnType.number ||
   ColumnType.percent ||
+  ColumnType.quantity ||
   ColumnType.date ||
   ColumnType.duration ||
   ColumnType.formula => TextAlignment.right,

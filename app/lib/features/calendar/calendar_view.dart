@@ -379,7 +379,11 @@ class CalendarView extends ConsumerWidget {
   static String _title(SheetRow row, ColumnDef? titleColumn) {
     final text = titleColumn == null
         ? ''
-        : formatCell(row[titleColumn.id], titleColumn.type);
+        : formatCell(
+            row[titleColumn.id],
+            titleColumn.type,
+            quantityUnit: titleColumn.quantityUnit,
+          );
     return text.isEmpty ? 'Ligne ${row.position + 1}' : text;
   }
 }

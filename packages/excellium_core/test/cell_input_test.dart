@@ -146,6 +146,7 @@ void main() {
         (ColumnType.number, const NumberValue(1234.5)),
         (ColumnType.number, const NumberValue(-3)),
         (ColumnType.percent, const NumberValue(12.5)),
+        (ColumnType.quantity, const NumberValue(2.5)),
         (ColumnType.date, DateValue(2026, 1, 9)),
         (
           ColumnType.duration,

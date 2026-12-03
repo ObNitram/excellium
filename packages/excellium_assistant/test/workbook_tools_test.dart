@@ -20,6 +20,7 @@ void main() {
       'rename_column',
       'change_column_type',
       'set_column_reference',
+      'set_column_unit',
       'delete_column',
       'add_rows',
       'set_cells',

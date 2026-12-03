@@ -170,8 +170,9 @@ class CellView extends ConsumerWidget {
         type,
         decimals: style.decimals,
         currency:
-            type != ColumnType.percent &&
+            type == ColumnType.number &&
             style.numberFormat == NumberDisplay.currency,
+        quantityUnit: column.quantityUnit,
       );
 
   Widget _content(WidgetRef ref, ResolvedStyle style) {
@@ -265,6 +266,7 @@ class CellView extends ConsumerWidget {
         );
 
       case ColumnType.number:
+      case ColumnType.quantity:
         return _text(_number(value, column.type, style), style);
 
       case ColumnType.text:

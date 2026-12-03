@@ -52,6 +52,10 @@ class ColumnRecords extends Table {
   /// In JSON (line number → content).
   TextColumn get calcCells => text().nullable()();
 
+  /// Name of the unit (`kilometer`); `null` until a unit is chosen. A column
+  /// that is no longer a Quantity column keeps it.
+  TextColumn get quantityUnit => text().nullable()();
+
   @override
   Set<Column<Object>> get primaryKey => {id};
 }
@@ -190,8 +194,10 @@ class ExcelliumDatabase extends _$ExcelliumDatabase {
   /// Version 5: every category a cell holds is one of those of its column.
   ///
   /// Version 6: the model and the effort last chosen for the assistant.
+  ///
+  /// Version 7: unit of the Quantity columns.
   @override
-  int get schemaVersion => 6;
+  int get schemaVersion => 7;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -216,6 +222,9 @@ class ExcelliumDatabase extends _$ExcelliumDatabase {
       }
       if (from < 6) {
         await m.createTable(assistantChoiceRecords);
+      }
+      if (from < 7) {
+        await m.addColumn(columnRecords, columnRecords.quantityUnit);
       }
     },
     beforeOpen: (details) async {

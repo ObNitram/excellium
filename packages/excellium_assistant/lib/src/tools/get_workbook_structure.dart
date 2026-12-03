@@ -10,9 +10,9 @@ AssistantTool getWorkbookStructure(
   name: 'get_workbook_structure',
   description:
       'Lists the sheets of the workbook, in tab order, each with its columns: '
-      'identifiers, names, types, categories, formulas, linked sheets and row '
-      'counts. It reads no cell. Call it before anything else: the other '
-      'tools take the sheet and column identifiers it returns.',
+      'identifiers, names, types, categories, formulas, linked sheets, units '
+      'and row counts. It reads no cell. Call it before anything else: the '
+      'other tools take the sheet and column identifiers it returns.',
   inputSchema: ToolSchema.object(),
   activityLabel: 'Lecture de la structure du classeur',
   run: (input) async {
@@ -55,6 +55,11 @@ Map<String, Object?> _describeColumn(ColumnDef column, List<SheetRow> rows) => {
       column.type == ColumnType.multiCategory)
     'categories': column.options,
   if (column.type == ColumnType.formula) 'formula': column.formula,
+  // null until set_column_unit gives one.
+  if (column.type == ColumnType.quantity) ...{
+    'unit': column.quantityUnit?.symbol,
+    'dimension': column.quantityUnit?.dimension.name,
+  },
   if (column.type == ColumnType.reference) ...{
     'linked_sheet_id': column.reference?.targetSheetId?.value,
     'several_rows_per_cell': column.reference?.cardinality == Cardinality.many,

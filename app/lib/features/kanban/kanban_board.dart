@@ -211,7 +211,11 @@ class KanbanBoard extends ConsumerWidget {
   static String _title(SheetRow row, ColumnDef? titleColumn) {
     final text = titleColumn == null
         ? ''
-        : formatCell(row[titleColumn.id], titleColumn.type);
+        : formatCell(
+            row[titleColumn.id],
+            titleColumn.type,
+            quantityUnit: titleColumn.quantityUnit,
+          );
     return text.isEmpty ? 'Ligne ${row.position + 1}' : text;
   }
 
@@ -261,7 +265,7 @@ class KanbanBoard extends ConsumerWidget {
           .map((id) => labels[id] ?? 'Ligne supprimée')
           .join(', ');
     }
-    return formatCell(value, column.type);
+    return formatCell(value, column.type, quantityUnit: column.quantityUnit);
   }
 }
 

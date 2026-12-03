@@ -206,6 +206,11 @@ final class _Columns implements ColumnRepository {
       formula: record.formula ?? '',
       groupCalc: record.groupCalc ?? '',
       calcCells: decodeCalcCells(record.calcCells),
+      // An unknown unit (database written by a newer version) is left out.
+      quantityUnit: switch (record.quantityUnit) {
+        final name? => QuantityUnit.values.asNameMap()[name],
+        null => null,
+      },
     );
   }
 
@@ -276,6 +281,7 @@ final class _Columns implements ColumnRepository {
           formula: Value(column.formula.isEmpty ? null : column.formula),
           groupCalc: Value(column.groupCalc.isEmpty ? null : column.groupCalc),
           calcCells: Value(encodeCalcCells(column.calcCells)),
+          quantityUnit: Value(column.quantityUnit?.name),
         ),
       );
 

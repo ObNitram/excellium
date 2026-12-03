@@ -3,6 +3,7 @@ import '../logic/cell_input.dart';
 import '../model/cell_value.dart';
 import '../model/column.dart';
 import '../model/ids.dart';
+import '../model/quantity_unit.dart';
 import '../model/row.dart';
 import '../model/sheet.dart';
 import '../model/style.dart';
@@ -603,11 +604,23 @@ final class WorkbookService {
   /// A value that makes no sense in the new type is erased. The whole operation
   /// is atomic: a column never holds values of another type. The values that
   /// become categories make up the categories of the column, in the order of
-  /// the rows.
+  /// the rows. A column that becomes a Quantity column takes the unit of
+  /// [unitOnBecomingQuantity]; one that stops being one keeps its unit, for the
+  /// next time.
   Future<void> changeColumnType(ColumnDef column, ColumnType type) =>
       _change(() async {
         if (column.type == type) return Future.value();
         return _store.transaction(() async {
+          final rows = await _store.rows.getRows(column.sheetId);
+          final stored = await _storedColumn(column);
+          final sourceUnit = stored.type == ColumnType.quantity
+              ? stored.quantityUnit
+              : null;
+          final targetUnit = type == ColumnType.quantity
+              ? unitOnBecomingQuantity(stored, [
+                  for (final row in rows) row[column.id],
+                ])
+              : null;
           await _updateColumn(
             column,
             (current) => current.copyWith(
@@ -616,14 +629,19 @@ final class WorkbookService {
                   ? (current.reference ?? const ReferenceConfig())
                   : null,
               clearReference: type != ColumnType.reference,
+              quantityUnit: targetUnit,
             ),
           );
-          final rows = await _store.rows.getRows(column.sheetId);
           final converted = <CellValue?>[];
           for (final row in rows) {
             final before = row[column.id];
             if (before == null) continue;
-            final after = convertCellValue(before, type);
+            final after = convertCellValue(
+              before,
+              type,
+              sourceUnit: sourceUnit,
+              targetUnit: targetUnit,
+            );
             converted.add(after);
             if (after != before) {
               await _store.rows.setCell(row.id, column.id, after);
@@ -633,13 +651,64 @@ final class WorkbookService {
         });
       });
 
+  /// Gives [unit] to a Quantity column. When the previous unit converts to it,
+  /// the values are converted (3 km become 3000 m), and so are the filters of
+  /// the saved views; otherwise (another dimension, bags and pieces) the
+  /// numbers stay as they are. Returns the unit the column had.
+  Future<QuantityUnit?> setQuantityUnit(ColumnDef column, QuantityUnit unit) =>
+      _change(
+        () => _store.transaction(() async {
+          final previous = (await _storedColumn(column)).quantityUnit;
+          if (previous == unit) return previous;
+          await _updateColumn(
+            column,
+            (current) => current.copyWith(quantityUnit: unit),
+          );
+          if (previous == null || !previous.convertsTo(unit)) return previous;
+          for (final row in await _store.rows.getRows(column.sheetId)) {
+            if (row[column.id] case NumberValue(:final number)) {
+              await _store.rows.setCell(
+                row.id,
+                column.id,
+                NumberValue(previous.convert(number, unit)),
+              );
+            }
+          }
+          for (final view in await _store.views.getViews(column.sheetId)) {
+            final converted = view.spec.withQuantityFilterConverted(
+              column.id,
+              previous,
+              unit,
+            );
+            if (converted != view.spec) {
+              await _store.views.updateView(view.copyWith(spec: converted));
+            }
+          }
+          return previous;
+        }),
+        changed: (previous) => previous != unit,
+      );
+
+  /// The column as it is stored; [column] if it no longer exists.
+  Future<ColumnDef> _storedColumn(ColumnDef column) async {
+    for (final current in await _store.columns.getColumns(column.sheetId)) {
+      if (current.id == column.id) return current;
+    }
+    return column;
+  }
+
   /// Returns the error if the input is rejected; the cell is then unchanged.
   Future<CellInputError?> enterText(
     SheetRow row,
     ColumnDef column,
     String input,
   ) async {
-    final result = parseCellInput(column.type, input);
+    final stored = await _storedColumn(column);
+    final result = parseCellInput(
+      stored.type,
+      input,
+      quantityUnit: stored.quantityUnit,
+    );
     switch (result) {
       case CellInputRejected(:final error):
         return error;

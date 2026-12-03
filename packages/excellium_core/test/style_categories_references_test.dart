@@ -64,6 +64,10 @@ void main() {
         TextAlignment.right,
       );
       expect(
+        resolveStyle(col('q', ColumnType.quantity, 0)).align,
+        TextAlignment.right,
+      );
+      expect(
         resolveStyle(col('b', ColumnType.boolean, 0)).align,
         TextAlignment.center,
       );

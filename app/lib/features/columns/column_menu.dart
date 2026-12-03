@@ -15,6 +15,7 @@ import '../workbook/workbook_providers.dart';
 import 'change_column_type.dart';
 import 'column_filter_editor.dart';
 import 'delete_column.dart';
+import 'quantity_unit_editor.dart';
 
 class ColumnMenu extends ConsumerStatefulWidget {
   const ColumnMenu({
@@ -159,7 +160,7 @@ class _ColumnMenuState extends ConsumerState<ColumnMenu> {
         _Action(
           icon: column.type.icon,
           labelPrefix: 'Type : ',
-          label: column.type.label,
+          label: columnTypeLabel(column),
           trailing: AppIcon(
             AppIcons.chevronDown,
             size: 10,
@@ -190,7 +191,7 @@ class _ColumnMenuState extends ConsumerState<ColumnMenu> {
 }
 
 /// Shared by the header and the edit bar. Picking a type applies it.
-class ColumnTypeList extends ConsumerWidget {
+class ColumnTypeList extends ConsumerStatefulWidget {
   const ColumnTypeList({
     super.key,
     required this.column,
@@ -208,18 +209,22 @@ class ColumnTypeList extends ConsumerWidget {
   /// Called once the type has changed and the panel is closed.
   final VoidCallback? after;
 
-  Future<void> _choose(
-    BuildContext context,
-    WidgetRef ref,
-    ColumnType type,
-  ) async {
+  @override
+  ConsumerState<ColumnTypeList> createState() => _ColumnTypeListState();
+}
+
+class _ColumnTypeListState extends ConsumerState<ColumnTypeList> {
+  /// Beside the list, so that the type and the unit are both in view.
+  final _quantityUnitPanel = PopoverController();
+
+  Future<void> _choose(ColumnType type) async {
     final selection = ref.read(selectionProvider.notifier);
-    if (type != column.type) {
-      await before?.call();
-      if (!context.mounted) return;
+    if (type != widget.column.type) {
+      await widget.before?.call();
+      if (!mounted) return;
       final changed = await changeColumnTypeAfterConfirmingLostValues(
         context,
-        column,
+        widget.column,
         type,
       );
       // The list stays open: another type can be picked.
@@ -227,36 +232,92 @@ class ColumnTypeList extends ConsumerWidget {
     }
     // A formula is entered in the edit bar: the column gets selected so that it
     // can be written right away.
-    if (type == ColumnType.formula) selection.selectColumn(column.id);
-    // A reference is configured right after: the panel stays open.
+    if (type == ColumnType.formula) selection.selectColumn(widget.column.id);
+    // A reference or a unit is configured right after: the panel stays open.
     if (type == ColumnType.reference) return;
-    close();
-    after?.call();
+    if (type == ColumnType.quantity) {
+      if (mounted) _quantityUnitPanel.toggle();
+      return;
+    }
+    widget.close();
+    widget.after?.call();
+  }
+
+  Widget _hint(ColumnType type) => Text(
+    type.hint,
+    style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
+  );
+
+  /// Opens the units beside the list, rather than below the types: the
+  /// picker is too tall to unfold there.
+  Widget _quantityItem() {
+    final isQuantity = widget.column.type == ColumnType.quantity;
+    final unit = widget.column.quantityUnit;
+    return Popover(
+      controller: _quantityUnitPanel,
+      width: quantityUnitPanelWidth,
+      opensBesideEnclosingPanel: true,
+      anchorBuilder: (context, toggle, isOpen) => PanelItem(
+        key: const Key('quantity-type-item'),
+        icon: ColumnType.quantity.icon,
+        label: ColumnType.quantity.label,
+        selected: isQuantity,
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (!isQuantity)
+              _hint(ColumnType.quantity)
+            else
+              Text(
+                unit?.symbol ?? 'Choisir l\'unité',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: unit == null ? AppColors.textMuted : AppColors.accent,
+                ),
+              ),
+            const SizedBox(width: 8),
+            AppIcon(
+              AppIcons.chevronRight,
+              size: 10,
+              color: isOpen || isQuantity
+                  ? AppColors.accent
+                  : AppColors.textMuted,
+            ),
+          ],
+        ),
+        onTap: isQuantity ? toggle : () => _choose(ColumnType.quantity),
+      ),
+      // Picking the unit ends the choice of the type: both panels close.
+      panelBuilder: (context, close) => QuantityUnitPanel(
+        column: widget.column,
+        close: () {
+          close();
+          widget.close();
+          widget.after?.call();
+        },
+      ),
+    );
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) => Column(
+  Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     mainAxisSize: MainAxisSize.min,
     children: [
       for (final type in ColumnType.values)
-        PanelItem(
-          icon: type.icon,
-          label: type.label,
-          selected: type == column.type,
-          trailing: type == column.type
-              ? null
-              : Text(
-                  type.hint,
-                  style: const TextStyle(
-                    fontSize: 12,
-                    color: AppColors.textMuted,
-                  ),
-                ),
-          onTap: () => _choose(context, ref, type),
-        ),
-      if (column.type == ColumnType.reference)
-        ReferenceConfigEditor(column: column),
+        if (type == ColumnType.quantity)
+          _quantityItem()
+        else
+          PanelItem(
+            icon: type.icon,
+            label: type.label,
+            selected: type == widget.column.type,
+            trailing: type == widget.column.type ? null : _hint(type),
+            onTap: () => _choose(type),
+          ),
+      if (widget.column.type == ColumnType.reference)
+        ReferenceConfigEditor(column: widget.column),
     ],
   );
 }

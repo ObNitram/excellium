@@ -22,12 +22,14 @@ AssistantTool filterRows(WorkbookToolContext context) => AssistantTool(
       ),
       'min': {
         'description':
-            'Number, percent, formula, date or duration column: the smallest '
+            'Number, percent, quantity, formula, date or duration column: the '
+            'smallest '
             'value shown, itself included.',
       },
       'max': {
         'description':
-            'Number, percent, formula, date or duration column: the largest '
+            'Number, percent, quantity, formula, date or duration column: the '
+            'largest '
             'value shown, itself included.',
       },
       'any_of': ToolSchema.array(
