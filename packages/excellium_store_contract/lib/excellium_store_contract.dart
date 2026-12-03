@@ -205,6 +205,11 @@ void runStoreContractTests(
           const NumberValue(1234.5),
           const NumberValue(-0.25),
           DateValue(2026, 12, 4),
+          EventValue.allDay(DateValue(2026, 12, 4), DateValue(2026, 12, 6)),
+          EventValue.timed(
+            DateTime(2026, 12, 4, 22, 15),
+            DateTime(2026, 12, 5, 1, 45),
+          ),
           const DurationValue(Duration(hours: 6, minutes: 30)),
           CategoryValue.single('En cours'),
           CategoryValue(['Design', 'Urgent']),

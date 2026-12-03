@@ -210,6 +210,39 @@ void main() {
       expect(sum.unit, FormulaUnit.number);
     });
 
+    test('un événement se compte, comme un texte, sans se calculer', () {
+      final sheet = SheetFormulas(
+        engine: engine,
+        columns: [
+          const ColumnDef(
+            id: ColumnId('Atelier'),
+            sheetId: sheetId,
+            position: 0,
+            name: 'Atelier',
+            type: ColumnType.event,
+          ),
+        ],
+        rows: [
+          row(0, {
+            'Atelier': EventValue.allDay(
+              DateValue(2026, 12, 4),
+              DateValue(2026, 12, 6),
+            ),
+          }),
+          row(1, {
+            'Atelier': EventValue.timed(
+              DateTime(2026, 12, 8, 9),
+              DateTime(2026, 12, 8, 11),
+            ),
+          }),
+          row(2, const {}),
+        ],
+      );
+
+      expect((sheet.evaluate('Nombre(Atelier)') as FormulaScalar).value, 2);
+      expect(sheet.evaluate('Somme(Atelier)'), isA<FormulaFailure>());
+    });
+
     test('une colonne sans nom se cite par sa lettre', () {
       final sheet = SheetFormulas(
         engine: engine,

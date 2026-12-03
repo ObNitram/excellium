@@ -40,7 +40,7 @@ void main() {
 
     final tasks = await service.createSheet(
       name: 'Tâches',
-      columnCount: 11,
+      columnCount: 12,
       rowCount: 3,
     );
     const types = [
@@ -55,6 +55,7 @@ void main() {
       ColumnType.reference,
       ColumnType.formula,
       ColumnType.quantity,
+      ColumnType.event,
     ];
     const names = [
       'Tâche',
@@ -68,6 +69,7 @@ void main() {
       'Responsable',
       'Double',
       'Distance',
+      'Atelier',
     ];
     for (final (index, type) in types.indexed) {
       var column = (await store.columns.getColumns(tasks.id))[index];
@@ -127,6 +129,16 @@ void main() {
     }
     await store.rows.setCell(rows[2].id, cols[1].id, const NumberValue(-3));
     await store.rows.setCell(rows[0].id, cols[10].id, const NumberValue(3.5));
+    await store.rows.setCell(
+      rows[0].id,
+      cols[11].id,
+      EventValue.timed(DateTime(2026, 12, 4, 9), DateTime(2026, 12, 4, 11, 30)),
+    );
+    await store.rows.setCell(
+      rows[1].id,
+      cols[11].id,
+      EventValue.allDay(DateValue(2026, 12, 7), DateValue(2026, 12, 9)),
+    );
     await service.styleCell(
       rows[0],
       cols[0],
@@ -156,6 +168,7 @@ void main() {
             cols[7].id: const BoolIs(true),
             cols[8].id: ReferenceAnyOf([people[1].id]),
             cols[10].id: const NumberRange(max: 5),
+            cols[11].id: DateRange(to: DateValue(2026, 12, 31)),
           },
         ),
         hiddenColumnIds: [cols[2].id],
@@ -643,6 +656,7 @@ void main() {
         columns[7].id,
         columns[8].id,
         columns[10].id,
+        columns[11].id,
       });
       expect(
         view.spec.query.filters[columns[8].id],
