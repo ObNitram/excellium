@@ -345,54 +345,69 @@ class _DayHeader extends StatelessWidget {
   final bool isToday;
   final bool isLast;
 
+  /// Below it, the name of the day gives way to its number.
+  static const double _narrowestWithItsName = 56;
+
   @override
-  Widget build(BuildContext context) => LinedBox(
-    height: _CalendarWeekState._headerHeight,
-    padding: const EdgeInsets.symmetric(horizontal: 8),
-    alignment: Alignment.centerLeft,
-    edges: [
-      Edges(
-        // Light lines between the days, dark at the edge.
-        right: Line(isLast ? AppColors.headerLine : AppColors.gridLine),
-        bottom: const Line(AppColors.headerLine),
+  Widget build(BuildContext context) {
+    final number = Container(
+      constraints: const BoxConstraints(minWidth: 22),
+      height: 22,
+      alignment: Alignment.center,
+      padding: const EdgeInsets.symmetric(horizontal: 5),
+      decoration: BoxDecoration(
+        color: isToday ? AppColors.accent : null,
+        borderRadius: BorderRadius.circular(11),
       ),
-    ],
-    child: Semantics(
-      label: formatCell(day, ColumnType.date),
-      excludeSemantics: true,
-      child: Row(
-        children: [
-          Text(
-            weekday,
-            style: const TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w600,
-              color: AppColors.textSubtle,
-            ),
-          ),
-          const SizedBox(width: 6),
-          Container(
-            constraints: const BoxConstraints(minWidth: 22),
-            height: 22,
-            alignment: Alignment.center,
-            padding: const EdgeInsets.symmetric(horizontal: 5),
-            decoration: BoxDecoration(
-              color: isToday ? AppColors.accent : null,
-              borderRadius: BorderRadius.circular(11),
-            ),
-            child: Text(
-              '${day.date.day}',
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-                color: isToday ? Colors.white : AppColors.text,
-              ),
-            ),
-          ),
-        ],
+      child: Text(
+        '${day.date.day}',
+        style: TextStyle(
+          fontSize: 12,
+          fontWeight: FontWeight.w600,
+          color: isToday ? Colors.white : AppColors.text,
+        ),
       ),
-    ),
-  );
+    );
+    return LinedBox(
+      height: _CalendarWeekState._headerHeight,
+      padding: const EdgeInsets.symmetric(horizontal: 8),
+      alignment: Alignment.centerLeft,
+      edges: [
+        Edges(
+          // Light lines between the days, dark at the edge.
+          right: Line(isLast ? AppColors.headerLine : AppColors.gridLine),
+          bottom: const Line(AppColors.headerLine),
+        ),
+      ],
+      child: Semantics(
+        label: formatCell(day, ColumnType.date),
+        excludeSemantics: true,
+        child: LayoutBuilder(
+          builder: (context, box) => box.maxWidth < _narrowestWithItsName
+              ? FittedBox(fit: BoxFit.scaleDown, child: number)
+              : Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        weekday,
+                        maxLines: 1,
+                        softWrap: false,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.textSubtle,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    number,
+                  ],
+                ),
+        ),
+      ),
+    );
+  }
 }
 
 /// The left column, in front of the band of the whole days.

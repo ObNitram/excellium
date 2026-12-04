@@ -256,6 +256,21 @@ void main() {
       );
       expect(find.text('01:00').hitTestable(), findsNothing);
     });
+
+    testWidgets('à l\'étroit, l\'en-tête passe à la ligne et chaque jour '
+        'garde son numéro, sans déborder', (tester) async {
+      await openDecember(tester, size: const Size(400, 900));
+      await tester.tap(find.text('Semaine'));
+      await tester.pumpAndSettle();
+
+      expect(
+        tester.getTopLeft(find.text('Aujourd\'hui')).dy,
+        greaterThan(
+          tester.getBottomLeft(find.byTooltip('Semaine précédente')).dy,
+        ),
+      );
+      expect(find.text('30').hitTestable(), findsOne);
+    });
   });
 
   group('déplacer', () {

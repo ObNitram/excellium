@@ -114,6 +114,29 @@ void main() {
       expect(exact.map((bar) => bar.continuesAfter), [false, false]);
     });
 
+    test('une ligne commencée le lundi d\'une semaine passée continue, comme '
+        'une ligne qui finit le dimanche d\'une semaine suivante', () {
+      final fromMonday = item(
+        0,
+        EventValue.allDay(DateValue(2026, 11, 23), DateValue(2026, 12, 2)),
+      );
+      final toSunday = item(
+        1,
+        EventValue.allDay(DateValue(2026, 11, 25), DateValue(2026, 12, 6)),
+      );
+
+      final previousWeek = weekBars([
+        fromMonday,
+        toSunday,
+      ], DateValue(2026, 11, 23));
+      expect(previousWeek.map((bar) => bar.continuesBefore), [false, false]);
+      expect(previousWeek.map((bar) => bar.continuesAfter), [true, true]);
+
+      final thisWeek = weekBars([fromMonday, toSunday], monday);
+      expect(thisWeek.map((bar) => bar.continuesBefore), [true, true]);
+      expect(thisWeek.map((bar) => bar.continuesAfter), [false, false]);
+    });
+
     test('tout tient : rien n\'est annoncé', () {
       final bars = weekBars([item(0, days(2, 4)), item(1, days(3, 3))], monday);
 
@@ -392,6 +415,20 @@ void main() {
         ),
       );
     });
+  });
+
+  test('une borne laissée à son jour ne change pas, même à moins '
+      'd\'un quart d\'heure de l\'autre', () {
+    final short = hours(3, 9, 0, 9, 5);
+    final moment = hours(3, 9, 0, 9, 0);
+    final sameDay = DateValue(2026, 12, 3);
+    for (final period in [short, moment]) {
+      expect(endingOn(period, sameDay), period);
+      expect(startingOn(period, sameDay), period);
+    }
+    // Held back by the other bound, it stays on its own day.
+    expect(endingOn(short, DateValue(2026, 11, 30)), short);
+    expect(startingOn(short, DateValue(2026, 12, 6)), short);
   });
 
   group('période affichée', () {

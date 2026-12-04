@@ -273,6 +273,13 @@ DateValue? _parseDate(String input) {
 CellInputResult _parseEvent(String text) {
   final iso = EventValue.tryParseIso(text);
   if (iso != null) return CellInputOk(iso);
+  final isoBounds = text.split('/');
+  final readsWithSwappedIsoBounds =
+      isoBounds.length == 2 &&
+      EventValue.tryParseIso('${isoBounds[1]}/${isoBounds[0]}') != null;
+  if (readsWithSwappedIsoBounds) {
+    return const CellInputRejected(CellInputError.eventEndsBeforeStart);
+  }
 
   final bounds = text
       .replaceFirst(RegExp(r'^du\s+', caseSensitive: false), '')

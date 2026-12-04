@@ -46,8 +46,10 @@ void main() {
   TimelinePeriodState period() =>
       container.read(timelinePeriodProvider(book.tasks.id).notifier);
 
-  Future<void> openTimeline(WidgetTester tester) async {
-    container = await pumpApp(tester, book.store);
+  Future<void> openTimeline(WidgetTester tester, {Size? size}) async {
+    container = size == null
+        ? await pumpApp(tester, book.store)
+        : await pumpApp(tester, book.store, size: size);
     await tester.tap(find.text('Tâches'));
     await tester.pumpAndSettle();
     await tester.tap(find.textContaining('Affichage : '));
@@ -187,6 +189,20 @@ void main() {
       expect(find.byTooltip('Aller au 02/12/2026'), findsOne);
     });
 
+    testWidgets('à l\'étroit, l\'en-tête passe à la ligne sans déborder', (
+      tester,
+    ) async {
+      await openTimeline(tester, size: const Size(400, 900));
+
+      expect(
+        tester.getTopLeft(find.text('Aujourd\'hui')).dy,
+        greaterThan(
+          tester.getBottomLeft(find.byTooltip('Période précédente')).dy,
+        ),
+      );
+      expect(find.text('Semaines').hitTestable(), findsOne);
+    });
+
     testWidgets('les échelles, les flèches et « Aujourd\'hui »', (
       tester,
     ) async {
@@ -302,6 +318,90 @@ void main() {
       expect(await due(0), days(4, 4));
     });
 
+    testWidgets('le bord gauche tiré avant la période garde la fin', (
+      tester,
+    ) async {
+      await openTwoWeeks(tester);
+      final width = dayWidth(tester);
+      final from = tester.getCenter(startOf('Maquette'));
+
+      // 29 November is the first day out of the range, 28 November the next.
+      final gesture = await tester.startGesture(
+        from,
+        kind: PointerDeviceKind.mouse,
+      );
+      await tester.pump();
+      for (final shift in [1, 3, 4]) {
+        await gesture.moveTo(from - Offset(shift * width, 0));
+        await tester.pump();
+      }
+      await gesture.up();
+      await tester.pumpAndSettle();
+
+      expect(
+        await due(0),
+        EventValue.allDay(DateValue(2026, 11, 28), DateValue(2026, 12, 4)),
+      );
+    });
+
+    testWidgets('le bord droit tiré après la période y emmène la fin', (
+      tester,
+    ) async {
+      await openTwoWeeks(tester);
+
+      await drag(
+        tester,
+        tester.getCenter(endOf('Maquette')),
+        Offset(12 * dayWidth(tester), 0),
+      );
+
+      expect(await due(0), days(2, 16));
+    });
+
+    testWidgets('une barre glissée hors de la période y va, et sa flèche la '
+        'suit', (tester) async {
+      await openTwoWeeks(tester);
+
+      await drag(
+        tester,
+        tester.getCenter(bar('Maquette')),
+        Offset(-7 * dayWidth(tester), 0),
+      );
+
+      expect(
+        await due(0),
+        EventValue.allDay(DateValue(2026, 11, 25), DateValue(2026, 11, 27)),
+      );
+      expect(bar('Maquette'), findsNothing);
+      expect(find.byTooltip('Aller au 25/11/2026'), findsOne);
+
+      await undo(tester);
+      expect(await due(0), days(2, 4));
+      expect(bar('Maquette'), findsOne);
+    });
+
+    testWidgets('sortie puis revenue dans la période, une barre se dépose '
+        'là où elle revient', (tester) async {
+      await openTwoWeeks(tester);
+      final width = dayWidth(tester);
+      final from = tester.getCenter(bar('Maquette'));
+
+      final gesture = await tester.startGesture(
+        from,
+        kind: PointerDeviceKind.mouse,
+      );
+      await tester.pump();
+      for (final shift in [-3, -7, -2, 1]) {
+        await gesture.moveTo(from + Offset(shift * width, 0));
+        await tester.pump();
+      }
+      await gesture.up();
+      await tester.pumpAndSettle();
+
+      expect(await due(0), days(3, 5));
+      expect(find.text('3 – 5 déc.'), findsOne);
+    });
+
     testWidgets('le début d\'une ligne à heure garde son heure', (
       tester,
     ) async {
@@ -365,6 +465,23 @@ void main() {
 
       await drag(tester, milestone.center, Offset(dayWidth(tester), 0));
       expect(await due(0), DateValue(2026, 12, 3));
+    });
+
+    testWidgets('un jalon glissé hors de la période y va', (tester) async {
+      await book.service.changeColumnType(
+        await book.column('Échéance'),
+        ColumnType.date,
+      );
+      await openTwoWeeks(tester);
+
+      await drag(
+        tester,
+        tester.getCenter(bar('Maquette')),
+        Offset(-3 * dayWidth(tester), 0),
+      );
+
+      expect(await due(0), DateValue(2026, 11, 29));
+      expect(find.byTooltip('Aller au 29/11/2026'), findsOne);
     });
   });
 
