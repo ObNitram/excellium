@@ -206,6 +206,25 @@ final rowGroupsProvider = Provider.family<List<RowGroup>?, SheetId>((
   );
 });
 
+/// The rows in the order the grid shows them: by group, without those of the
+/// collapsed groups, when the view groups them.
+final displayedRowsProvider = Provider.family<List<SheetRow>, SheetId>((
+  ref,
+  sheetId,
+) {
+  final column = ref.watch(groupColumnProvider(sheetId));
+  final groups = ref.watch(rowGroupsProvider(sheetId));
+  if (column == null || groups == null) {
+    return ref.watch(visibleRowsProvider(sheetId));
+  }
+  final collapsed = ref.watch(collapsedGroupsProvider);
+  return [
+    for (final group in groups)
+      if (!collapsed.contains(CollapsedGroups.idOf(column, group)))
+        ...group.rows,
+  ];
+});
+
 /// Identified by column and group key. Display state, only kept for the
 /// session.
 final collapsedGroupsProvider = NotifierProvider<CollapsedGroups, Set<String>>(
