@@ -59,8 +59,10 @@ Future<void> writeWorkbook(
     }
     // A sheet always has at least one column.
     if (source.columns.isEmpty) await store.columns.addColumn(sheet.id);
+    // The rows are written with their cells further down, once the columns
+    // are complete; their identifiers are needed before, for references.
     for (final row in source.rows) {
-      rowIds[row.id] = (await store.rows.addRow(sheet.id)).id;
+      rowIds[row.id] = RowId(newId());
     }
   }
 
@@ -109,35 +111,40 @@ Future<void> writeWorkbook(
       );
     }
 
-    for (final row in source.rows) {
-      final rowId = rowIds[row.id]!;
-      if (row.height case final height?) {
-        await store.rows.setRowHeight(
-          rowId,
-          height.clamp(SheetRow.minHeight, SheetRow.maxHeight).toDouble(),
-        );
-      }
-      for (final MapEntry(key: columnId, value: cell) in row.cells.entries) {
-        final column = columns[columnId];
-        if (column == null) continue;
-        final value = switch (cell) {
-          ReferenceValue(:final rowIds) => switch (rows(rowIds).toList()) {
-            [] => null,
-            final ids => ReferenceValue(ids),
-          },
-          _ => cell,
-        };
-        if (value == null || !value.fits(column.type)) continue;
-        await store.rows.setCell(rowId, column.id, value);
-      }
-      for (final MapEntry(key: columnId, value: style) in row.styles.entries) {
-        final column = columns[columnId];
-        if (column == null || style.isEmpty) continue;
-        await store.rows.setCellStyle(rowId, column.id, style);
-      }
-    }
-
+    CellValue? translated(CellValue cell) => switch (cell) {
+      ReferenceValue(:final rowIds) => switch (rows(rowIds).toList()) {
+        [] => null,
+        final ids => ReferenceValue(ids),
+      },
+      _ => cell,
+    };
     final sheetId = sheetIds[source.sheet.id]!;
+    await store.rows.addRows(sheetId, [
+      for (final row in source.rows)
+        SheetRow(
+          id: rowIds[row.id]!,
+          sheetId: sheetId,
+          position: row.position,
+          height: row.height
+              ?.clamp(SheetRow.minHeight, SheetRow.maxHeight)
+              .toDouble(),
+          cells: {
+            for (final MapEntry(key: columnId, value: cell)
+                in row.cells.entries)
+              if (columns[columnId] case final column?)
+                if (translated(cell) case final value?
+                    when value.fits(column.type))
+                  column.id: value,
+          },
+          styles: {
+            for (final MapEntry(key: columnId, value: style)
+                in row.styles.entries)
+              if (columns[columnId] case final column? when !style.isEmpty)
+                column.id: style,
+          },
+        ),
+    ]);
+
     for (final view in source.views) {
       final spec = view.spec;
       await store.views.createView(
