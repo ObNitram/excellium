@@ -40,9 +40,12 @@ sealed class _TableListItem {
 }
 
 final class _RowItem extends _TableListItem {
-  const _RowItem(this.row);
+  const _RowItem(this.row, [this.group]);
 
   final SheetRow row;
+
+  /// A row of several groups (multiple categories) is shown in each.
+  final RowGroup? group;
 }
 
 final class _GroupItem extends _TableListItem {
@@ -167,7 +170,7 @@ class _SheetGridState extends ConsumerState<SheetGrid> {
           if (!collapsed.contains(
             CollapsedGroups.idOf(groupColumn, group),
           )) ...[
-            for (final row in group.rows) _RowItem(row),
+            for (final row in group.rows) _RowItem(row, group),
             if (!group.hasNoValue) _GroupAddItem(group),
           ],
         ]
@@ -193,6 +196,17 @@ class _SheetGridState extends ConsumerState<SheetGrid> {
         index >= 0 &&
         index < columns.length &&
         wholeColumnIds.contains(columns[index].id);
+
+    // A row keeps its element, and the field being typed in keeps its focus,
+    // when the save moves the row (a sorted column, a filter).
+    Key keyOf(_TableListItem item) => switch (item) {
+      _RowItem(:final row, :final group) => ValueKey((group?.key, row.id)),
+      _GroupItem(:final group) => ValueKey(('group', group.key)),
+      _GroupAddItem(:final group) => ValueKey(('add', group.key)),
+    };
+    final indexOfKey = {
+      for (final (index, item) in items.indexed) keyOf(item): index,
+    };
 
     double extentOf(_TableListItem item) => switch (item) {
       _RowItem(:final row) => heightOf(row),
@@ -270,7 +284,7 @@ class _SheetGridState extends ConsumerState<SheetGrid> {
       );
     }
 
-    Widget buildItem(int index) {
+    Widget buildItemContent(int index) {
       final item = items[index];
       switch (item) {
         case _GroupItem(:final group, :final first):
@@ -332,6 +346,9 @@ class _SheetGridState extends ConsumerState<SheetGrid> {
           );
       }
     }
+
+    Widget buildItem(int index) =>
+        KeyedSubtree(key: keyOf(items[index]), child: buildItemContent(index));
 
     // The horizontal bar runs below the calc cells too: they scroll with the
     // table.
@@ -406,6 +423,8 @@ class _SheetGridState extends ConsumerState<SheetGrid> {
                                 itemCount: items.length,
                                 itemExtentBuilder: (index, _) =>
                                     extentOf(items[index]),
+                                findChildIndexCallback: (key) =>
+                                    indexOfKey[key],
                                 itemBuilder: (context, index) =>
                                     buildItem(index),
                               ),
