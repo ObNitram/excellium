@@ -87,6 +87,9 @@ class _CellFieldState extends ConsumerState<CellField> {
         // Getting focus back, after a menu, leaves the cursor where it was.
         // When needed, [CellEntry] selects the text.
         selectAllOnFocus: false,
+        // Enter keeps the focus: the next row takes it at the next frame, and
+        // nothing typed in between is lost.
+        onEditingComplete: () {},
         onSubmitted: (_) => _entry.submit(widget.cell, _focus),
       ),
     );
