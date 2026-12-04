@@ -1,5 +1,6 @@
 import '../logic/categories.dart';
 import '../logic/cell_input.dart';
+import '../logic/formulas.dart';
 import '../model/cell_value.dart';
 import '../model/column.dart';
 import '../model/ids.dart';
@@ -9,6 +10,7 @@ import '../model/sheet.dart';
 import '../model/style.dart';
 import '../model/view.dart';
 import '../model/workbook_content.dart';
+import '../ports/formula.dart';
 import '../ports/store.dart';
 import 'undo_history.dart';
 import 'workbook_exchange.dart';
@@ -16,12 +18,18 @@ import 'workbook_exchange.dart';
 /// The rules that chain several storage operations. The interface never calls
 /// the repositories directly for these actions.
 final class WorkbookService {
-  WorkbookService(ExcelliumStore store, {UndoHistory? history})
-    : _store = store,
-      history = history ?? UndoHistory(store);
+  /// Without [formulaEngine], renaming a column leaves the formulas that cite
+  /// it as they are.
+  WorkbookService(
+    ExcelliumStore store, {
+    UndoHistory? history,
+    this._formulaEngine,
+  }) : _store = store,
+       history = history ?? UndoHistory(store);
 
   final ExcelliumStore _store;
   final UndoHistory history;
+  final FormulaEngine? _formulaEngine;
 
   /// An action that calls another one is recorded only once.
   int _nestedChangeDepth = 0;
@@ -162,10 +170,20 @@ final class WorkbookService {
 
   /// An empty name is rejected. In that case, or if the name is unchanged, the
   /// history is left untouched.
-  Future<void> renameSheet(Sheet sheet, String name) async {
+  /// Returns `false`, without changing anything, if [name] is empty, is the
+  /// name of the sheet already, or is that of another sheet, whatever its
+  /// capitals: two tabs, or two linked sheets, would read the same.
+  Future<bool> renameSheet(Sheet sheet, String name) async {
     final trimmed = name.trim();
-    if (trimmed.isEmpty || trimmed == sheet.name) return;
+    if (trimmed.isEmpty || trimmed == sheet.name) return false;
+    final taken = (await _store.sheets.getSheets()).any(
+      (other) =>
+          other.id != sheet.id &&
+          other.name.toLowerCase() == trimmed.toLowerCase(),
+    );
+    if (taken) return false;
     await _change(() => _store.sheets.renameSheet(sheet.id, trimmed));
+    return true;
   }
 
   /// Reference columns of other sheets that targeted it lose their linked sheet
@@ -345,8 +363,7 @@ final class WorkbookService {
         await _addCategoriesOf(columns[columnId]!, [value]);
         await _store.rows.setCell(target.id, columnId, value);
       }
-      return (await _store.rows.getRows(sheetId))
-          .firstWhere((row) => row.id == target!.id);
+      return target.copyWith(cells: {...target.cells, ...values});
     });
   });
 
@@ -485,30 +502,65 @@ final class WorkbookService {
 
   /// An empty name restores the letter. If the name is unchanged, the history
   /// is left untouched.
+  /// The formulas, group calcs and calc cells of the sheet that cite the
+  /// column take its new name.
   Future<void> renameColumn(ColumnDef column, String name) async {
     final trimmed = name.trim();
     if (trimmed == column.name) return;
     await _change(
-      () => _updateColumn(column, (current) => current.copyWith(name: trimmed)),
+      () => _store.transaction(() async {
+        await _updateColumn(
+          column,
+          (current) => current.copyWith(name: trimmed),
+        );
+        final engine = _formulaEngine;
+        // Without a name, the column is cited by its letter, which stays.
+        if (engine == null || column.name.trim().isEmpty) return;
+        String renamed(String formula) =>
+            engine.renameColumn(formula, from: column.name, to: trimmed);
+        String renamedCalc(String content) {
+          final prefix = content.indexOf(calcPrefix);
+          if (prefix < 0 || content.substring(0, prefix).trim().isNotEmpty) {
+            return content;
+          }
+          return content.substring(0, prefix + calcPrefix.length) +
+              renamed(content.substring(prefix + calcPrefix.length));
+        }
+
+        for (final other in await _store.columns.getColumns(column.sheetId)) {
+          final updated = other.copyWith(
+            formula: renamed(other.formula),
+            groupCalc: renamedCalc(other.groupCalc),
+            calcCells: {
+              for (final MapEntry(:key, :value) in other.calcCells.entries)
+                key: renamedCalc(value),
+            },
+          );
+          if (updated != other) await _store.columns.updateColumn(updated);
+        }
+      }),
     );
   }
 
-  Future<void> resizeColumn(ColumnDef column, double width) => _change(
-    () => _updateColumn(
-      column,
-      (current) => current.copyWith(
-        width: width.clamp(ColumnDef.minWidth, ColumnDef.maxWidth).toDouble(),
-      ),
-    ),
-  );
+  Future<void> resizeColumn(ColumnDef column, double width) async {
+    final clamped = width
+        .clamp(ColumnDef.minWidth, ColumnDef.maxWidth)
+        .toDouble();
+    if (clamped == column.width) return;
+    await _change(
+      () =>
+          _updateColumn(column, (current) => current.copyWith(width: clamped)),
+    );
+  }
 
   /// `null` restores the default height.
-  Future<void> resizeRow(SheetRow row, double? height) => _change(
-    () => _store.rows.setRowHeight(
-      row.id,
-      height?.clamp(SheetRow.minHeight, SheetRow.maxHeight).toDouble(),
-    ),
-  );
+  Future<void> resizeRow(SheetRow row, double? height) async {
+    final clamped = height
+        ?.clamp(SheetRow.minHeight, SheetRow.maxHeight)
+        .toDouble();
+    if (clamped == row.height) return;
+    await _change(() => _store.rows.setRowHeight(row.id, clamped));
+  }
 
   /// Cells that had an individual setting for these properties lose it: the
   /// setting of the column applies everywhere.
@@ -657,8 +709,15 @@ final class WorkbookService {
     ColumnType type,
   ) => _change(
     () => _store.transaction(() async {
+      // Converting a column only writes its own cells: the rows read once
+      // stay valid for the other columns of the sheet.
+      final rowsBySheet = <SheetId, List<SheetRow>>{};
       for (final column in columns) {
-        await changeColumnType(column, type);
+        if (column.type == type) continue;
+        final rows = rowsBySheet[column.sheetId] ??= await _store.rows.getRows(
+          column.sheetId,
+        );
+        await _convertColumn(column, type, rows);
       }
     }),
   );
@@ -669,49 +728,68 @@ final class WorkbookService {
   /// the rows. A column that becomes a Quantity column takes the unit of
   /// [unitOnBecomingQuantity]; one that stops being one keeps its unit, for the
   /// next time.
-  Future<void> changeColumnType(ColumnDef column, ColumnType type) =>
-      _change(() async {
-        if (column.type == type) return Future.value();
-        return _store.transaction(() async {
-          final rows = await _store.rows.getRows(column.sheetId);
-          final stored = await _storedColumn(column);
-          final sourceUnit = stored.type == ColumnType.quantity
-              ? stored.quantityUnit
-              : null;
-          final targetUnit = type == ColumnType.quantity
-              ? unitOnBecomingQuantity(stored, [
-                  for (final row in rows) row[column.id],
-                ])
-              : null;
-          await _updateColumn(
-            column,
-            (current) => current.copyWith(
-              type: type,
-              reference: type == ColumnType.reference
-                  ? (current.reference ?? const ReferenceConfig())
-                  : null,
-              clearReference: type != ColumnType.reference,
-              quantityUnit: targetUnit,
-            ),
-          );
-          final converted = <CellValue?>[];
-          for (final row in rows) {
-            final before = row[column.id];
-            if (before == null) continue;
-            final after = convertCellValue(
-              before,
-              type,
-              sourceUnit: sourceUnit,
-              targetUnit: targetUnit,
-            );
-            converted.add(after);
-            if (after != before) {
-              await _store.rows.setCell(row.id, column.id, after);
-            }
-          }
-          await _addCategoriesOf(column, converted);
-        });
-      });
+  Future<void> changeColumnType(ColumnDef column, ColumnType type) async {
+    if (column.type == type) return;
+    await _change(
+      () => _store.transaction(
+        () async => _convertColumn(
+          column,
+          type,
+          await _store.rows.getRows(column.sheetId),
+        ),
+      ),
+    );
+  }
+
+  /// [rows] are the rows of the sheet of [column], as they are stored.
+  Future<void> _convertColumn(
+    ColumnDef column,
+    ColumnType type,
+    List<SheetRow> rows,
+  ) async {
+    final stored = await _storedColumn(column);
+    final sourceUnit = stored.type == ColumnType.quantity
+        ? stored.quantityUnit
+        : null;
+    final targetUnit = type == ColumnType.quantity
+        ? unitOnBecomingQuantity(stored, [
+            for (final row in rows) row[column.id],
+          ])
+        : null;
+    await _updateColumn(
+      column,
+      (current) => current.copyWith(
+        type: type,
+        reference: type == ColumnType.reference
+            ? (current.reference ?? const ReferenceConfig())
+            : null,
+        clearReference: type != ColumnType.reference,
+        quantityUnit: targetUnit,
+      ),
+    );
+    for (final view in await _store.views.getViews(column.sheetId)) {
+      final cleaned = view.spec.withFilterFitting(column.id, type);
+      if (cleaned != view.spec) {
+        await _store.views.updateView(view.copyWith(spec: cleaned));
+      }
+    }
+    final converted = <CellValue?>[];
+    for (final row in rows) {
+      final before = row[column.id];
+      if (before == null) continue;
+      final after = convertCellValue(
+        before,
+        type,
+        sourceUnit: sourceUnit,
+        targetUnit: targetUnit,
+      );
+      converted.add(after);
+      if (after != before) {
+        await _store.rows.setCell(row.id, column.id, after);
+      }
+    }
+    await _addCategoriesOf(column, converted);
+  }
 
   /// Gives [unit] to a Quantity column. When the previous unit converts to it,
   /// the values are converted (3 km become 3000 m), and so are the filters of

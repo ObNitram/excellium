@@ -40,9 +40,12 @@ sealed class _TableListItem {
 }
 
 final class _RowItem extends _TableListItem {
-  const _RowItem(this.row);
+  const _RowItem(this.row, [this.group]);
 
   final SheetRow row;
+
+  /// A row of several groups (multiple categories) is shown in each.
+  final RowGroup? group;
 }
 
 final class _GroupItem extends _TableListItem {
@@ -59,10 +62,6 @@ final class _GroupAddItem extends _TableListItem {
 }
 
 /// The button that adds a row, or a message.
-final class _TailItem extends _TableListItem {
-  const _TailItem();
-}
-
 class _SheetGridState extends ConsumerState<SheetGrid> {
   // The table and the calc cells scroll together horizontally, so that each
   // calc cell stays below its column.
@@ -171,13 +170,12 @@ class _SheetGridState extends ConsumerState<SheetGrid> {
           if (!collapsed.contains(
             CollapsedGroups.idOf(groupColumn, group),
           )) ...[
-            for (final row in group.rows) _RowItem(row),
+            for (final row in group.rows) _RowItem(row, group),
             if (!group.hasNoValue) _GroupAddItem(group),
           ],
         ]
       else
         for (final row in rows) _RowItem(row),
-      const _TailItem(),
     ];
 
     final wholeRowIds = selection?.wholeRowIds ?? const <RowId>{};
@@ -199,12 +197,22 @@ class _SheetGridState extends ConsumerState<SheetGrid> {
         index < columns.length &&
         wholeColumnIds.contains(columns[index].id);
 
+    // A row keeps its element, and the field being typed in keeps its focus,
+    // when the save moves the row (a sorted column, a filter).
+    Key keyOf(_TableListItem item) => switch (item) {
+      _RowItem(:final row, :final group) => ValueKey((group?.key, row.id)),
+      _GroupItem(:final group) => ValueKey(('group', group.key)),
+      _GroupAddItem(:final group) => ValueKey(('add', group.key)),
+    };
+    final indexOfKey = {
+      for (final (index, item) in items.indexed) keyOf(item): index,
+    };
+
     double extentOf(_TableListItem item) => switch (item) {
       _RowItem(:final row) => heightOf(row),
       _GroupItem(:final first) =>
         (first ? 0 : snap(GroupHeader.gap)) + snap(GroupHeader.height),
       _GroupAddItem() => snap(GroupAddRow.height),
-      _TailItem() => 0,
     };
 
     if (ref.watch(rowToRevealProvider) case final rowId?) {
@@ -242,12 +250,6 @@ class _SheetGridState extends ConsumerState<SheetGrid> {
         final rowHeight = height;
         if (rowHeight == null) return;
         _bringRowIntoView(top, rowHeight);
-        // Rows are laid out as they come into view, and how far the list
-        // scrolls is only estimated until then: once there, the estimate is
-        // better, and the row is brought into view again if it was missed.
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted) _bringRowIntoView(top, rowHeight);
-        });
       });
     }
 
@@ -282,13 +284,9 @@ class _SheetGridState extends ConsumerState<SheetGrid> {
       );
     }
 
-    Widget buildItem(int index) {
+    Widget buildItemContent(int index) {
       final item = items[index];
       switch (item) {
-        case _TailItem():
-          // The end of the scrolling falls on a whole pixel too.
-          return PixelHeight(child: tail());
-
         case _GroupItem(:final group, :final first):
           return Align(
             alignment: Alignment.centerLeft,
@@ -348,6 +346,9 @@ class _SheetGridState extends ConsumerState<SheetGrid> {
           );
       }
     }
+
+    Widget buildItem(int index) =>
+        KeyedSubtree(key: keyOf(items[index]), child: buildItemContent(index));
 
     // The horizontal bar runs below the calc cells too: they scroll with the
     // table.
@@ -414,10 +415,23 @@ class _SheetGridState extends ConsumerState<SheetGrid> {
                                 ),
                             semanticChildCount: items.length,
                             slivers: [
-                              SliverList.builder(
+                              // Given the height of each item, the list jumps
+                              // straight to any offset: without them, it lays
+                              // out every row in between to find where it
+                              // lands, which froze a dragged scrollbar.
+                              SliverVariedExtentList.builder(
                                 itemCount: items.length,
+                                itemExtentBuilder: (index, _) =>
+                                    extentOf(items[index]),
+                                findChildIndexCallback: (key) =>
+                                    indexOfKey[key],
                                 itemBuilder: (context, index) =>
                                     buildItem(index),
+                              ),
+                              // The end of the scrolling falls on a whole
+                              // pixel too.
+                              SliverToBoxAdapter(
+                                child: PixelHeight(child: tail()),
                               ),
                             ],
                           ),

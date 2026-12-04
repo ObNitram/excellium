@@ -69,12 +69,11 @@ List<RowGroup> groupRows({
   final groups = <RowGroup>[];
 
   if (column.type == ColumnType.reference) {
-    final found = <RowId>[];
+    // In order of appearance.
+    final found = <RowId>{};
     for (final row in all) {
       if (row[column.id] case ReferenceValue(:final rowIds)) {
-        for (final id in rowIds) {
-          if (!found.contains(id)) found.add(id);
-        }
+        found.addAll(rowIds);
       }
     }
     final rank = {for (final (index, id) in referenceOrder.indexed) id: index};
@@ -85,24 +84,20 @@ List<RowGroup> groupRows({
         ..sort((a, b) => rank[a]!.compareTo(rank[b]!)),
       ...found.where((id) => !rank.containsKey(id)),
     ];
+    final rowsById = _rowsByKey(rows, column, ordered, (value) {
+      return value is ReferenceValue ? value.rowIds : const <RowId>[];
+    });
     for (final id in ordered) {
-      final members = [
-        for (final row in rows)
-          if (row[column.id] case ReferenceValue(:final rowIds)
-              when rowIds.contains(id))
-            row,
-      ];
+      final members = rowsById[id]!;
       if (members.isEmpty && hideEmpty) continue;
       groups.add(RowGroup(reference: id, rows: members));
     }
   } else {
+    final rowsByCategory = _rowsByKey(rows, column, column.options, (value) {
+      return value is CategoryValue ? value.categories : const <String>[];
+    });
     for (final category in column.options) {
-      final members = [
-        for (final row in rows)
-          if (row[column.id] case CategoryValue(:final categories)
-              when categories.contains(category))
-            row,
-      ];
+      final members = rowsByCategory[category]!;
       if (members.isEmpty && hideEmpty) continue;
       groups.add(RowGroup(category: category, rows: members));
     }
@@ -114,6 +109,28 @@ List<RowGroup> groupRows({
   ];
   if (none.isNotEmpty) groups.add(RowGroup(rows: none));
   return groups;
+}
+
+/// The rows of each key, in the order of [rows], in a single pass: a row
+/// whose cell cites a key twice is listed once. Keys outside [keys] are
+/// ignored.
+Map<K, List<SheetRow>> _rowsByKey<K>(
+  List<SheetRow> rows,
+  ColumnDef column,
+  Iterable<K> keys,
+  Iterable<K> Function(CellValue? value) keysOf,
+) {
+  final rowsByKey = {for (final key in keys) key: <SheetRow>[]};
+  for (final row in rows) {
+    for (final key in keysOf(row[column.id])) {
+      final members = rowsByKey[key];
+      if (members != null &&
+          (members.isEmpty || !identical(members.last, row))) {
+        members.add(row);
+      }
+    }
+  }
+  return rowsByKey;
 }
 
 /// The value of [column] once its row leaves the group [from] for [to]: the

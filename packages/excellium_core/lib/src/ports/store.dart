@@ -69,6 +69,12 @@ abstract interface class RowRepository {
   /// The row is placed last.
   Future<SheetRow> addRow(SheetId sheetId);
 
+  /// Adds [rows] after those of the sheet, in their order, each with its
+  /// identifier, height, cells and styles; their positions are ignored. Meant
+  /// for a whole sheet read from a file, written at once rather than cell by
+  /// cell.
+  Future<void> addRows(SheetId sheetId, List<SheetRow> rows);
+
   /// `null` empties the cell.
   Future<void> setCell(RowId rowId, ColumnId columnId, CellValue? value);
 

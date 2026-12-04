@@ -75,6 +75,10 @@ class ViewSpecNotifier extends Notifier<ViewSpec> {
   /// Meant for a deleted column.
   void forgetColumn(ColumnId columnId) => state = state.withoutColumn(columnId);
 
+  /// Meant for a column whose type changed.
+  void keepFilterFitting(ColumnId columnId, ColumnType type) =>
+      state = state.withFilterFitting(columnId, type);
+
   /// Meant for a deleted category.
   void forgetCategory(ColumnId columnId, String category) =>
       state = state.withoutCategory(columnId, category);
@@ -200,6 +204,25 @@ final rowGroupsProvider = Provider.family<List<RowGroup>?, SheetId>((
           .select((spec) => spec.query.activeFilters.isNotEmpty),
     ),
   );
+});
+
+/// The rows in the order the grid shows them: by group, without those of the
+/// collapsed groups, when the view groups them.
+final displayedRowsProvider = Provider.family<List<SheetRow>, SheetId>((
+  ref,
+  sheetId,
+) {
+  final column = ref.watch(groupColumnProvider(sheetId));
+  final groups = ref.watch(rowGroupsProvider(sheetId));
+  if (column == null || groups == null) {
+    return ref.watch(visibleRowsProvider(sheetId));
+  }
+  final collapsed = ref.watch(collapsedGroupsProvider);
+  return [
+    for (final group in groups)
+      if (!collapsed.contains(CollapsedGroups.idOf(column, group)))
+        ...group.rows,
+  ];
 });
 
 /// Identified by column and group key. Display state, only kept for the

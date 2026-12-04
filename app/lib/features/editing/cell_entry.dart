@@ -107,6 +107,22 @@ class CellEntry extends Notifier<CellInputError?> {
   /// the text stays for correction.
   Future<void> submit(SelectedCell cell, FocusNode field) async {
     final text = controller.text;
+    final accepted = parseCellInput(
+      cell.column.type,
+      text,
+      quantityUnit: cell.column.quantityUnit,
+    ) is CellInputOk;
+    final rows = ref.read(displayedRowsProvider(cell.row.sheetId));
+    final index = rows.indexWhere((row) => row.id == cell.row.id);
+    if (accepted && index >= 0 && index + 1 < rows.length) {
+      // Without waiting for the save, which takes long on a large sheet: the
+      // keys typed meanwhile go to the next row. Leaving the cell saves the
+      // input, as a click on another cell does.
+      ref
+          .read(selectionProvider.notifier)
+          .select(rows[index + 1].id, cell.column.id, edit: true);
+      return;
+    }
     final error = await ref
         .read(workbookServiceProvider)
         .enterText(cell.row, cell.column, text);
@@ -114,17 +130,9 @@ class CellEntry extends Notifier<CellInputError?> {
     if (error != null) {
       state = error;
       selectAll();
-    } else {
+    } else if (controller.text == text) {
       // Confirmed: leaving the cell must not save it a second time.
-      if (controller.text == text) _loadedText = text;
-      final rows = ref.read(visibleRowsProvider(cell.row.sheetId));
-      final index = rows.indexWhere((row) => row.id == cell.row.id);
-      if (index >= 0 && index + 1 < rows.length) {
-        ref
-            .read(selectionProvider.notifier)
-            .select(rows[index + 1].id, cell.column.id, edit: true);
-        return;
-      }
+      _loadedText = text;
     }
     field.requestFocus();
   }

@@ -106,6 +106,8 @@ Le langage : nombres (virgule décimale), noms de colonne (entre crochets s'ils 
 - **cases de calcul** sous la table : un texte, ou un calcul qui commence par `=` (`=Somme(Budget)`), sur toute la table ;
 - **lignes de regroupement** : même convention, mais chaque groupe calcule sur ses propres lignes.
 
+Renommer une colonne réécrit sous son nouveau nom les formules, les calculs de groupe et les cases de calcul de la feuille qui la citent.
+
 Fonctions fournies : `Somme`, `Moyenne`, `Min`, `Max`, `Nombre` (sur une colonne entière ; avec plusieurs colonnes, un résultat par colonne), `Arrondi` et `Abs` (ligne à ligne).
 
 ### Ajouter une fonction
@@ -336,6 +338,12 @@ Retélécharger les fichiers du stockage web après un changement de version de 
 
 ```bash
 cd app && dart run tool/web_storage.dart
+```
+
+Écrire un grand classeur, pour mesurer l'application sur beaucoup de lignes (ici 100 000 tâches sur 13 colonnes de tous les types, avec une formule, une référence et des vues enregistrées), puis l'ouvrir par Fichier → Ouvrir un fichier… :
+
+```bash
+cd app && dart run tool/large_workbook.dart 100000 /tmp/taches-100k.excellium
 ```
 
 ## Traits nets et échelle de l'écran
