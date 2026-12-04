@@ -98,6 +98,19 @@ void main() {
       expect((await store.sheets.getSheets()).last.name, 'Tâches');
     });
 
+    test(
+      'le nom d\'une autre feuille est refusé, majuscules comprises',
+      () async {
+        final others = (await store.sheets.getSheets()).first.name;
+        service.history.clear();
+
+        expect(await service.renameSheet(tasks, others.toUpperCase()), isFalse);
+        expect((await store.sheets.getSheets()).last.name, 'Tâches');
+        expect(service.history.canUndo, isFalse);
+        expect(await service.renameSheet(tasks, 'Projets'), isTrue);
+      },
+    );
+
     test('un nom vide ou identique ne touche pas à l\'historique', () async {
       // An undone change, which must still be redoable.
       service.history.clear();
