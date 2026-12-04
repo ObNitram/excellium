@@ -434,12 +434,11 @@ void main() {
     );
 
     test('resizeRow borne la hauteur', () async {
-      final first = (await rows())[0];
-      await service.resizeRow(first, 5);
+      await service.resizeRow((await rows())[0], 5);
       expect((await rows())[0].height, SheetRow.minHeight);
-      await service.resizeRow(first, 900);
+      await service.resizeRow((await rows())[0], 900);
       expect((await rows())[0].height, SheetRow.maxHeight);
-      await service.resizeRow(first, null);
+      await service.resizeRow((await rows())[0], null);
       expect((await rows())[0].height, isNull);
     });
 
