@@ -1,5 +1,6 @@
 import 'package:excellium_app/app/theme.dart';
 import 'package:excellium_app/features/editing/edit_bar.dart';
+import 'package:excellium_app/features/grid/grid_providers.dart';
 import 'package:excellium_app/features/styling/style_bar.dart';
 import 'package:excellium_app/features/views/view_providers.dart';
 import 'package:excellium_app/shared/name_field.dart';
@@ -100,6 +101,77 @@ void main() {
         field.controller.selection,
         const TextSelection(baseOffset: 0, extentOffset: 3),
       );
+    }, variant: desktop);
+
+    testWidgets('triée, la ligne qui change de place après Entrée laisse la '
+        'saisie prête dans la ligne affichée suivante', (tester) async {
+      // As with SQLite, the sheet read again after the save arrives a few
+      // frames after the selection has moved.
+      final container = await pumpApp(
+        tester,
+        book.store,
+        overrides: [
+          rowsProvider.overrideWith(
+            (ref, sheetId) => book.store.rows
+                .watchRows(sheetId)
+                .asyncMap(
+                  (rows) => Future.delayed(
+                    const Duration(milliseconds: 100),
+                    () => rows,
+                  ),
+                ),
+          ),
+        ],
+      );
+      await tester.tap(find.text('Tâches'));
+      await tester.pumpAndSettle();
+      // Budget ascending: Atelier client (600), Import CSV (850), Maquette.
+      container
+          .read(viewSpecProvider(book.tasks.id).notifier)
+          .toggleSort((await book.column('Budget')).id, ascending: true);
+      await tester.pumpAndSettle();
+      await click(tester, cell('B3'));
+
+      // Atelier client goes to the end, after Maquette.
+      tester.testTextInput.enterText('5000');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+
+      expect(editReference('Budget:2'), findsOneWidget);
+      expect(focusedField(tester)?.controller.text, '850');
+      tester.testTextInput.enterText('900');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(await book.cell(1, 'Budget'), const NumberValue(900));
+    }, variant: desktop);
+
+    testWidgets('regroupée, Entrée passe à la ligne affichée suivante, '
+        'jamais à celle d\'un groupe replié', (tester) async {
+      final container = await pumpApp(tester, book.store);
+      await tester.tap(find.text('Tâches'));
+      await tester.pumpAndSettle();
+      // À faire: Import CSV (row 2); En cours: Maquette (row 1); Terminé:
+      // Atelier client (row 3).
+      final statut = await book.column('Statut');
+      container
+          .read(viewSpecProvider(book.tasks.id).notifier)
+          .setGroupBy(statut.id);
+      await tester.pumpAndSettle();
+      await click(tester, cell('B2'));
+
+      tester.testTextInput.enterText('900');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(editReference('Budget:1'), findsOneWidget);
+
+      // With "En cours" collapsed, Import CSV is followed by Atelier client.
+      await tester.tap(find.text('En cours').first);
+      await tester.pumpAndSettle();
+      await click(tester, cell('B2'));
+      tester.testTextInput.enterText('950');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(editReference('Budget:3'), findsOneWidget);
     }, variant: desktop);
 
     testWidgets('le texte ne bouge pas quand la case passe en saisie', (

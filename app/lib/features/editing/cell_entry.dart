@@ -117,7 +117,7 @@ class CellEntry extends Notifier<CellInputError?> {
     } else {
       // Confirmed: leaving the cell must not save it a second time.
       if (controller.text == text) _loadedText = text;
-      final rows = ref.read(visibleRowsProvider(cell.row.sheetId));
+      final rows = ref.read(displayedRowsProvider(cell.row.sheetId));
       final index = rows.indexWhere((row) => row.id == cell.row.id);
       if (index >= 0 && index + 1 < rows.length) {
         ref

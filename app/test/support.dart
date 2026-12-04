@@ -13,6 +13,7 @@ import 'package:excellium_formula/excellium_formula.dart';
 import 'package:flutter/gestures.dart' show PointerDeviceKind, kSecondaryButton;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -206,6 +207,7 @@ Future<ProviderContainer> pumpApp(
   AssistantEngine? assistantEngine,
   ApiKeyStore? apiKeyStore,
   DateTime Function()? clock,
+  List<Override> overrides = const [],
 }) async {
   await tester.runAsync(loadAppFonts);
   // As main.dart does: the session starts on the last choice.
@@ -227,6 +229,7 @@ Future<ProviderContainer> pumpApp(
           assistantEngineProvider.overrideWithValue(assistantEngine),
         if (fileDialogs != null)
           fileDialogsProvider.overrideWithValue(fileDialogs),
+        ...overrides,
       ],
       child: const ExcelliumApp(),
     ),
