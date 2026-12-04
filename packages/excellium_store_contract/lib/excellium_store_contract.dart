@@ -199,6 +199,33 @@ void runStoreContractTests(
         expect(rows.every((r) => r.isEmpty), isTrue);
       });
 
+      test('des lignes ajoutées d\'un coup suivent les autres, avec leurs '
+          'identifiants, hauteurs, cases et styles', () async {
+        final first = await store.rows.addRow(sheet.id);
+        const bold = CellStyle(bold: true);
+        final added = [
+          SheetRow(
+            id: const RowId('r1'),
+            sheetId: sheet.id,
+            position: 7,
+            height: 44,
+            cells: {column.id: const TextValue('Maquette')},
+            styles: {column.id: bold},
+          ),
+          SheetRow(id: const RowId('r2'), sheetId: sheet.id, position: 3),
+        ];
+
+        await store.rows.addRows(sheet.id, added);
+
+        final rows = await store.rows.getRows(sheet.id);
+        expect(rows.map((r) => r.id), [first.id, ...added.map((r) => r.id)]);
+        expect(rows.map((r) => r.position), [0, 1, 2]);
+        expect(rows[1].height, 44);
+        expect(rows[1][column.id], const TextValue('Maquette'));
+        expect(rows[1].styles, {column.id: bold});
+        expect(rows[2].isEmpty, isTrue);
+      });
+
       test('chaque type de valeur est relu à l\'identique', () async {
         final values = <CellValue>[
           const TextValue('Maquette « accueil »'),

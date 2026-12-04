@@ -387,20 +387,10 @@ final class _Rows implements RowRepository {
   @override
   Future<SheetRow> addRow(SheetId sheetId) {
     return _db.transaction(() async {
-      // Read from the index on the rows of the sheet, where a count would go
-      // through all of them: adding the rows of a workbook one by one would
-      // take a time that grows with the square of their number.
-      final lastPosition = _db.rowRecords.position.max();
-      final last =
-          await (_db.selectOnly(_db.rowRecords)
-                ..addColumns([lastPosition])
-                ..where(_db.rowRecords.sheetId.equals(sheetId.value)))
-              .map((result) => result.read(lastPosition))
-              .getSingle();
       final row = SheetRow(
         id: RowId(newId()),
         sheetId: sheetId,
-        position: (last ?? -1) + 1,
+        position: await _nextPosition(sheetId),
       );
       await _db
           .into(_db.rowRecords)
@@ -412,6 +402,59 @@ final class _Rows implements RowRepository {
             ),
           );
       return row;
+    });
+  }
+
+  /// Read from the index on the rows of the sheet, where a count would go
+  /// through all of them: adding the rows of a workbook one by one would take a
+  /// time that grows with the square of their number.
+  Future<int> _nextPosition(SheetId sheetId) async {
+    final lastPosition = _db.rowRecords.position.max();
+    final last =
+        await (_db.selectOnly(_db.rowRecords)
+              ..addColumns([lastPosition])
+              ..where(_db.rowRecords.sheetId.equals(sheetId.value)))
+            .map((result) => result.read(lastPosition))
+            .getSingle();
+    return (last ?? -1) + 1;
+  }
+
+  @override
+  Future<void> addRows(SheetId sheetId, List<SheetRow> rows) {
+    return _db.transaction(() async {
+      final first = await _nextPosition(sheetId);
+      await _db.batch((batch) {
+        batch
+          ..insertAll(_db.rowRecords, [
+            for (final (index, row) in rows.indexed)
+              RowRecordsCompanion.insert(
+                id: row.id.value,
+                sheetId: sheetId.value,
+                position: first + index,
+                height: Value(row.height),
+              ),
+          ])
+          ..insertAll(_db.cellRecords, [
+            for (final row in rows)
+              for (final MapEntry(key: columnId, :value) in row.cells.entries)
+                CellRecordsCompanion.insert(
+                  rowId: row.id.value,
+                  columnId: columnId.value,
+                  value: encodeCellValue(value),
+                ),
+          ])
+          ..insertAll(_db.cellStyleRecords, [
+            for (final row in rows)
+              for (final MapEntry(key: columnId, value: style)
+                  in row.styles.entries)
+                if (encodeCellStyle(style) case final encoded?)
+                  CellStyleRecordsCompanion.insert(
+                    rowId: row.id.value,
+                    columnId: columnId.value,
+                    style: encoded,
+                  ),
+          ]);
+      });
     });
   }
 
