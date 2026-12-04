@@ -2953,6 +2953,10 @@ abstract class _$ExcelliumDatabase extends GeneratedDatabase {
       $AssistantConversationRecordsTable(this);
   late final $AssistantChoiceRecordsTable assistantChoiceRecords =
       $AssistantChoiceRecordsTable(this);
+  late final Index rowsBySheet = Index(
+    'rows_by_sheet',
+    'CREATE INDEX rows_by_sheet ON "rows" (sheet_id, position)',
+  );
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -2966,6 +2970,7 @@ abstract class _$ExcelliumDatabase extends GeneratedDatabase {
     viewRecords,
     assistantConversationRecords,
     assistantChoiceRecords,
+    rowsBySheet,
   ];
   @override
   StreamQueryUpdateRules get streamUpdateRules => const StreamQueryUpdateRules([
