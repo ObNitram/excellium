@@ -113,6 +113,8 @@ bool _matches(CellValue? value, ColumnDef column, FilterSpec filter) {
   }
 }
 
+/// Every key of a given column has the same type: a lowercased text or a
+/// number.
 Comparable<Object>? _sortKey(
   CellValue? value,
   ColumnDef column,
@@ -123,34 +125,21 @@ Comparable<Object>? _sortKey(
   // sent to the end with the empty cells.
   if (column.type == ColumnType.boolean) {
     if (row.isEmpty) return null;
-    return _Key<num>((value is BoolValue && value.value) ? 1 : 0);
+    return (value is BoolValue && value.value) ? 1 : 0;
   }
   return switch (value) {
     null => null,
-    TextValue(:final text) => _Key<String>(text.toLowerCase()),
-    NumberValue(:final number) => _Key<num>(number),
-    DateValue(:final date) => _Key<num>(date.millisecondsSinceEpoch),
-    EventValue(:final start) => _Key<num>(start.millisecondsSinceEpoch),
-    DurationValue(:final duration) => _Key<num>(duration.inMicroseconds),
-    CategoryValue(:final categories) => _Key<String>(
-      categories.join(', ').toLowerCase(),
-    ),
-    BoolValue(:final value) => _Key<num>(value ? 1 : 0),
-    ReferenceValue(:final rowIds) => _Key<String>(
+    TextValue(:final text) => text.toLowerCase(),
+    NumberValue(:final number) => number,
+    DateValue(:final date) => date.millisecondsSinceEpoch,
+    EventValue(:final start) => start.millisecondsSinceEpoch,
+    DurationValue(:final duration) => duration.inMicroseconds,
+    CategoryValue(:final categories) => categories.join(', ').toLowerCase(),
+    BoolValue(:final value) => value ? 1 : 0,
+    ReferenceValue(:final rowIds) =>
       rowIds
           .map((id) => referenceLabel?.call(id) ?? id.value)
           .join(', ')
           .toLowerCase(),
-    ),
   };
-}
-
-/// Every key of a given column must have the same type.
-final class _Key<T extends Comparable<Object>> implements Comparable<Object> {
-  const _Key(this.value);
-
-  final T value;
-
-  @override
-  int compareTo(Object other) => value.compareTo((other as _Key<T>).value);
 }
