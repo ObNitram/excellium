@@ -81,9 +81,10 @@ class TimelinePeriodState extends Notifier<TimelinePeriod> {
 /// A line per row, its period as a bar along the days: a Date column gives
 /// milestones. Grouped like the grid, by a Category or Reference column.
 ///
-/// A bar is dragged to other days, and its right edge moves its end; a click on
-/// the empty days of a row without date gives it that day; the last line of the
-/// list, or of each group, creates a row on the day clicked.
+/// A bar is dragged to other days, and to another group; its edges move its
+/// start and its end. A click on the empty days of a row without date gives it
+/// that day; the last line of the list, or of each group, creates a row on the
+/// day clicked.
 class TimelineView extends ConsumerStatefulWidget {
   const TimelineView({super.key, required this.sheet});
 
@@ -98,12 +99,24 @@ class TimelineView extends ConsumerStatefulWidget {
   ConsumerState<TimelineView> createState() => _TimelineViewState();
 }
 
-/// The bar of a row being dragged, at the period it would get.
-typedef _Dragged = ({RowId rowId, EventValue period});
+/// The bar of a row being dragged from its lane in the group [from], at the
+/// period it would get. Over the lane [targetLane] of another group, [target],
+/// it would join that group.
+typedef _Dragged = ({
+  RowId rowId,
+  RowGroup? from,
+  EventValue period,
+  RowGroup? target,
+  int? targetLane,
+});
 
 class _TimelineViewState extends ConsumerState<TimelineView> {
   _Dragged? _dragged;
   double _dragDistance = 0;
+
+  /// Those shown, to know the group under a dragged bar.
+  List<_Lane> _shownLanes = const [];
+  final _lanesKey = GlobalKey();
 
   final _newRowPanel = PopoverController();
   ({DateValue day, RowGroup? group})? _newRowSpot;
@@ -141,7 +154,7 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
 
     final lanes = <_Lane>[
       if (groupColumn == null || groups == null) ...[
-        for (final row in rows) _RowLane(row),
+        for (final row in rows) _RowLane(row, null),
         const _NewRowLane(null),
       ] else
         for (final group in groups) ...[
@@ -149,11 +162,13 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
           if (!collapsed.contains(
             CollapsedGroups.idOf(groupColumn, group),
           )) ...[
-            for (final row in group.rows) _RowLane(row),
+            for (final row in group.rows) _RowLane(row, group),
             _NewRowLane(group),
           ],
         ],
     ];
+
+    _shownLanes = lanes;
 
     void openNewRowPanel(DateValue day, RowGroup? group, Offset position) {
       if (_pointerDownClosedPanel) {
@@ -348,14 +363,16 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
                     ),
                   ),
                 Column(
+                  key: _lanesKey,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     for (final entry in lanes)
                       switch (entry) {
                         _GroupLane(:final group) => _groupLane(lane, group),
-                        _RowLane(:final row) => _rowLane(
+                        _RowLane(:final row, :final group) => _rowLane(
                           lane,
                           row,
+                          group,
                           dayWidth: dayWidth,
                           service: service,
                         ),
@@ -368,11 +385,70 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
                       },
                   ],
                 ),
+                ?_ghost(lane, dayWidth),
               ],
             ),
           ),
         );
       },
+    );
+  }
+
+  /// The bar of a row dragged over another group, on the lane under the
+  /// pointer.
+  Widget? _ghost(_LaneContext lane, double dayWidth) {
+    final dragged = _dragged;
+    final targetLane = dragged?.targetLane;
+    if (dragged == null || targetLane == null || !_changesGroup(dragged)) {
+      return null;
+    }
+    final milestone = lane.keyColumn.type == ColumnType.date;
+    final place = placeOf(dragged.period, lane.range, milestone: milestone);
+    final (left, width) = switch (place) {
+      TimelineBar(:final start, :final end) => (
+        start * dayWidth,
+        math.max((end - start) * dayWidth, 6.0),
+      ),
+      TimelineMilestone(:final center) => (
+        center * dayWidth - TimelineView.barHeight / 2,
+        TimelineView.barHeight,
+      ),
+      _ => (null, null),
+    };
+    if (left == null || width == null) return null;
+    return Positioned(
+      key: const Key('timeline-dragged-bar'),
+      left: TimelineView.titleWidth + left,
+      width: width,
+      top:
+          targetLane * TimelineView.laneHeight +
+          (TimelineView.laneHeight - TimelineView.barHeight) / 2,
+      height: TimelineView.barHeight,
+      child: IgnorePointer(
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: AppColors.accentTint18,
+            borderRadius: BorderRadius.circular(4),
+            border: Border.all(width: 2, color: AppColors.accent),
+          ),
+        ),
+      ),
+    );
+  }
+
+  static bool _changesGroup(_Dragged dragged) {
+    final target = dragged.target;
+    return target != null && target.key != dragged.from?.key;
+  }
+
+  /// The lane under [globalPosition], kept within the list.
+  int? _laneAt(Offset globalPosition) {
+    final box = _lanesKey.currentContext?.findRenderObject();
+    if (box is! RenderBox || _shownLanes.isEmpty) return null;
+    final y = box.globalToLocal(globalPosition).dy;
+    return (y / TimelineView.laneHeight).floor().clamp(
+      0,
+      _shownLanes.length - 1,
     );
   }
 
@@ -388,10 +464,20 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
         (ids) => ids.contains(CollapsedGroups.idOf(column, group)),
       ),
     );
+    final dragged = _dragged;
+    final targeted =
+        dragged != null &&
+        _changesGroup(dragged) &&
+        dragged.target?.key == group.key;
     return LinedBox(
+      key: targeted ? const Key('timeline-target-group') : null,
       height: TimelineView.laneHeight,
-      color: AppColors.header,
-      edges: const [Edges(bottom: Line(AppColors.headerLine))],
+      color: targeted ? AppColors.accentTint12 : AppColors.header,
+      // The frame is drawn on top, without shifting the content.
+      edges: [
+        const Edges(bottom: Line(AppColors.headerLine)),
+        if (targeted) selectionFrame,
+      ],
       child: Semantics(
         button: true,
         expanded: !collapsed,
@@ -451,7 +537,8 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
 
   Widget _rowLane(
     _LaneContext lane,
-    SheetRow row, {
+    SheetRow row,
+    RowGroup? group, {
     required double dayWidth,
     required WorkbookService service,
   }) {
@@ -473,34 +560,76 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
       }
     }
 
-    void save(EventValue moved) {
-      if (moved == saved) return;
-      service.setValue(
-        row,
-        keyColumn,
-        keyColumn.type == ColumnType.date ? moved.firstDay : moved,
-      );
+    /// The period, and the group when it changes, in one step.
+    void save(_Dragged dragged) {
+      final moved = dragged.period;
+      final keyValue = keyColumn.type == ColumnType.date
+          ? moved.firstDay
+          : moved;
+      final groupColumn = lane.groupColumn;
+      final from = dragged.from;
+      final target = dragged.target;
+      service.setValues(row, {
+        keyColumn: keyValue,
+        if (groupColumn != null &&
+            from != null &&
+            target != null &&
+            _changesGroup(dragged))
+          groupColumn: valueInGroup(
+            row[groupColumn.id],
+            groupColumn,
+            from: from,
+            to: target,
+          ),
+      });
     }
 
     /// A drag moves by whole days: [change] gives the period for a number of
-    /// days.
-    GestureDragUpdateCallback dragBy(EventValue Function(int days) change) =>
-        (details) {
-          _dragDistance += details.delta.dx;
-          final next = change((_dragDistance / dayWidth).round());
-          if (next != _dragged?.period) {
-            setState(() => _dragged = (rowId: row.id, period: next));
-          }
-        };
+    /// days. With [joinsGroups], the bar also goes to the group of the lane
+    /// under the pointer.
+    GestureDragUpdateCallback dragBy(
+      EventValue Function(int days) change, {
+      bool joinsGroups = false,
+    }) => (details) {
+      final dragged = _dragged;
+      if (dragged == null) return;
+      _dragDistance += details.delta.dx;
+      final next = change((_dragDistance / dayWidth).round());
+      final targetLane = joinsGroups && lane.groupColumn != null
+          ? _laneAt(details.globalPosition)
+          : null;
+      final target = targetLane == null ? null : _shownLanes[targetLane].group;
+      if (next != dragged.period ||
+          target?.key != dragged.target?.key ||
+          targetLane != dragged.targetLane) {
+        setState(
+          () => _dragged = (
+            rowId: row.id,
+            from: group,
+            period: next,
+            target: target,
+            targetLane: targetLane,
+          ),
+        );
+      }
+    };
     void startDrag(DragStartDetails _) {
       _dragDistance = 0;
-      setState(() => _dragged = (rowId: row.id, period: saved!));
+      setState(
+        () => _dragged = (
+          rowId: row.id,
+          from: group,
+          period: saved!,
+          target: null,
+          targetLane: null,
+        ),
+      );
     }
 
     void endDrag(DragEndDetails _) {
-      final moved = _dragged?.period;
+      final dragged = _dragged;
       setState(() => _dragged = null);
-      if (moved != null) save(moved);
+      if (dragged != null) save(dragged);
     }
 
     void cancelDrag() => setState(() => _dragged = null);
@@ -538,10 +667,17 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
             onDragStart: startDrag,
             onDragUpdate: dragBy(
               (days) => saved!.shiftedBy(Duration(days: days)),
+              joinsGroups: true,
             ),
             onDragEnd: endDrag,
             onDragCancel: cancelDrag,
-            // The end lies beyond the range when the bar is cut after.
+            // The start or the end lies beyond the range when the bar is cut.
+            onStartDragStart: cutBefore || keyColumn.type != ColumnType.event
+                ? null
+                : startDrag,
+            onStartDragUpdate: dragBy(
+              (days) => startingOn(saved!, addDays(saved.firstDay, days)),
+            ),
             onEndDragStart: cutAfter || keyColumn.type != ColumnType.event
                 ? null
                 : startDrag,
@@ -562,6 +698,7 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
           onDragStart: startDrag,
           onDragUpdate: dragBy(
             (days) => saved!.shiftedBy(Duration(days: days)),
+            joinsGroups: true,
           ),
           onDragEnd: endDrag,
           onDragCancel: cancelDrag,
@@ -726,26 +863,34 @@ final class _LaneContext {
   final DateValue today;
 }
 
+/// [group] is the one the lane belongs to, `null` without grouping.
 sealed class _Lane {
   const _Lane();
+
+  RowGroup? get group;
 }
 
 final class _GroupLane extends _Lane {
   const _GroupLane(this.group);
 
+  @override
   final RowGroup group;
 }
 
 final class _RowLane extends _Lane {
-  const _RowLane(this.row);
+  const _RowLane(this.row, this.group);
 
   final SheetRow row;
+
+  @override
+  final RowGroup? group;
 }
 
 /// At the end of the list, or of each group.
 final class _NewRowLane extends _Lane {
   const _NewRowLane(this.group);
 
+  @override
   final RowGroup? group;
 }
 
@@ -790,8 +935,9 @@ class _TitleCell extends StatelessWidget {
   );
 }
 
-/// The period of the row, dragged to other days; its right edge moves its end.
-/// Its corners are square where it continues out of the range.
+/// The period of the row, dragged to other days and other groups; its left and
+/// right edges move its start and its end. Its corners are square where it
+/// continues out of the range.
 class _Bar extends StatelessWidget {
   const _Bar({
     required this.label,
@@ -804,6 +950,8 @@ class _Bar extends StatelessWidget {
     required this.onDragUpdate,
     required this.onDragEnd,
     required this.onDragCancel,
+    required this.onStartDragStart,
+    required this.onStartDragUpdate,
     required this.onEndDragStart,
     required this.onEndDragUpdate,
   });
@@ -818,6 +966,11 @@ class _Bar extends StatelessWidget {
   final GestureDragUpdateCallback onDragUpdate;
   final GestureDragEndCallback onDragEnd;
   final VoidCallback onDragCancel;
+
+  /// `null` when the start cannot move: a Date column, or a start out of
+  /// range.
+  final GestureDragStartCallback? onStartDragStart;
+  final GestureDragUpdateCallback onStartDragUpdate;
 
   /// `null` when the end cannot move: a Date column, or an end out of range.
   final GestureDragStartCallback? onEndDragStart;
@@ -834,6 +987,7 @@ class _Bar extends StatelessWidget {
       left: Radius.circular(cutBefore ? 0 : 4),
       right: Radius.circular(cutAfter ? 0 : 4),
     );
+    final startDragStart = onStartDragStart;
     final endDragStart = onEndDragStart;
     return Stack(
       children: [
@@ -847,11 +1001,12 @@ class _Bar extends StatelessWidget {
               cursor: SystemMouseCursors.click,
               child: GestureDetector(
                 onTap: onTap,
+                // Across too: the bar may go to another group.
                 dragStartBehavior: DragStartBehavior.down,
-                onHorizontalDragStart: onDragStart,
-                onHorizontalDragUpdate: onDragUpdate,
-                onHorizontalDragEnd: onDragEnd,
-                onHorizontalDragCancel: onDragCancel,
+                onPanStart: onDragStart,
+                onPanUpdate: onDragUpdate,
+                onPanEnd: onDragEnd,
+                onPanCancel: onDragCancel,
                 child: Container(
                   alignment: Alignment.centerLeft,
                   padding: const EdgeInsets.symmetric(horizontal: 8),
@@ -888,6 +1043,27 @@ class _Bar extends StatelessWidget {
         ),
         // Over the bar rather than in it, so that the bar does not compete for
         // the drag.
+        if (startDragStart != null)
+          Positioned(
+            top: 0,
+            bottom: 0,
+            left: 0,
+            width: _handleWidth,
+            child: Semantics(
+              label: 'Début de $semanticsLabel',
+              child: MouseRegion(
+                cursor: SystemMouseCursors.resizeLeftRight,
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  dragStartBehavior: DragStartBehavior.down,
+                  onHorizontalDragStart: startDragStart,
+                  onHorizontalDragUpdate: onStartDragUpdate,
+                  onHorizontalDragEnd: onDragEnd,
+                  onHorizontalDragCancel: onDragCancel,
+                ),
+              ),
+            ),
+          ),
         if (endDragStart != null)
           Positioned(
             top: 0,
@@ -946,10 +1122,10 @@ class _Milestone extends StatelessWidget {
         behavior: HitTestBehavior.opaque,
         onTap: onTap,
         dragStartBehavior: DragStartBehavior.down,
-        onHorizontalDragStart: onDragStart,
-        onHorizontalDragUpdate: onDragUpdate,
-        onHorizontalDragEnd: onDragEnd,
-        onHorizontalDragCancel: onDragCancel,
+        onPanStart: onDragStart,
+        onPanUpdate: onDragUpdate,
+        onPanEnd: onDragEnd,
+        onPanCancel: onDragCancel,
         child: Center(
           child: Transform.rotate(
             angle: math.pi / 4,

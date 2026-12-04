@@ -365,6 +365,35 @@ void main() {
     });
   });
 
+  group('nouveau début', () {
+    test('des journées commencent au jour visé, jamais après le dernier', () {
+      expect(
+        startingOn(days(2, 4), DateValue(2026, 11, 30)),
+        EventValue.allDay(DateValue(2026, 11, 30), DateValue(2026, 12, 4)),
+      );
+      expect(startingOn(days(2, 4), DateValue(2026, 12, 3)), days(3, 4));
+      expect(startingOn(days(2, 4), DateValue(2026, 12, 9)), days(4, 4));
+    });
+
+    test('avec les heures, le début garde son heure, un quart d\'heure au '
+        'moins avant la fin', () {
+      expect(
+        startingOn(hours(3, 9, 0, 17, 0), DateValue(2026, 12, 1)),
+        EventValue.timed(DateTime(2026, 12, 1, 9), DateTime(2026, 12, 3, 17)),
+      );
+      expect(
+        startingOn(
+          EventValue.timed(DateTime(2026, 12, 3, 22), DateTime(2026, 12, 5, 2)),
+          DateValue(2026, 12, 5),
+        ),
+        EventValue.timed(
+          DateTime(2026, 12, 5, 1, 45),
+          DateTime(2026, 12, 5, 2),
+        ),
+      );
+    });
+  });
+
   group('période affichée', () {
     late ProviderContainer container;
     const sheetId = SheetId('s');

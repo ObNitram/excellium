@@ -290,4 +290,68 @@ void main() {
       );
     });
   });
+
+  group('plusieurs cellules d\'une ligne', () {
+    late Sheet sheet;
+    late ColumnDef title;
+    late ColumnDef status;
+    late SheetRow row;
+
+    setUp(() async {
+      sheet = await service.createSheet(columnCount: 2, rowCount: 1);
+      await service.changeColumnType(
+        (await store.columns.getColumns(sheet.id))[1],
+        ColumnType.singleCategory,
+      );
+      [title, status] = await store.columns.getColumns(sheet.id);
+      row = (await store.rows.getRows(sheet.id)).single;
+      await service.setValue(row, title, const TextValue('Maquette'));
+      row = (await store.rows.getRows(sheet.id)).single;
+      service.history.clear();
+    });
+
+    Future<SheetRow> reloadRow() async =>
+        (await store.rows.getRows(sheet.id)).single;
+
+    test('sont écrites en une seule modification, qui déclare les '
+        'catégories', () async {
+      await service.setValues(row, {
+        title: const TextValue('Revue'),
+        status: CategoryValue.single('En cours'),
+      });
+
+      final written = await reloadRow();
+      expect(written[title.id], const TextValue('Revue'));
+      expect(written[status.id], CategoryValue.single('En cours'));
+      expect((await store.columns.getColumns(sheet.id))[1].options, [
+        'En cours',
+      ]);
+
+      expect(await service.undo(), isTrue);
+      expect((await reloadRow())[title.id], const TextValue('Maquette'));
+      expect((await reloadRow())[status.id], isNull);
+      expect(await service.undo(), isFalse);
+    });
+
+    test('une valeur inchangée est laissée de côté ; sans changement, rien '
+        'à annuler', () async {
+      await service.setValues(row, {
+        title: const TextValue('Maquette'),
+        status: null,
+      });
+
+      expect(await service.undo(), isFalse);
+    });
+
+    test('une valeur incompatible fait tout refuser', () async {
+      expect(
+        () => service.setValues(row, {
+          title: const TextValue('Revue'),
+          status: const NumberValue(3),
+        }),
+        throwsArgumentError,
+      );
+      expect((await reloadRow())[title.id], const TextValue('Maquette'));
+    });
+  });
 }
