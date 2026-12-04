@@ -2,6 +2,7 @@ import 'package:collection/collection.dart';
 import 'package:meta/meta.dart';
 
 import 'cell_value.dart';
+import 'column.dart';
 import 'ids.dart';
 
 @immutable
@@ -28,6 +29,22 @@ sealed class FilterSpec {
 
   /// An inactive filter hides no row.
   bool get isActive;
+
+  /// Whether this criterion applies to a column of [type].
+  bool fits(ColumnType type) => switch (this) {
+    TextContains() => type == ColumnType.text,
+    NumberRange() =>
+      type == ColumnType.number ||
+          type == ColumnType.percent ||
+          type == ColumnType.quantity ||
+          type == ColumnType.formula,
+    DateRange() => type == ColumnType.date || type == ColumnType.event,
+    DurationRange() => type == ColumnType.duration,
+    CategoryAnyOf() =>
+      type == ColumnType.singleCategory || type == ColumnType.multiCategory,
+    BoolIs() => type == ColumnType.boolean,
+    ReferenceAnyOf() => type == ColumnType.reference,
+  };
 }
 
 /// For Text columns. Case-insensitive.
@@ -47,7 +64,7 @@ final class TextContains extends FilterSpec {
   int get hashCode => Object.hash(TextContains, query);
 }
 
-/// For Number and Percent columns. Bounds are inclusive.
+/// For Number, Percent, Quantity and Formula columns. Bounds are inclusive.
 final class NumberRange extends FilterSpec {
   const NumberRange({this.min, this.max});
 

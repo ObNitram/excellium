@@ -1,6 +1,7 @@
 import 'package:collection/collection.dart';
 import 'package:meta/meta.dart';
 
+import 'column.dart';
 import 'ids.dart';
 import 'quantity_unit.dart';
 import 'query.dart';
@@ -87,6 +88,22 @@ final class ViewSpec {
     hiddenColumnIds: hiddenColumnIds.where((id) => id != columnId),
     groupBy: groupBy == columnId ? null : groupBy,
   );
+
+  /// For a column whose type became [type]: its filter goes away if it does not
+  /// apply to that type.
+  ViewSpec withFilterFitting(ColumnId columnId, ColumnType type) {
+    final filter = query.filters[columnId];
+    if (filter == null || filter.fits(type)) return this;
+    return copyWith(
+      query: RowQuery(
+        sort: query.sort,
+        filters: {
+          for (final entry in query.filters.entries)
+            if (entry.key != columnId) entry.key: entry.value,
+        },
+      ),
+    );
+  }
 
   /// For a deleted category: the filter of [columnId] no longer cites it, and
   /// goes away with the last category it cited.
