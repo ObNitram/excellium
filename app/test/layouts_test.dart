@@ -643,13 +643,12 @@ void main() {
     );
 
     /// The background of the line a value is written on.
-    Color? backgroundOf(WidgetTester tester, String value) => tester
-        .widget<Material>(
-          find
-              .ancestor(of: onACard(value), matching: find.byType(Material))
-              .first,
-        )
-        .color;
+    Color backgroundOf(WidgetTester tester, String value) {
+      final line = tester.widget<Ink>(
+        find.ancestor(of: onACard(value), matching: find.byType(Ink)).first,
+      );
+      return (line.decoration as BoxDecoration?)?.color ?? Colors.transparent;
+    }
 
     Future<void> typeInEditBar(WidgetTester tester, String text) async {
       await tester.enterText(barField(), text);

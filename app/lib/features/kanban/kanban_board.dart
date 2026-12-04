@@ -446,30 +446,30 @@ class _LaneState extends State<_Lane> {
     // is scrolled.
     return DragTarget<RowDrag>(
       onAcceptWithDetails: (details) => widget.onDrop(details.data.id),
+      // The decorations are always there, only their colors change: a
+      // decoration that comes and goes changes the shape of the tree, and
+      // every card of the step would be built again.
       builder: (context, candidates, _) => Container(
         width: 272,
         alignment: Alignment.topCenter,
-        decoration: candidates.isEmpty
-            ? null
-            : BoxDecoration(
-                color: AppColors.accentTint12,
-                borderRadius: BorderRadius.circular(10),
-              ),
+        decoration: BoxDecoration(
+          color: candidates.isEmpty ? null : AppColors.accentTint12,
+          borderRadius: BorderRadius.circular(10),
+        ),
         // The drop frame is drawn on top, like the inner shadow of the mockup.
-        foregroundDecoration: candidates.isEmpty
-            ? null
-            : BoxDecoration(
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(width: 2, color: AppColors.accent),
-              ),
+        foregroundDecoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(
+            width: 2,
+            color: candidates.isEmpty ? Colors.transparent : AppColors.accent,
+          ),
+        ),
         child: Container(
           padding: const EdgeInsets.all(10),
-          decoration: candidates.isEmpty
-              ? BoxDecoration(
-                  color: AppColors.track,
-                  borderRadius: BorderRadius.circular(10),
-                )
-              : null,
+          decoration: BoxDecoration(
+            color: candidates.isEmpty ? AppColors.track : null,
+            borderRadius: BorderRadius.circular(10),
+          ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             mainAxisSize: MainAxisSize.min,
@@ -925,14 +925,23 @@ class _CardState extends State<_Card> {
       required VoidCallback? onTap,
       required Widget child,
     }) => Material(
-      color: columnId != null && columnId == selectedColumnId
-          ? AppColors.accentTint12
-          : Colors.transparent,
-      borderRadius: BorderRadius.circular(4),
-      child: AppInkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(4),
-        child: Padding(padding: const EdgeInsets.all(4), child: child),
+      // A transparent Material, unlike a colored one, is not an implicit
+      // animation: with one per line of every card, the tickers of the others
+      // made leaving the board take a time growing with the square of the
+      // cards.
+      type: MaterialType.transparency,
+      child: Ink(
+        decoration: BoxDecoration(
+          color: columnId != null && columnId == selectedColumnId
+              ? AppColors.accentTint12
+              : null,
+          borderRadius: BorderRadius.circular(4),
+        ),
+        child: AppInkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(4),
+          child: Padding(padding: const EdgeInsets.all(4), child: child),
+        ),
       ),
     );
     Widget fieldText(_CardValue field) {
