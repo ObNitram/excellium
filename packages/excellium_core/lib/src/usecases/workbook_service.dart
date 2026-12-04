@@ -492,22 +492,25 @@ final class WorkbookService {
     );
   }
 
-  Future<void> resizeColumn(ColumnDef column, double width) => _change(
-    () => _updateColumn(
-      column,
-      (current) => current.copyWith(
-        width: width.clamp(ColumnDef.minWidth, ColumnDef.maxWidth).toDouble(),
-      ),
-    ),
-  );
+  Future<void> resizeColumn(ColumnDef column, double width) async {
+    final clamped = width
+        .clamp(ColumnDef.minWidth, ColumnDef.maxWidth)
+        .toDouble();
+    if (clamped == column.width) return;
+    await _change(
+      () =>
+          _updateColumn(column, (current) => current.copyWith(width: clamped)),
+    );
+  }
 
   /// `null` restores the default height.
-  Future<void> resizeRow(SheetRow row, double? height) => _change(
-    () => _store.rows.setRowHeight(
-      row.id,
-      height?.clamp(SheetRow.minHeight, SheetRow.maxHeight).toDouble(),
-    ),
-  );
+  Future<void> resizeRow(SheetRow row, double? height) async {
+    final clamped = height
+        ?.clamp(SheetRow.minHeight, SheetRow.maxHeight)
+        .toDouble();
+    if (clamped == row.height) return;
+    await _change(() => _store.rows.setRowHeight(row.id, clamped));
+  }
 
   /// Cells that had an individual setting for these properties lose it: the
   /// setting of the column applies everywhere.
@@ -675,17 +678,18 @@ final class WorkbookService {
   /// the rows. A column that becomes a Quantity column takes the unit of
   /// [unitOnBecomingQuantity]; one that stops being one keeps its unit, for the
   /// next time.
-  Future<void> changeColumnType(ColumnDef column, ColumnType type) =>
-      _change(() async {
-        if (column.type == type) return Future.value();
-        return _store.transaction(
-          () async => _convertColumn(
-            column,
-            type,
-            await _store.rows.getRows(column.sheetId),
-          ),
-        );
-      });
+  Future<void> changeColumnType(ColumnDef column, ColumnType type) async {
+    if (column.type == type) return;
+    await _change(
+      () => _store.transaction(
+        () async => _convertColumn(
+          column,
+          type,
+          await _store.rows.getRows(column.sheetId),
+        ),
+      ),
+    );
+  }
 
   /// [rows] are the rows of the sheet of [column], as they are stored.
   Future<void> _convertColumn(

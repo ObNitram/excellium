@@ -103,6 +103,26 @@ void main() {
     expect(service.history.canUndo, isFalse);
   });
 
+  test('une action refusée garde ce qu\'on pouvait rétablir', () async {
+    await service.setValue(await firstRow(), column, const TextValue('A'));
+    await service.undo();
+
+    expect(await service.deleteSheet(sheet.id), isFalse);
+
+    expect(service.history.canRedo, isTrue);
+    expect(await service.redo(), isTrue);
+    expect(await firstCell(), const TextValue('A'));
+  });
+
+  test('redimensionner sans changer la taille ou redonner son type à une '
+      'colonne n\'entre pas dans l\'historique', () async {
+    await service.resizeColumn(column, column.width);
+    await service.resizeRow(await firstRow(), null);
+    await service.changeColumnType(column, column.type);
+
+    expect(service.history.canUndo, isFalse);
+  });
+
   test('le style s\'annule', () async {
     await service.styleColumn(column, const CellStyle(bold: true));
     await service.undo();
