@@ -320,6 +320,31 @@ void main() {
     });
   });
 
+  group('renommer une colonne', () {
+    String renamed(String source, String from, String to) =>
+        engine.renameColumn(source, from: from, to: to);
+
+    test('chaque citation de la colonne prend son nouveau nom, entre crochets '
+        's\'il le faut ; les fonctions et les autres colonnes restent', () {
+      expect(renamed('Budget × 2', 'Budget', 'Prix'), 'Prix × 2');
+      expect(
+        renamed('Somme(budget) + [Budget]', 'Budget', 'Prix HT'),
+        'Somme([Prix HT]) + [Prix HT]',
+      );
+      expect(
+        renamed('[Montant HT] + Montant', 'Montant HT', 'Prix'),
+        'Prix + Montant',
+      );
+      expect(renamed('Durée / 2', 'Duree', 'Temps'), 'Temps / 2');
+      expect(renamed('Somme(Budget)', 'Somme', 'Total'), 'Somme(Budget)');
+    });
+
+    test('une formule qui ne se lit pas reste telle quelle', () {
+      expect(renamed('Budget × [Prix', 'Budget', 'Prix'), 'Budget × [Prix');
+      expect(renamed('', 'Budget', 'Prix'), '');
+    });
+  });
+
   group('extension', () {
     test('une fonction ajoutée au moteur est utilisable et annoncée', () {
       final extended = ExcelliumFormulaEngine(

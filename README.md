@@ -106,6 +106,8 @@ Le langage : nombres (virgule décimale), noms de colonne (entre crochets s'ils 
 - **cases de calcul** sous la table : un texte, ou un calcul qui commence par `=` (`=Somme(Budget)`), sur toute la table ;
 - **lignes de regroupement** : même convention, mais chaque groupe calcule sur ses propres lignes.
 
+Renommer une colonne réécrit sous son nouveau nom les formules, les calculs de groupe et les cases de calcul de la feuille qui la citent.
+
 Fonctions fournies : `Somme`, `Moyenne`, `Min`, `Max`, `Nombre` (sur une colonne entière ; avec plusieurs colonnes, un résultat par colonne), `Arrondi` et `Abs` (ligne à ligne).
 
 ### Ajouter une fonction

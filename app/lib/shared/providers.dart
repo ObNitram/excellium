@@ -20,7 +20,10 @@ final formulaEngineProvider = Provider<FormulaEngine>(
 );
 
 final workbookServiceProvider = Provider<WorkbookService>(
-  (ref) => WorkbookService(ref.watch(storeProvider)),
+  (ref) => WorkbookService(
+    ref.watch(storeProvider),
+    formulaEngine: ref.watch(formulaEngineProvider),
+  ),
 );
 
 typedef UndoState = ({bool canUndo, bool canRedo});
