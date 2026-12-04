@@ -108,7 +108,49 @@ INSERT INTO assistant_choice VALUES (0, 'claude-opus-5-5', 'high');
 PRAGMA user_version = 6;
 ''';
 
+/// Before the index on the rows of each sheet.
+const _schemaV7 = '''
+CREATE TABLE sheets (id TEXT NOT NULL, name TEXT NOT NULL, position INTEGER NOT NULL, PRIMARY KEY (id));
+CREATE TABLE columns (id TEXT NOT NULL, sheet_id TEXT NOT NULL REFERENCES sheets (id) ON DELETE CASCADE, name TEXT NOT NULL, type TEXT NOT NULL, position INTEGER NOT NULL, width REAL NOT NULL, reference TEXT NULL, style TEXT NULL, options TEXT NULL, formula TEXT NULL, group_calc TEXT NULL, calc_cells TEXT NULL, quantity_unit TEXT NULL, PRIMARY KEY (id));
+CREATE TABLE rows (id TEXT NOT NULL, sheet_id TEXT NOT NULL REFERENCES sheets (id) ON DELETE CASCADE, position INTEGER NOT NULL, height REAL NULL, PRIMARY KEY (id));
+CREATE TABLE cells (row_id TEXT NOT NULL REFERENCES rows (id) ON DELETE CASCADE, column_id TEXT NOT NULL REFERENCES columns (id) ON DELETE CASCADE, value TEXT NOT NULL, PRIMARY KEY (row_id, column_id));
+CREATE TABLE cell_styles (row_id TEXT NOT NULL REFERENCES rows (id) ON DELETE CASCADE, column_id TEXT NOT NULL REFERENCES columns (id) ON DELETE CASCADE, style TEXT NOT NULL, PRIMARY KEY (row_id, column_id));
+CREATE TABLE views (id TEXT NOT NULL, sheet_id TEXT NOT NULL REFERENCES sheets (id) ON DELETE CASCADE, name TEXT NOT NULL, position INTEGER NOT NULL, spec TEXT NOT NULL, PRIMARY KEY (id));
+CREATE TABLE assistant_conversations (id TEXT NOT NULL, title TEXT NOT NULL, last_message_at INTEGER NOT NULL, model_id TEXT NOT NULL, transcript TEXT NOT NULL, model_memory TEXT NOT NULL, PRIMARY KEY (id));
+CREATE TABLE assistant_choice (id INTEGER NOT NULL, model_id TEXT NOT NULL, effort TEXT NULL, PRIMARY KEY (id));
+INSERT INTO sheets VALUES ('s1', 'Tâches', 0);
+INSERT INTO columns VALUES ('c1', 's1', 'Tâche', 'text', 0, 150.0, NULL, NULL, NULL, NULL, NULL, NULL, NULL);
+INSERT INTO rows VALUES ('r1', 's1', 0, NULL);
+INSERT INTO rows VALUES ('r2', 's1', 1, NULL);
+INSERT INTO cells VALUES ('r2', 'c1', '{"t":"text","v":"Maquette"}');
+PRAGMA user_version = 7;
+''';
+
 void main() {
+  test('une base en version 7 reçoit l\'index des lignes de chaque feuille, '
+      'et les lignes ajoutées vont toujours à la fin', () async {
+    final raw = sqlite3.openInMemory()..execute(_schemaV7);
+    final store = DriftStore(NativeDatabase.opened(raw));
+    addTearDown(store.close);
+
+    final sheet = (await store.sheets.getSheets()).single;
+    final added = await store.rows.addRow(sheet.id);
+
+    expect(added.position, 2);
+    expect(
+      [for (final row in await store.rows.getRows(sheet.id)) row.id],
+      [const RowId('r1'), const RowId('r2'), added.id],
+    );
+    expect(
+      raw.select(
+        "SELECT name FROM sqlite_master WHERE type = 'index' AND "
+        "tbl_name = 'rows' AND name = 'rows_by_sheet'",
+      ),
+      hasLength(1),
+    );
+    expect(raw.select('PRAGMA user_version').single.values.single, 8);
+  });
+
   test('une base en version 6 reçoit de quoi garder l\'unité des colonnes '
       'Quantité, sans perdre de données', () async {
     final raw = sqlite3.openInMemory()..execute(_schemaV6);
@@ -136,7 +178,7 @@ void main() {
     final quantity = (await store.columns.getColumns(sheet.id)).single;
     expect(quantity.type, ColumnType.quantity);
     expect(quantity.quantityUnit, QuantityUnit.kilometer);
-    expect(raw.select('PRAGMA user_version').single.values.single, 7);
+    expect(raw.select('PRAGMA user_version').single.values.single, 8);
   });
 
   test('une base en version 5 reçoit de quoi garder le choix de '
@@ -158,7 +200,7 @@ void main() {
     const choice = AssistantChoice(modelId: 'claude-opus-5-5', effort: 'high');
     await store.assistantChoice.saveChoice(choice);
     expect(await store.assistantChoice.getChoice(), choice);
-    expect(raw.select('PRAGMA user_version').single.values.single, 7);
+    expect(raw.select('PRAGMA user_version').single.values.single, 8);
   });
 
   test('une base en version 4 déclare sur chaque colonne les catégories que '
@@ -183,7 +225,7 @@ void main() {
       (await store.assistantConversations.getConversations()).single.title,
       'Titre',
     );
-    expect(raw.select('PRAGMA user_version').single.values.single, 7);
+    expect(raw.select('PRAGMA user_version').single.values.single, 8);
   });
 
   test('une base en version 3 reçoit de quoi garder les conversations, sans '

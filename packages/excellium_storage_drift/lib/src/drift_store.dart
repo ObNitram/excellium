@@ -387,13 +387,20 @@ final class _Rows implements RowRepository {
   @override
   Future<SheetRow> addRow(SheetId sheetId) {
     return _db.transaction(() async {
-      final count = await _db.rowRecords
-          .count(where: (t) => t.sheetId.equals(sheetId.value))
-          .getSingle();
+      // Read from the index on the rows of the sheet, where a count would go
+      // through all of them: adding the rows of a workbook one by one would
+      // take a time that grows with the square of their number.
+      final lastPosition = _db.rowRecords.position.max();
+      final last =
+          await (_db.selectOnly(_db.rowRecords)
+                ..addColumns([lastPosition])
+                ..where(_db.rowRecords.sheetId.equals(sheetId.value)))
+              .map((result) => result.read(lastPosition))
+              .getSingle();
       final row = SheetRow(
         id: RowId(newId()),
         sheetId: sheetId,
-        position: count,
+        position: (last ?? -1) + 1,
       );
       await _db
           .into(_db.rowRecords)
