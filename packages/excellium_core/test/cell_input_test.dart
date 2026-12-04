@@ -172,6 +172,21 @@ void main() {
       );
       expect(cellInputText(null), '');
     });
+
+    test('écrit les très petits et les très grands nombres sans exposant, et '
+        'les relit', () {
+      const cases = [
+        (1e-7, '0,0000001'),
+        (-1.5e-7, '-0,00000015'),
+        (2e15, '2000000000000000'),
+        (1e21, '1000000000000000000000'),
+        (-2.5e22, '-25000000000000000000000'),
+      ];
+      for (final (number, text) in cases) {
+        expect(cellInputText(NumberValue(number)), text);
+        expect(ok(ColumnType.number, text), NumberValue(number));
+      }
+    });
   });
 
   group('convertCellValue', () {
