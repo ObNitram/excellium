@@ -817,6 +817,33 @@ final class WorkbookService {
     await _setCellAndItsCategories(row, column, value);
   }
 
+  /// Like [setValue] for several cells of [row], undone in one step. Values
+  /// that do not change are left out.
+  Future<void> setValues(SheetRow row, Map<ColumnDef, CellValue?> values) {
+    for (final MapEntry(key: column, :value) in values.entries) {
+      if (value != null && !value.fits(column.type)) {
+        throw ArgumentError.value(
+          value,
+          'values',
+          'incompatible avec une colonne ${column.type.name}',
+        );
+      }
+    }
+    final changed = {
+      for (final MapEntry(key: column, :value) in values.entries)
+        if (value != row[column.id]) column: value,
+    };
+    if (changed.isEmpty) return Future.value();
+    return _change(
+      () => _store.transaction(() async {
+        for (final MapEntry(key: column, :value) in changed.entries) {
+          await _addCategoriesOf(column, [value]);
+          await _store.rows.setCell(row.id, column.id, value);
+        }
+      }),
+    );
+  }
+
   Future<void> _setCellAndItsCategories(
     SheetRow row,
     ColumnDef column,

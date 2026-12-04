@@ -115,3 +115,53 @@ List<RowGroup> groupRows({
   if (none.isNotEmpty) groups.add(RowGroup(rows: none));
   return groups;
 }
+
+/// The value of [column] once its row leaves the group [from] for [to]: the
+/// category or the linked row of [from] is replaced with that of [to], in its
+/// place; the other ones of a multiple category or of an n–n relation stay.
+/// Leaving the group without value adds that of [to]; joining it removes that
+/// of [from].
+CellValue? valueInGroup(
+  CellValue? value,
+  ColumnDef column, {
+  required RowGroup from,
+  required RowGroup to,
+}) {
+  if (from.key == to.key) return value;
+  switch (column.type) {
+    case ColumnType.singleCategory:
+      return to.valueFor(column);
+    case ColumnType.multiCategory:
+      final categories = _replaced(
+        value is CategoryValue ? value.categories : const <String>[],
+        from.category,
+        to.category,
+      );
+      return categories.isEmpty ? null : CategoryValue(categories);
+    case ColumnType.reference:
+      if (column.reference?.cardinality != Cardinality.many) {
+        return to.valueFor(column);
+      }
+      final rowIds = _replaced(
+        value is ReferenceValue ? value.rowIds : const <RowId>[],
+        from.reference,
+        to.reference,
+      );
+      return rowIds.isEmpty ? null : ReferenceValue(rowIds);
+    default:
+      return value;
+  }
+}
+
+List<T> _replaced<T>(List<T> values, T? left, T? joined) {
+  final result = [...values];
+  final index = left == null ? -1 : result.indexOf(left);
+  if (joined == null || result.contains(joined)) {
+    if (index >= 0) result.removeAt(index);
+  } else if (index >= 0) {
+    result[index] = joined;
+  } else {
+    result.add(joined);
+  }
+  return result;
+}

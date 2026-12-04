@@ -186,4 +186,114 @@ void main() {
     expect(spec.normalized, spec);
     expect(ViewSpec(groupBy: status.id) == ViewSpec(groupBy: tags.id), isFalse);
   });
+
+  group('changer de groupe', () {
+    RowGroup category(String name) => RowGroup(category: name, rows: const []);
+    RowGroup linked(String id) =>
+        RowGroup(reference: RowId(id), rows: const []);
+    const none = RowGroup(rows: []);
+
+    test('une catégorie unique prend celle du groupe, ou aucune', () {
+      final value = CategoryValue.single('En cours');
+
+      expect(
+        valueInGroup(
+          value,
+          status,
+          from: category('En cours'),
+          to: category('Terminé'),
+        ),
+        CategoryValue.single('Terminé'),
+      );
+      expect(
+        valueInGroup(value, status, from: category('En cours'), to: none),
+        isNull,
+      );
+      expect(
+        valueInGroup(null, status, from: none, to: category('À faire')),
+        CategoryValue.single('À faire'),
+      );
+    });
+
+    test('plusieurs catégories : celle du groupe quitté est remplacée, à sa '
+        'place', () {
+      final value = CategoryValue(['Design', 'Urgent']);
+
+      expect(
+        valueInGroup(
+          value,
+          tags,
+          from: category('Design'),
+          to: category('Technique'),
+        ),
+        CategoryValue(['Technique', 'Urgent']),
+      );
+      // Already in the group joined: the one left goes away.
+      expect(
+        valueInGroup(
+          value,
+          tags,
+          from: category('Design'),
+          to: category('Urgent'),
+        ),
+        CategoryValue(['Urgent']),
+      );
+      expect(
+        valueInGroup(value, tags, from: category('Design'), to: none),
+        CategoryValue(['Urgent']),
+      );
+      expect(
+        valueInGroup(
+          CategoryValue(['Design']),
+          tags,
+          from: category('Design'),
+          to: none,
+        ),
+        isNull,
+      );
+      expect(
+        valueInGroup(null, tags, from: none, to: category('Urgent')),
+        CategoryValue(['Urgent']),
+      );
+    });
+
+    test('une référence : la ligne liée du groupe, une seule en 1 – n', () {
+      final many = owner.copyWith(
+        reference: const ReferenceConfig(cardinality: Cardinality.many),
+      );
+      final value = ReferenceValue([const RowId('p1'), const RowId('p2')]);
+
+      expect(
+        valueInGroup(value, owner, from: linked('p2'), to: linked('p3')),
+        ReferenceValue([const RowId('p3')]),
+      );
+      expect(
+        valueInGroup(value, many, from: linked('p2'), to: linked('p3')),
+        ReferenceValue([const RowId('p1'), const RowId('p3')]),
+      );
+      expect(
+        valueInGroup(
+          ReferenceValue([const RowId('p2')]),
+          many,
+          from: linked('p2'),
+          to: none,
+        ),
+        isNull,
+      );
+    });
+
+    test('rester dans son groupe ne change rien', () {
+      final value = CategoryValue(['Design', 'Urgent']);
+
+      expect(
+        valueInGroup(
+          value,
+          tags,
+          from: category('Design'),
+          to: category('Design'),
+        ),
+        same(value),
+      );
+    });
+  });
 }

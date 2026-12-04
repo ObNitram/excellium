@@ -70,6 +70,19 @@ EventValue endingOn(EventValue period, DateValue day) {
   );
 }
 
+/// [period] lengthened or shortened so that its first day is [day], never
+/// after its last day. With a time, the start keeps its time of day, and stays
+/// at least [shortestTimedPeriod] before the end.
+EventValue startingOn(EventValue period, DateValue day) {
+  final firstDay = day.date.isAfter(period.lastDay.date) ? period.lastDay : day;
+  if (!period.hasTime) return EventValue.allDay(firstDay, period.lastDay);
+  final start = firstDay.date.add(
+    period.start.difference(period.firstDay.date),
+  );
+  final latest = period.end.subtract(shortestTimedPeriod);
+  return EventValue.timed(start.isAfter(latest) ? latest : start, period.end);
+}
+
 /// The Monday of the week of [day].
 DateValue mondayOf(DateValue day) => DateValue.fromDateTime(
   day.date.subtract(Duration(days: day.date.weekday - 1)),

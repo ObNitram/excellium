@@ -77,6 +77,8 @@ void main() {
   Finder bar(String title) => find.bySemanticsLabel(RegExp('^$title, '));
   Finder endOf(String title) =>
       find.bySemanticsLabel(RegExp('^Fin de $title, '));
+  Finder startOf(String title) =>
+      find.bySemanticsLabel(RegExp('^Début de $title, '));
 
   /// In the lane of [title], in the column of the day labelled [day].
   Offset inLane(WidgetTester tester, String title, String day) => Offset(
@@ -276,6 +278,63 @@ void main() {
       expect(await due(0), days(2, 2));
     });
 
+    testWidgets('le bord gauche d\'une barre déplace son début, jamais après '
+        'son dernier jour', (tester) async {
+      await openTwoWeeks(tester);
+
+      await drag(
+        tester,
+        tester.getCenter(startOf('Maquette')),
+        Offset(-2 * dayWidth(tester), 0),
+        whileDragging: () async =>
+            expect(find.text('30 nov. – 4 déc.'), findsOne),
+      );
+      expect(
+        await due(0),
+        EventValue.allDay(DateValue(2026, 11, 30), DateValue(2026, 12, 4)),
+      );
+
+      await drag(
+        tester,
+        tester.getCenter(startOf('Maquette')),
+        Offset(9 * dayWidth(tester), 0),
+      );
+      expect(await due(0), days(4, 4));
+    });
+
+    testWidgets('le début d\'une ligne à heure garde son heure', (
+      tester,
+    ) async {
+      await openTwoWeeks(tester);
+
+      await drag(
+        tester,
+        tester.getCenter(startOf('Import CSV')),
+        Offset(-dayWidth(tester), 0),
+      );
+
+      expect(
+        await due(1),
+        EventValue.timed(DateTime(2026, 12, 2, 9), DateTime(2026, 12, 3, 17)),
+      );
+    });
+
+    testWidgets('sans regroupement, glisser en travers ne change que les '
+        'jours', (tester) async {
+      await openTwoWeeks(tester);
+
+      await drag(
+        tester,
+        tester.getCenter(bar('Maquette')),
+        Offset(dayWidth(tester), 72),
+        whileDragging: () async =>
+            expect(find.byKey(const Key('timeline-dragged-bar')), findsNothing),
+      );
+
+      expect(await due(0), days(3, 5));
+      expect(await book.cell(0, 'Statut'), CategoryValue.single('En cours'));
+    });
+
     testWidgets('un clic sur une barre sélectionne sa ligne', (tester) async {
       await openTwoWeeks(tester);
 
@@ -403,6 +462,134 @@ void main() {
       expect(await book.cell(3, 'Statut'), CategoryValue.single('À faire'));
       expect(await due(3), days(9, 9));
       expect(find.bySemanticsLabel('Groupe À faire, 2 lignes'), findsOne);
+    });
+
+    /// From the middle of the bar of [title], [days] later, over the lane of
+    /// [overLaneOf].
+    Future<void> dragToLaneOf(
+      WidgetTester tester,
+      Finder bar,
+      String overLaneOf, {
+      int days = 0,
+      Future<void> Function()? whileDragging,
+    }) async {
+      final from = tester.getCenter(bar);
+      final to = Offset(
+        from.dx + days * dayWidth(tester),
+        tester.getCenter(find.text(overLaneOf).first).dy,
+      );
+      await drag(tester, from, to - from, whileDragging: whileDragging);
+    }
+
+    testWidgets('glissée vers un autre groupe, la ligne en prend la valeur et '
+        'ses nouveaux jours, en une seule modification', (tester) async {
+      await openTwoWeeks(tester);
+      await groupByStatus(tester);
+
+      await dragToLaneOf(
+        tester,
+        bar('Maquette'),
+        'Import CSV',
+        days: 1,
+        whileDragging: () async {
+          expect(
+            find.descendant(
+              of: find.byKey(const Key('timeline-target-group')),
+              matching: find.text('À faire'),
+            ),
+            findsOne,
+          );
+          final ghost = tester.getRect(
+            find.byKey(const Key('timeline-dragged-bar')),
+          );
+          expect(
+            ghost.center.dy,
+            moreOrLessEquals(
+              tester.getCenter(find.text('Import CSV')).dy,
+              epsilon: 1,
+            ),
+          );
+        },
+      );
+
+      expect(await book.cell(0, 'Statut'), CategoryValue.single('À faire'));
+      expect(await due(0), days(3, 5));
+      expect(find.bySemanticsLabel('Groupe À faire, 2 lignes'), findsOne);
+      expect(find.byKey(const Key('timeline-dragged-bar')), findsNothing);
+
+      await undo(tester);
+      expect(await book.cell(0, 'Statut'), CategoryValue.single('En cours'));
+      expect(await due(0), days(2, 4));
+    });
+
+    testWidgets('lâchée sur l\'en-tête d\'un groupe, elle le rejoint aussi ; '
+        'dans son propre groupe, elle le garde', (tester) async {
+      await openTwoWeeks(tester);
+      await groupByStatus(tester);
+
+      await dragToLaneOf(tester, bar('Maquette'), 'Maquette', days: 2);
+      expect(await book.cell(0, 'Statut'), CategoryValue.single('En cours'));
+      expect(await due(0), days(4, 6));
+
+      final header = find.bySemanticsLabel('Groupe Terminé, 1 ligne');
+      final from = tester.getCenter(bar('Maquette'));
+      await drag(
+        tester,
+        from,
+        Offset(from.dx, tester.getCenter(header).dy) - from,
+      );
+      expect(await book.cell(0, 'Statut'), CategoryValue.single('Terminé'));
+    });
+
+    testWidgets('vers le groupe sans valeur, elle perd la sienne', (
+      tester,
+    ) async {
+      await book.store.rows.setCell(
+        (await book.rows())[2].id,
+        (await book.column('Statut')).id,
+        null,
+      );
+      await openTwoWeeks(tester);
+      await groupByStatus(tester);
+
+      await dragToLaneOf(tester, bar('Maquette'), 'Atelier client');
+
+      expect(await book.cell(0, 'Statut'), isNull);
+      expect(find.bySemanticsLabel('Groupe Sans statut, 2 lignes'), findsOne);
+    });
+
+    testWidgets('plusieurs catégories : celle du groupe quitté est remplacée '
+        'par celle du groupe rejoint', (tester) async {
+      await openTwoWeeks(tester);
+      await tester.tap(find.text('Regrouper'));
+      await tester.pumpAndSettle();
+      await tester.tap(inPanel('Étiquettes'));
+      await tester.pumpAndSettle();
+
+      // "Maquette" is in "Design" and "Urgent"; its first bar is in "Design".
+      expect(bar('Maquette'), findsNWidgets(2));
+      await dragToLaneOf(tester, bar('Maquette').first, 'Atelier client');
+
+      expect(
+        await book.cell(0, 'Étiquettes'),
+        CategoryValue(['Client', 'Urgent']),
+      );
+    });
+
+    testWidgets('un jalon d\'une colonne Date change aussi de groupe', (
+      tester,
+    ) async {
+      await book.service.changeColumnType(
+        await book.column('Échéance'),
+        ColumnType.date,
+      );
+      await openTwoWeeks(tester);
+      await groupByStatus(tester);
+
+      await dragToLaneOf(tester, bar('Maquette'), 'Import CSV', days: 1);
+
+      expect(await book.cell(0, 'Statut'), CategoryValue.single('À faire'));
+      expect(await due(0), DateValue(2026, 12, 3));
     });
 
     testWidgets('un groupe se replie', (tester) async {
