@@ -1,4 +1,5 @@
 import 'package:excellium_app/app/theme.dart';
+import 'package:excellium_app/features/editing/cell_entry.dart';
 import 'package:excellium_app/features/editing/edit_bar.dart';
 import 'package:excellium_app/features/grid/grid_providers.dart';
 import 'package:excellium_app/features/styling/style_bar.dart';
@@ -291,6 +292,34 @@ void main() {
       await tester.pumpAndSettle();
       expect(await book.cell(1, 'Tâche'), const TextValue('Import CSV'));
       expect(service.history.canUndo, isFalse);
+    }, variant: desktop);
+
+    testWidgets('Entrée prépare la ligne suivante sans attendre que la saisie '
+        'soit enregistrée', (tester) async {
+      final container = await pumpApp(tester, book.store);
+      await tester.tap(find.text('Tâches'));
+      await tester.pumpAndSettle();
+      final rows = await book.rows();
+      await click(tester, cell('B1'));
+      tester.testTextInput.enterText('1500');
+      await tester.pump();
+
+      // A large sheet takes long to save: what is typed next must not be lost
+      // meanwhile.
+      final field = FocusNode();
+      addTearDown(field.dispose);
+      final saved = container
+          .read(cellEntryProvider.notifier)
+          .submit(container.read(selectedCellProvider)!, field);
+      expect(
+        (container.read(selectionProvider)! as CellSelected).rowId,
+        rows[1].id,
+      );
+
+      await saved;
+      await tester.pumpAndSettle();
+      expect(await book.cell(0, 'Budget'), const NumberValue(1500));
+      expect(focusedField(tester)?.controller.text, '850');
     }, variant: desktop);
 
     testWidgets('quitter la case sur une saisie refusée la laisse intacte', (
