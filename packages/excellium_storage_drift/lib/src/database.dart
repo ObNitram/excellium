@@ -61,6 +61,7 @@ class ColumnRecords extends Table {
 }
 
 @DataClassName('RowRecord')
+@TableIndex(name: 'rows_by_sheet', columns: {#sheetId, #position})
 class RowRecords extends Table {
   @override
   String get tableName => 'rows';
@@ -196,8 +197,10 @@ class ExcelliumDatabase extends _$ExcelliumDatabase {
   /// Version 6: the model and the effort last chosen for the assistant.
   ///
   /// Version 7: unit of the Quantity columns.
+  ///
+  /// Version 8: an index on the rows of each sheet, in order.
   @override
-  int get schemaVersion => 7;
+  int get schemaVersion => 8;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -225,6 +228,9 @@ class ExcelliumDatabase extends _$ExcelliumDatabase {
       }
       if (from < 7) {
         await m.addColumn(columnRecords, columnRecords.quantityUnit);
+      }
+      if (from < 8) {
+        await m.createIndex(rowsBySheet);
       }
     },
     beforeOpen: (details) async {
