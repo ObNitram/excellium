@@ -7,7 +7,9 @@ AssistantTool renameSheet(WorkbookToolContext context) => AssistantTool(
   inputSchema: ToolSchema.object(
     properties: {
       'sheet_id': ToolSchema.string('Identifier of the sheet.'),
-      'name': ToolSchema.string('New name. It cannot be empty.'),
+      'name': ToolSchema.string(
+        'New name. It cannot be empty, nor that of another sheet.',
+      ),
     },
     required: ['sheet_id', 'name'],
   ),
@@ -18,7 +20,9 @@ AssistantTool renameSheet(WorkbookToolContext context) => AssistantTool(
     if (name.isEmpty) {
       throw const ToolRejection('The name of a sheet cannot be empty.');
     }
-    await context.service.renameSheet(sheet, name);
+    if (name != sheet.name && !await context.service.renameSheet(sheet, name)) {
+      throw ToolRejection('Another sheet is already named "$name".');
+    }
     return {'sheet_id': sheet.id.value, 'name': name};
   },
 );
