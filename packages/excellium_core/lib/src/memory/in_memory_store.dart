@@ -324,6 +324,26 @@ final class _Rows implements RowRepository {
   }
 
   @override
+  Future<void> addRows(SheetId sheetId, List<SheetRow> rows) async {
+    final first = _store._sortedRows(sheetId).length;
+    for (final (index, row) in rows.indexed) {
+      _store._rows[row.id] = SheetRow(
+        id: row.id,
+        sheetId: sheetId,
+        position: first + index,
+        height: row.height,
+        cells: row.cells,
+        styles: {
+          for (final MapEntry(key: columnId, value: style)
+              in row.styles.entries)
+            if (!style.isEmpty) columnId: style,
+        },
+      );
+    }
+    _store._notify();
+  }
+
+  @override
   Future<void> setCell(RowId rowId, ColumnId columnId, CellValue? value) async {
     final row = _store._rows[rowId];
     if (row == null) return;
