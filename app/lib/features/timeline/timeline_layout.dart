@@ -177,6 +177,30 @@ TimelinePlace placeOf(
   );
 }
 
+/// Like [placeOf], for a row being dragged: past an edge of the range, it stays
+/// at that edge, as a sliver of bar or half a milestone. Replaced by an arrow,
+/// the bar or the milestone would take the drag away with it.
+TimelinePlace draggedPlaceOf(
+  EventValue period,
+  TimelineRange range, {
+  required bool milestone,
+}) {
+  final place = placeOf(period, range, milestone: milestone);
+  final edge = switch (place) {
+    TimelineBefore() => 0.0,
+    TimelineAfter() => range.dayCount.toDouble(),
+    TimelineBar() || TimelineMilestone() => null,
+  };
+  if (edge == null) return place;
+  if (milestone) return TimelineMilestone(edge);
+  return TimelineBar(
+    start: edge,
+    end: edge,
+    cutBefore: place is TimelineBefore,
+    cutAfter: place is TimelineAfter,
+  );
+}
+
 /// The day of [range] at [days] from its start, kept within it.
 DateValue dayAt(TimelineRange range, double days) =>
     addDays(range.first, days.floor().clamp(0, range.dayCount - 1));

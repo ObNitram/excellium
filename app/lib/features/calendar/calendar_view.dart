@@ -211,87 +211,132 @@ class _CalendarViewState extends ConsumerState<CalendarView> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
+          // The notes stay on the right while they fit beside the controls, and
+          // go below them otherwise; the controls wrap rather than overflow.
+          OverflowBar(
+            alignment: MainAxisAlignment.spaceBetween,
+            spacing: 12,
+            overflowSpacing: 8,
             children: [
-              IconBtn(
-                tooltip: isMonth ? 'Mois précédent' : 'Semaine précédente',
-                icon: AppIcons.chevronLeft,
-                iconSize: 10,
-                size: 28,
-                bordered: true,
-                color: AppColors.text,
-                onPressed: () => periodState.shift(-1),
-              ),
-              const SizedBox(width: 8),
-              IconBtn(
-                tooltip: isMonth ? 'Mois suivant' : 'Semaine suivante',
-                icon: AppIcons.chevronRight,
-                iconSize: 10,
-                size: 28,
-                bordered: true,
-                color: AppColors.text,
-                onPressed: () => periodState.shift(1),
-              ),
-              const SizedBox(width: 8),
-              Container(
-                constraints: const BoxConstraints(minWidth: 220),
-                padding: const EdgeInsets.symmetric(horizontal: 4),
-                child: Text(
-                  isMonth
-                      ? monthLabel(period.day.date)
-                      : weekLabel(mondayOf(period.day).date),
-                  style: const TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.text,
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      IconBtn(
+                        tooltip: isMonth
+                            ? 'Mois précédent'
+                            : 'Semaine précédente',
+                        icon: AppIcons.chevronLeft,
+                        iconSize: 10,
+                        size: 28,
+                        bordered: true,
+                        color: AppColors.text,
+                        onPressed: () => periodState.shift(-1),
+                      ),
+                      const SizedBox(width: 8),
+                      IconBtn(
+                        tooltip: isMonth ? 'Mois suivant' : 'Semaine suivante',
+                        icon: AppIcons.chevronRight,
+                        iconSize: 10,
+                        size: 28,
+                        bordered: true,
+                        color: AppColors.text,
+                        onPressed: () => periodState.shift(1),
+                      ),
+                      const SizedBox(width: 8),
+                      Flexible(
+                        child: Container(
+                          constraints: const BoxConstraints(minWidth: 220),
+                          padding: const EdgeInsets.symmetric(horizontal: 4),
+                          child: Text(
+                            isMonth
+                                ? monthLabel(period.day.date)
+                                : weekLabel(mondayOf(period.day).date),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            softWrap: false,
+                            style: const TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.text,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              BarButton(
-                label: 'Aujourd\'hui',
-                dropdown: false,
-                onPressed: () => periodState.show(DateTime.now()),
-              ),
-              const SizedBox(width: 12),
-              Segmented<CalendarScale>(
-                selected: period.scale,
-                onSelected: periodState.setScale,
-                options: const [
-                  (value: CalendarScale.month, label: 'Mois', icon: null),
-                  (value: CalendarScale.week, label: 'Semaine', icon: null),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      BarButton(
+                        label: 'Aujourd\'hui',
+                        dropdown: false,
+                        onPressed: () => periodState.show(DateTime.now()),
+                      ),
+                      const SizedBox(width: 12),
+                      Segmented<CalendarScale>(
+                        selected: period.scale,
+                        onSelected: periodState.setScale,
+                        options: const [
+                          (
+                            value: CalendarScale.month,
+                            label: 'Mois',
+                            icon: null,
+                          ),
+                          (
+                            value: CalendarScale.week,
+                            label: 'Semaine',
+                            icon: null,
+                          ),
+                        ],
+                      ),
+                      // Opened where the empty spot was clicked, not below
+                      // itself.
+                      Popover(
+                        controller: _newRowPanel,
+                        width: 300,
+                        anchorBuilder: (context, toggle, isOpen) =>
+                            const SizedBox.shrink(),
+                        panelBuilder: (context, close) => NewRowPanel(
+                          value: switch (_newRowSpot) {
+                            null => null,
+                            final spot => newRowValue(
+                              keyColumn,
+                              spot.day,
+                              spot.time,
+                            ),
+                          },
+                          typesTitle: titleColumn?.type == ColumnType.text,
+                          onClosed: () => _newRowPanelOpen = false,
+                          onCreate: (title) {
+                            close();
+                            createRow(title);
+                          },
+                        ),
+                      ),
+                    ],
+                  ),
                 ],
               ),
-              // Opened where the empty spot was clicked, not below itself.
-              Popover(
-                controller: _newRowPanel,
-                width: 300,
-                anchorBuilder: (context, toggle, isOpen) =>
-                    const SizedBox.shrink(),
-                panelBuilder: (context, close) => NewRowPanel(
-                  value: switch (_newRowSpot) {
-                    null => null,
-                    final spot => newRowValue(keyColumn, spot.day, spot.time),
-                  },
-                  typesTitle: titleColumn?.type == ColumnType.text,
-                  onClosed: () => _newRowPanelOpen = false,
-                  onCreate: (title) {
-                    close();
-                    createRow(title);
-                  },
+              if (notes.isNotEmpty)
+                Wrap(
+                  spacing: 12,
+                  runSpacing: 4,
+                  children: [
+                    for (final note in notes)
+                      Text(
+                        note,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: AppColors.textSubtle,
+                        ),
+                      ),
+                  ],
                 ),
-              ),
-              const Spacer(),
-              for (final (index, note) in notes.indexed) ...[
-                if (index > 0) const SizedBox(width: 12),
-                Text(
-                  note,
-                  style: const TextStyle(
-                    fontSize: 12,
-                    color: AppColors.textSubtle,
-                  ),
-                ),
-              ],
             ],
           ),
           const SizedBox(height: 10),

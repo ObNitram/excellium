@@ -93,6 +93,8 @@ class TimelineView extends ConsumerStatefulWidget {
   static const double titleWidth = 220;
   static const double laneHeight = 36;
   static const double barHeight = 24;
+  static const double shortestBarWidth = 6;
+  static const double narrowestDayWidth = 1;
   static const double axisTierHeight = 24;
 
   @override
@@ -212,74 +214,96 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
+          // Wraps onto a second line rather than overflowing a narrow pane.
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              IconBtn(
-                tooltip: 'Période précédente',
-                icon: AppIcons.chevronLeft,
-                iconSize: 10,
-                size: 28,
-                bordered: true,
-                color: AppColors.text,
-                onPressed: () => periodState.shift(-1),
-              ),
-              const SizedBox(width: 8),
-              IconBtn(
-                tooltip: 'Période suivante',
-                icon: AppIcons.chevronRight,
-                iconSize: 10,
-                size: 28,
-                bordered: true,
-                color: AppColors.text,
-                onPressed: () => periodState.shift(1),
-              ),
-              const SizedBox(width: 8),
-              Container(
-                constraints: const BoxConstraints(minWidth: 220),
-                padding: const EdgeInsets.symmetric(horizontal: 4),
-                child: Text(
-                  range.label,
-                  style: const TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w600,
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  IconBtn(
+                    tooltip: 'Période précédente',
+                    icon: AppIcons.chevronLeft,
+                    iconSize: 10,
+                    size: 28,
+                    bordered: true,
                     color: AppColors.text,
+                    onPressed: () => periodState.shift(-1),
                   ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              BarButton(
-                label: 'Aujourd\'hui',
-                dropdown: false,
-                onPressed: () => periodState.show(today),
-              ),
-              const SizedBox(width: 12),
-              Segmented<TimelineScale>(
-                selected: period.scale,
-                onSelected: periodState.setScale,
-                options: const [
-                  (value: TimelineScale.days, label: 'Jours', icon: null),
-                  (value: TimelineScale.weeks, label: 'Semaines', icon: null),
-                  (value: TimelineScale.months, label: 'Mois', icon: null),
+                  const SizedBox(width: 8),
+                  IconBtn(
+                    tooltip: 'Période suivante',
+                    icon: AppIcons.chevronRight,
+                    iconSize: 10,
+                    size: 28,
+                    bordered: true,
+                    color: AppColors.text,
+                    onPressed: () => periodState.shift(1),
+                  ),
+                  const SizedBox(width: 8),
+                  Flexible(
+                    child: Container(
+                      constraints: const BoxConstraints(minWidth: 220),
+                      padding: const EdgeInsets.symmetric(horizontal: 4),
+                      child: Text(
+                        range.label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        softWrap: false,
+                        style: const TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.text,
+                        ),
+                      ),
+                    ),
+                  ),
                 ],
               ),
-              // Opened where the day was clicked, not below itself.
-              Popover(
-                controller: _newRowPanel,
-                width: 300,
-                anchorBuilder: (context, toggle, isOpen) =>
-                    const SizedBox.shrink(),
-                panelBuilder: (context, close) => NewRowPanel(
-                  value: switch (_newRowSpot) {
-                    null => null,
-                    final spot => newRowValue(keyColumn, spot.day),
-                  },
-                  typesTitle: titleColumn?.type == ColumnType.text,
-                  onClosed: () => _newRowPanelOpen = false,
-                  onCreate: (title) {
-                    close();
-                    createRow(title);
-                  },
-                ),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  BarButton(
+                    label: 'Aujourd\'hui',
+                    dropdown: false,
+                    onPressed: () => periodState.show(today),
+                  ),
+                  const SizedBox(width: 12),
+                  Segmented<TimelineScale>(
+                    selected: period.scale,
+                    onSelected: periodState.setScale,
+                    options: const [
+                      (value: TimelineScale.days, label: 'Jours', icon: null),
+                      (
+                        value: TimelineScale.weeks,
+                        label: 'Semaines',
+                        icon: null,
+                      ),
+                      (value: TimelineScale.months, label: 'Mois', icon: null),
+                    ],
+                  ),
+                  // Opened where the day was clicked, not below itself.
+                  Popover(
+                    controller: _newRowPanel,
+                    width: 300,
+                    anchorBuilder: (context, toggle, isOpen) =>
+                        const SizedBox.shrink(),
+                    panelBuilder: (context, close) => NewRowPanel(
+                      value: switch (_newRowSpot) {
+                        null => null,
+                        final spot => newRowValue(keyColumn, spot.day),
+                      },
+                      typesTitle: titleColumn?.type == ColumnType.text,
+                      onClosed: () => _newRowPanelOpen = false,
+                      onCreate: (title) {
+                        close();
+                        createRow(title);
+                      },
+                    ),
+                  ),
+                ],
               ),
             ],
           ),
@@ -294,8 +318,12 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
               ],
               child: LayoutBuilder(
                 builder: (_, box) {
-                  final dayWidth =
-                      (box.maxWidth - TimelineView.titleWidth) / range.dayCount;
+                  // Positive even when the titles take all the room: drags
+                  // divide by it, and widths are multiples of it.
+                  final dayWidth = math.max(
+                    (box.maxWidth - TimelineView.titleWidth) / range.dayCount,
+                    TimelineView.narrowestDayWidth,
+                  );
                   return Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
@@ -403,11 +431,18 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
       return null;
     }
     final milestone = lane.keyColumn.type == ColumnType.date;
-    final place = placeOf(dragged.period, lane.range, milestone: milestone);
+    final place = draggedPlaceOf(
+      dragged.period,
+      lane.range,
+      milestone: milestone,
+    );
     final (left, width) = switch (place) {
       TimelineBar(:final start, :final end) => (
-        start * dayWidth,
-        math.max((end - start) * dayWidth, 6.0),
+        math.min(
+          start * dayWidth,
+          lane.range.dayCount * dayWidth - TimelineView.shortestBarWidth,
+        ),
+        math.max((end - start) * dayWidth, TimelineView.shortestBarWidth),
       ),
       TimelineMilestone(:final center) => (
         center * dayWidth - TimelineView.barHeight / 2,
@@ -634,9 +669,21 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
 
     void cancelDrag() => setState(() => _dragged = null);
 
+    final isDragged = dragged != null && dragged.rowId == row.id;
     final place = period == null
         ? null
+        : isDragged
+        ? draggedPlaceOf(period, range, milestone: milestone)
         : placeOf(period, range, milestone: milestone);
+    // From the saved period, not the dragged one: a handle that disappeared
+    // during its own drag would end it, or hand it to the other handle.
+    final savedPlace = saved == null
+        ? null
+        : placeOf(saved, range, milestone: milestone);
+    final boundsCanMove =
+        keyColumn.type == ColumnType.event && savedPlace is TimelineBar;
+    final startCanMove = boundsCanMove && !savedPlace.cutBefore;
+    final endCanMove = boundsCanMove && !savedPlace.cutAfter;
     final shownLabel = period == null
         ? ''
         : shortPeriodLabel(period, year: range.first.date.year);
@@ -650,10 +697,14 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
         :final cutAfter,
       ) =>
         Positioned(
-          left: start * dayWidth + (cutBefore ? 0 : 2),
+          // A bar widened to its shortest width stays within the lane.
+          left: math.min(
+            start * dayWidth + (cutBefore ? 0 : 2),
+            range.dayCount * dayWidth - TimelineView.shortestBarWidth,
+          ),
           width: math.max(
             (end - start) * dayWidth - (cutBefore ? 0 : 2) - (cutAfter ? 0 : 2),
-            6,
+            TimelineView.shortestBarWidth,
           ),
           top: (TimelineView.laneHeight - TimelineView.barHeight) / 2,
           height: TimelineView.barHeight,
@@ -671,16 +722,11 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
             ),
             onDragEnd: endDrag,
             onDragCancel: cancelDrag,
-            // The start or the end lies beyond the range when the bar is cut.
-            onStartDragStart: cutBefore || keyColumn.type != ColumnType.event
-                ? null
-                : startDrag,
+            onStartDragStart: startCanMove ? startDrag : null,
             onStartDragUpdate: dragBy(
               (days) => startingOn(saved!, addDays(saved.firstDay, days)),
             ),
-            onEndDragStart: cutAfter || keyColumn.type != ColumnType.event
-                ? null
-                : startDrag,
+            onEndDragStart: endCanMove ? startDrag : null,
             onEndDragUpdate: dragBy(
               (days) => endingOn(saved!, addDays(saved.lastDay, days)),
             ),
@@ -967,12 +1013,13 @@ class _Bar extends StatelessWidget {
   final GestureDragEndCallback onDragEnd;
   final VoidCallback onDragCancel;
 
-  /// `null` when the start cannot move: a Date column, or a start out of
-  /// range.
+  /// `null` when the start cannot move: a Date column, or a saved start out
+  /// of range.
   final GestureDragStartCallback? onStartDragStart;
   final GestureDragUpdateCallback onStartDragUpdate;
 
-  /// `null` when the end cannot move: a Date column, or an end out of range.
+  /// `null` when the end cannot move: a Date column, or a saved end out of
+  /// range.
   final GestureDragStartCallback? onEndDragStart;
   final GestureDragUpdateCallback onEndDragUpdate;
 
@@ -1045,6 +1092,7 @@ class _Bar extends StatelessWidget {
         // the drag.
         if (startDragStart != null)
           Positioned(
+            key: const ValueKey('start-handle'),
             top: 0,
             bottom: 0,
             left: 0,
@@ -1066,6 +1114,7 @@ class _Bar extends StatelessWidget {
           ),
         if (endDragStart != null)
           Positioned(
+            key: const ValueKey('end-handle'),
             top: 0,
             bottom: 0,
             right: 0,

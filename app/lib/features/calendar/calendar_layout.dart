@@ -55,12 +55,13 @@ bool isPlacedAtItsTime(EventValue period) =>
 const Duration shortestTimedPeriod = Duration(minutes: 15);
 
 /// [period] lengthened or shortened so that its last day is [day], never
-/// before its first day. With a time, the end keeps its time of day, and stays
-/// at least [shortestTimedPeriod] after the start.
+/// before its first day. With a time, the end keeps its time of day, and once
+/// moved stays at least [shortestTimedPeriod] after the start.
 EventValue endingOn(EventValue period, DateValue day) {
   final lastDay = day.date.isBefore(period.firstDay.date)
       ? period.firstDay
       : day;
+  if (lastDay == period.lastDay) return period;
   if (!period.hasTime) return EventValue.allDay(period.firstDay, lastDay);
   final end = lastDay.date.add(period.end.difference(period.lastDay.date));
   final earliest = period.start.add(shortestTimedPeriod);
@@ -71,10 +72,11 @@ EventValue endingOn(EventValue period, DateValue day) {
 }
 
 /// [period] lengthened or shortened so that its first day is [day], never
-/// after its last day. With a time, the start keeps its time of day, and stays
-/// at least [shortestTimedPeriod] before the end.
+/// after its last day. With a time, the start keeps its time of day, and once
+/// moved stays at least [shortestTimedPeriod] before the end.
 EventValue startingOn(EventValue period, DateValue day) {
   final firstDay = day.date.isAfter(period.lastDay.date) ? period.lastDay : day;
+  if (firstDay == period.firstDay) return period;
   if (!period.hasTime) return EventValue.allDay(firstDay, period.lastDay);
   final start = firstDay.date.add(
     period.start.difference(period.firstDay.date),
@@ -101,6 +103,7 @@ final class WeekBar {
     required this.lastColumn,
     required this.lane,
     required this.daysBeforeThisWeek,
+    required this.daysAfterThisWeek,
   });
 
   final CalendarItem item;
@@ -113,13 +116,14 @@ final class WeekBar {
   /// Days of the row in the previous weeks.
   final int daysBeforeThisWeek;
 
+  /// Days of the row in the following weeks.
+  final int daysAfterThisWeek;
+
   /// The row started in a previous week.
-  bool get continuesBefore =>
-      firstColumn == 0 && item.period.firstDay.date.weekday != DateTime.monday;
+  bool get continuesBefore => daysBeforeThisWeek > 0;
 
   /// The row ends in a following week.
-  bool get continuesAfter =>
-      lastColumn == 6 && item.period.lastDay.date.weekday != DateTime.sunday;
+  bool get continuesAfter => daysAfterThisWeek > 0;
 
   bool covers(int column) => column >= firstColumn && column <= lastColumn;
 }
@@ -164,6 +168,10 @@ List<WeekBar> weekBars(Iterable<CalendarItem> items, DateValue monday) {
         daysBeforeThisWeek: math.max(
           0,
           monday.date.difference(item.period.firstDay.date).inDays,
+        ),
+        daysAfterThisWeek: math.max(
+          0,
+          item.period.lastDay.date.difference(sunday.date).inDays,
         ),
       ),
     );

@@ -223,6 +223,14 @@ void main() {
         rejected('04/12/2026 11:00 – 9:00'),
         CellInputError.eventEndsBeforeStart,
       );
+      expect(
+        rejected('2026-12-06/2026-12-04'),
+        CellInputError.eventEndsBeforeStart,
+      );
+      expect(
+        rejected('2026-12-04T11:00/2026-12-04T09:00'),
+        CellInputError.eventEndsBeforeStart,
+      );
     });
 
     test('refuse ce qui n\'est pas un événement', () {
