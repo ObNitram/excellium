@@ -345,8 +345,7 @@ final class WorkbookService {
         await _addCategoriesOf(columns[columnId]!, [value]);
         await _store.rows.setCell(target.id, columnId, value);
       }
-      return (await _store.rows.getRows(sheetId))
-          .firstWhere((row) => row.id == target!.id);
+      return target.copyWith(cells: {...target.cells, ...values});
     });
   });
 
