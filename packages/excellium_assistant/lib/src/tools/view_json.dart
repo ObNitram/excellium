@@ -10,7 +10,8 @@ const String filterCriteriaFormat =
     'A filter depends on the type of its column: "contains" (a text) for a '
     'text column; "min" and "max", either or both, for a number, percent, '
     'quantity (in the unit of the column) or formula column (numbers), a '
-    'date column ("YYYY-MM-DD") or a duration '
+    'date column ("YYYY-MM-DD"), an event column ("YYYY-MM-DD", keeping '
+    'the events that overlap the range, even partly) or a duration '
     'column ("H:MM"); "any_of" (a list of category names) for a category '
     'column; "checked" (true or false) for a boolean column; "linked_rows" '
     '(row numbers of the linked sheet) for a reference column.';
@@ -96,11 +97,11 @@ FilterSpec? filterFromInput(
   };
   if (given.isEmpty) return null;
 
-  final typeName = columnTypeName(column.type);
+  final aColumnOfItsType = aColumnOfType(column.type);
   void accept(Set<String> expected, String usage) {
     if (expected.containsAll(given)) return;
     throw ToolRejection(
-      'Column "${column.label}" is a $typeName column: filter it with $usage.',
+      'Column "${column.label}" is $aColumnOfItsType: filter it with $usage.',
     );
   }
 
@@ -136,6 +137,7 @@ FilterSpec? filterFromInput(
       );
 
     case ColumnType.date:
+    case ColumnType.event:
       accept({'min', 'max'}, '"min" and "max"');
       DateValue? date(String property) =>
           bound(property, ColumnType.date, 'a date written "YYYY-MM-DD"')

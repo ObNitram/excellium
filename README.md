@@ -1,6 +1,6 @@
 # Excellium
 
-Un tableur à colonnes typées (texte, nombre, pourcentage, quantité avec unité, date, durée, catégories, booléen, référence vers une autre feuille), écrit en Flutter.
+Un tableur à colonnes typées (texte, nombre, pourcentage, quantité avec unité, date, événement, durée, catégories, booléen, référence vers une autre feuille), écrit en Flutter.
 
 ## Organisation
 
@@ -21,7 +21,7 @@ Le dépôt est un espace de travail Dart composé de sept paquets. Les dépendan
 - `model/` : `Sheet`, `ColumnDef`, `SheetRow`, `CellValue`, unités des colonnes Quantité (`QuantityUnit`), styles (`CellStyle`), critères de tri et de filtre, vues (`ViewSpec`, `SavedView`). Les cellules sont rattachées à l'identifiant de leur colonne, pas à sa lettre ni à sa position.
 - `logic/` : interprétation d'une saisie selon le type de colonne (`parseCellInput`), conversion lors d'un changement de type, tri et filtres (`applyRowQuery`), style effectif d'une cellule (`resolveStyle`), catégories d'une colonne, libellé et recherche des lignes référencées.
 - `logic/workbook_file.dart` : le format de fichier d'un classeur (voir « Fichiers »).
-- `logic/formulas.dart` : `SheetFormulas` relie colonnes et lignes au moteur de formules (colonnes Formule, dépendances entre elles, cases de calcul) ; `logic/grouping.dart` répartit les lignes en groupes.
+- `logic/formulas.dart` : `SheetFormulas` relie colonnes et lignes au moteur de formules (colonnes Formule, dépendances entre elles, cases de calcul) ; `logic/grouping.dart` répartit les lignes en groupes, et donne la valeur d'une ligne qui passe d'un groupe à un autre (`valueInGroup`).
 - `ports/` : `SheetRepository`, `ColumnRepository`, `RowRepository`, `ViewRepository`, `AssistantConversationRepository` et `ExcelliumStore`. Ce sont les seules choses que le reste du code connaît du stockage. `ports/formula.dart` définit de même `FormulaEngine`, la seule chose connue du moteur de formules.
 - `usecases/` : `WorkbookService`, pour les actions qui enchaînent plusieurs écritures ou portent une règle (créer une feuille, changer le type d'une colonne, styler une colonne, déplacer, enregistrer une vue…). Toute modification du classeur passe par lui ; il la note dans son `UndoHistory` (voir « Annuler et rétablir »).
 - `memory.dart` : un stockage en mémoire, utilisé par les tests de l'interface.
@@ -52,7 +52,8 @@ lib/
     formulas/          textes des résultats et des erreurs de formule
     views/             vue en cours, vues enregistrées, barre de vue
     kanban/            affichage Kanban
-    calendar/          affichage Calendrier
+    calendar/          affichage Calendrier, par mois ou par semaine
+    timeline/          affichage Chronologie
     assistant/         panneau de conversation, clé API, état de la
                        conversation
     schema/            schéma du classeur : diagramme UML des feuilles et
@@ -436,6 +437,42 @@ Une colonne Quantité range des nombres dans une unité qui est la sienne (`Colu
 
 Les unités sont décrites dans `excellium_core` (`model/quantity_unit.dart`) : grandeur, symbole, facteur (et décalage, pour les températures) vers l'unité de référence de la grandeur, autres symboles acceptés ; une unité de comptage n'a pas de facteur. Une unité s'ajoute à cette liste, avec son nom en français dans `app/lib/features/grid/quantity_unit_ui.dart`, où `isCommon` dit aussi si le panneau la montre sans déplier « Autres ». La base garde le nom de l'unité depuis la version 7 de son schéma.
 
+## Événements
+
+Une colonne Événement range une période (`EventValue`, dans `excellium_core`) : des journées entières, d'un jour à un autre, tous deux compris, ou, avec les heures, d'un moment à un autre, à la minute. Le début et la fin ont tous deux une heure, ou aucun des deux. Comme une date, un événement n'a pas de fuseau horaire.
+
+- **Saisie** : `04/12/2026` (une journée), `04/12/2026 – 06/12/2026` (trois journées), `04/12/2026 9:00 – 11:30` (la fin sans jour est le même jour), `04/12/2026 22:00 – 05/12/2026 2:00`. Les deux bornes se séparent par un tiret entouré d'espaces, un tiret demi-cadratin, une flèche ou « au », après un « du » facultatif (« du 04/12/2026 au 06/12/2026 ») ; une heure s'écrit `9:00`, `9h`, `9h30` ou `9 h 30`, éventuellement après « à ». Un moment seul (`04/12/2026 9:00`) est un événement qui finit quand il commence. Une fin avant le début est refusée, avec son message. La forme ISO 8601 d'un intervalle est aussi acceptée (`2026-12-04/2026-12-06`, `2026-12-04T09:00/2026-12-04T11:30`).
+- **Barre d'édition** : le champ montre la même saisie que la case ; son bouton ouvre un panneau qui règle l'événement champ par champ : « Toute la journée », puis le jour (calendrier déroulant) et l'heure (liste au quart d'heure) du début et de la fin. Changer le début déplace tout l'événement, qui garde sa durée ; changer la fin change sa durée, et une fin placée avant le début déplace l'événement pour qu'il finisse là. Décocher « Toute la journée » lui donne 9:00 – 10:00.
+- **Changer de type** : une date devient un événement d'une journée ; un événement qui devient une date garde son premier jour ; vers le texte, il s'écrit comme on le saisit.
+- **Tri et filtres** : le tri suit le début. Le filtre d'une colonne Événement est celui des dates (« À partir du », « Jusqu'au ») et garde les événements qui chevauchent la période, même en partie.
+- **Formules** : une colonne Événement s'y compte (`Nombre`), comme un texte.
+- **Fichier et stockage** : la valeur s'écrit en intervalle ISO 8601, `{ "type": "event", "value": "2026-12-04T09:00/2026-12-04T11:30" }` ; le stockage SQLite range les cellules en JSON, sans changer son schéma.
+- **Assistant** : le type s'appelle `event` ; une cellule se lit et s'écrit en intervalle ISO 8601, et se filtre par `min` et `max` en dates, avec le même chevauchement.
+
+### Calendrier
+
+L'affichage Calendrier place les lignes d'après une colonne Date ou Événement (« Date : … » dans la barre de vue, ou « Utiliser comme vue Calendrier » dans le menu de la colonne). « Mois » et « Semaine », à côté de « Aujourd'hui », changent d'échelle ; les flèches passent au mois ou à la semaine d'avant ou d'après. Passer d'un mois à la semaine montre la semaine d'aujourd'hui si elle est dans ce mois, sa première semaine sinon. L'échelle et la période affichées ne sont gardées que le temps de la session, comme le mois l'était.
+
+- **Mois** : un événement sur plusieurs jours est une barre qui les couvre ; ses coins sont droits là où il continue dans la semaine d'avant ou d'après. Chaque barre prend la plus haute ligne libre sur tous ses jours. Un événement à heure montre son heure de début devant son titre. Quand une case manque de hauteur, sa dernière ligne annonce les autres (« + 2 autres ») ; une barre n'est montrée que si elle tient sur tous ses jours (`fitWeek`, dans `calendar_layout.dart`).
+- **Semaine** : en haut, une bande « Journée » porte les dates, les événements sans heure et ceux à heure qui couvrent plusieurs jours, sur trois lignes au plus ; en dessous, une grille de 24 heures, qui défile et s'ouvre sur la matinée (ou plus tôt si un événement de la semaine commence avant 8 h), place les autres événements à leur heure, côte à côte quand ils se chevauchent. Un événement court est montré sur au moins une demi-heure.
+- **Déplacer** : déposer une ligne sur un jour l'y déplace en gardant sa durée et ses heures ; pour une barre, c'est le jour saisi sous le pointeur qui arrive sous le pointeur. Dans la grille des heures, un bloc commence au quart d'heure où arrive son haut ; une barre déposée dans la grille ne change que de jour. Pendant le glisser, les jours où la ligne arrivera sont teintés, et dans la grille un cadre montre ses nouvelles heures.
+- **Allonger ou raccourcir** (colonne Événement) : le bord droit d'une barre, là où l'événement finit, se tire jusqu'à son nouveau dernier jour, y compris dans une autre semaine du mois ; le bord bas d'un bloc, jusqu'au quart d'heure de sa nouvelle fin, le même jour. Le début ne bouge pas, et la fin reste après lui (un quart d'heure au moins pour un événement à heure). Un événement à heure qui finit un autre jour garde son heure de fin.
+- **Créer** : un clic sur un endroit vide d'un jour, ou des heures de la semaine, ouvre sous le pointeur le panneau « Nouvelle ligne » : le jour, l'heure, et le titre quand la colonne du titre est une colonne Texte (comme une carte du kanban). Entrée ou « Créer » ajoute la ligne, dans la première ligne vide de la feuille sinon à la fin, en une seule modification : une journée, ou une heure à partir de la demi-heure cliquée (une date pour une colonne Date). La ligne créée est sélectionnée, pour compléter ses autres valeurs dans la barre d'édition. Un clic qui ferme le panneau n'en ouvre pas un autre.
+- Ctrl+Z annule chacune de ces actions. À côté des lignes sans date, l'en-tête compte celles que les filtres masquent.
+
+### Chronologie
+
+L'affichage Chronologie montre une ligne par ligne de la feuille, sa période en barre le long des jours, d'après la même colonne Date ou Événement que le calendrier (« Date : … » dans la barre de vue, ou « Utiliser comme vue Chronologie » dans le menu de la colonne). Les titres sont dans une colonne à gauche ; au-dessus des jours, un axe à deux étages.
+
+- **Échelles** : « Jours » montre deux semaines, « Semaines » douze semaines, « Mois » douze mois ; l'axe écrit les jours (« lun. 30 ») sous leurs mois, les lundis (« 30 nov. ») sous leurs mois, ou les mois sous leurs années. La période commence un peu avant le jour visé (sa semaine, deux semaines, deux mois). Les flèches avancent d'une semaine, de quatre semaines ou de trois mois ; « Aujourd'hui » revient au jour même, marqué d'un trait. Par jour, les week-ends sont grisés. L'échelle et la période ne sont gardées que le temps de la session.
+- **Barres** : des journées vont de minuit du premier jour à minuit après le dernier ; un événement à heure tombe entre deux jours. Une barre qui déborde de la période y est coupée, coins droits ; une ligne entièrement avant ou après a une flèche au bord de sa ligne, qui mène à son premier jour. La barre écrit sa période en bref (« 2 – 4 déc. », « 3 déc., 09:00 – 17:00 »), sans l'année quand c'est celle de la période, et rien quand elle est trop étroite. Une colonne Date donne des jalons, un losange au milieu du jour.
+- **Déplacer et allonger** : une barre ou un jalon se glisse de jours entiers, et montre sa nouvelle période pendant le glisser ; un événement à heure garde ses heures. Les bords d'une barre (colonne Événement) déplacent son premier jour, jamais après le dernier, et son dernier jour, jamais avant le premier (`startingOn` et `endingOn`, dans `calendar_layout.dart`) ; un événement à heure garde ses heures de début et de fin. Un clic sur une barre ou un titre sélectionne la ligne.
+- **Changer de groupe** : regroupée, une barre ou un jalon glissé sur une ligne ou l'en-tête d'un autre groupe le rejoint : l'en-tête du groupe visé s'encadre, et une barre fantôme se place sur la ligne survolée. La ligne prend la catégorie ou la ligne liée du groupe, et ses nouveaux jours, en une seule modification (`WorkbookService.setValues`). Dans une colonne Catégorie multiple ou une relation n – n, seule la valeur du groupe quitté est remplacée, à sa place ; le groupe sans valeur retire celle du groupe quitté.
+- **Planifier et créer** : un clic dans la ligne d'une ligne sans date lui donne le jour cliqué. La dernière ligne de la liste, « Nouvelle ligne », ouvre au jour cliqué le panneau de création du calendrier ; un clic sur son titre le fait pour aujourd'hui, ou le premier jour affiché.
+- **Regroupement** : « Regrouper » agit sur la chronologie comme sur la grille, par une colonne Catégorie ou Référence. Chaque groupe a son en-tête, qui le replie, ses lignes et sa ligne « Nouvelle ligne », qui donne le groupe à la ligne créée.
+
+La logique de l'axe et des barres est dans `app/lib/features/timeline/timeline_layout.dart` ; ce que le calendrier et la chronologie partagent (période d'une valeur, valeur d'une nouvelle ligne, titre, panneau de création), dans `app/lib/features/calendar/placed_rows.dart`.
+
 ## Où sont les données
 
 La base SQLite `excellium.sqlite` est créée dans le dossier de données de l'application fourni par le système (sous Linux, `~/.local/share/dev.excellium.excellium_app/`). Elle contient le classeur et, à part, les conversations avec l'assistant.
@@ -476,14 +513,15 @@ Fait :
 - barre de style, limitée aux réglages qui ont un sens pour le type : police (Inter, Liberation Serif, JetBrains Mono) et taille, gras, italique, souligné, couleur du texte, couleur de fond, bordure, alignement, retour à la ligne, format des nombres (décimales, €, pourcentage), booléen en case à cocher, interrupteur ou texte, pourcentage en valeur ou en barre de progression ; par colonne ou par cellule ;
 - Σ écrit sous la colonne une case de calcul (somme, moyenne…) ;
 - colonnes Quantité : une unité par colonne, dans onze grandeurs, saisie dans n'importe quelle unité de la même grandeur et convertie (voir « Quantités ») ;
-- barre d'édition adaptée au type : texte, nombre, pourcentage, quantité (avec le bouton de son unité), date, durée, catégories en pastilles (chacune avec sa corbeille pour la supprimer de la colonne), Vrai / Faux, recherche d'une ligne dans la feuille liée (avec choix des colonnes de recherche et relation 1 – n ou n – n) ;
-- saisie dans la case : un clic sur une cellule de texte, de nombre, de pourcentage, de date ou de durée y fait apparaître son texte et le curseur, comme dans la maquette. Le texte est sélectionné (taper le remplace) et la barre d'édition montre la même saisie. Entrée valide et passe à la ligne suivante ; sélectionner autre chose valide aussi ; Échap abandonne. Une saisie refusée encadre la case en rouge ;
+- barre d'édition adaptée au type : texte, nombre, pourcentage, quantité (avec le bouton de son unité), date, événement (avec le panneau de ses jours et de ses heures), durée, catégories en pastilles (chacune avec sa corbeille pour la supprimer de la colonne), Vrai / Faux, recherche d'une ligne dans la feuille liée (avec choix des colonnes de recherche et relation 1 – n ou n – n) ;
+- saisie dans la case : un clic sur une cellule de texte, de nombre, de pourcentage, de date, d'événement ou de durée y fait apparaître son texte et le curseur, comme dans la maquette. Le texte est sélectionné (taper le remplace) et la barre d'édition montre la même saisie. Entrée valide et passe à la ligne suivante ; sélectionner autre chose valide aussi ; Échap abandonne. Une saisie refusée encadre la case en rouge ;
 - pour les autres cases, le clic donne la saisie à la barre d'édition : champ « Nouvelle catégorie », formule (le curseur se place à la fin), case de calcul ;
 - tri et filtres depuis le menu de la colonne, critères rappelés dans la barre de vue ;
 - colonnes masquées, vues enregistrées (affichage, tri, filtres, colonnes) ;
 - regroupement de la grille selon une colonne Catégorie ou Référence, avec groupes repliables, ajout de ligne dans un groupe et une opération par colonne sur les lignes de groupe ;
 - colonne de type Formule ; cases de calcul sous la table, alignées sur les colonnes, dans un volet réglable, replié à l'ouverture ;
-- affichages Grille, Kanban (à partir d'une colonne Catégorie unique) et Calendrier (à partir d'une colonne Date), avec glisser-déposer des lignes ;
+- colonnes Événement : une période sur des journées entières ou entre deux moments (voir « Événements ») ;
+- affichages Grille, Kanban (à partir d'une colonne Catégorie unique), Calendrier (à partir d'une colonne Date ou Événement, par mois ou par semaine avec ses heures) et Chronologie (les mêmes colonnes, par jour, semaine ou mois, regroupable), avec glisser-déposer des lignes ; dans le calendrier et la chronologie, un événement s'allonge en tirant sa fin, et un clic sur un endroit vide crée une ligne ;
 - une carte du kanban montre la valeur de chaque colonne affichée, les vides aussi (« Échéance : — ») ; un clic sur une valeur sélectionne sa cellule et donne la saisie à la barre d'édition, qui la modifie ; les colonnes masquées dans la vue n'y sont pas ;
 - le tableau du kanban défile dans les deux sens, avec les barres de défilement de la grille ;
 - dans le kanban, création d'une carte (une ligne) dans une étape, création et suppression d'une étape (une catégorie de la colonne) ;
@@ -495,10 +533,11 @@ Fait :
 
 Pas encore fait :
 
-- créer une ligne depuis le calendrier ;
+- calendrier : avancer le début d'un événement en tirant son bord (le panneau de la barre d'édition le fait), et créer un événement de plusieurs heures en tirant sur la grille ;
+- l'échelle du calendrier (mois ou semaine) et celle de la chronologie (jours, semaines, mois) ne sont pas enregistrées dans les vues ;
 - copier-coller, sélection de plusieurs cellules, navigation au clavier dans la grille, fusion de cellules ;
 - la hauteur d'une ligne ne s'adapte pas à une grande police ou au retour à la ligne : on la règle à la main ;
 - formules : pas de texte, de condition (`Si`) ni de référence d'une case de calcul à une autre ; la hauteur du volet de calcul et les groupes repliés ne sont pas mémorisés d'une session à l'autre ;
 - import et export vers d'autres formats (CSV, tableur) ;
-- assistant : pas d'outil pour déplacer ou masquer des colonnes, changer d'affichage (kanban, calendrier) ni écrire le calcul des lignes de regroupement ; les réponses s'affichent en texte brut ;
+- assistant : pas d'outil pour déplacer ou masquer des colonnes, changer d'affichage (kanban, calendrier, chronologie) ni écrire le calcul des lignes de regroupement ; les réponses s'affichent en texte brut ;
 - schéma du classeur : on n'y ajoute ni ne supprime de table ou de colonne ; la disposition des tables n'est pas enregistrée d'une session à l'autre, et le diagramme ne s'exporte pas en image.

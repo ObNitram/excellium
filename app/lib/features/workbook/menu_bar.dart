@@ -302,6 +302,13 @@ List<Widget> _display(
       close: close,
       onTap: () => layout(LayoutKind.calendar),
     ),
+    _item(
+      label: 'Chronologie',
+      icon: AppIcons.timeline,
+      checked: kind == LayoutKind.timeline && !schemaIsShown,
+      close: close,
+      onTap: () => layout(LayoutKind.timeline),
+    ),
     _divider,
     _item(
       label: 'Schéma du classeur',

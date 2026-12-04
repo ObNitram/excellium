@@ -192,6 +192,7 @@ Map<String, Object?>? _encodeValue(CellValue value) => switch (value) {
   NumberValue(:final number) =>
     number.isFinite ? {'type': 'number', 'value': number} : null,
   DateValue(:final iso) => {'type': 'date', 'value': iso},
+  EventValue(:final iso) => {'type': 'event', 'value': iso},
   DurationValue(:final duration) => {
     'type': 'duration',
     'value': duration.inMicroseconds,
@@ -384,6 +385,7 @@ CellValue? _decodeValue(Object? source) {
     'text' when value is String => TextValue(value),
     'number' when value is num => NumberValue(value.toDouble()),
     'date' when value is String => DateValue.tryParseIso(value),
+    'event' when value is String => EventValue.tryParseIso(value),
     'duration' when value is int => DurationValue(
       Duration(microseconds: value),
     ),

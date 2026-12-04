@@ -205,6 +205,11 @@ void runStoreContractTests(
           const NumberValue(1234.5),
           const NumberValue(-0.25),
           DateValue(2026, 12, 4),
+          EventValue.allDay(DateValue(2026, 12, 4), DateValue(2026, 12, 6)),
+          EventValue.timed(
+            DateTime(2026, 12, 4, 22, 15),
+            DateTime(2026, 12, 5, 1, 45),
+          ),
           const DurationValue(Duration(hours: 6, minutes: 30)),
           CategoryValue.single('En cours'),
           CategoryValue(['Design', 'Urgent']),
@@ -528,6 +533,28 @@ void runStoreContractTests(
           expect(saved.position, 0);
         },
       );
+
+      test('chaque affichage est relu, avec sa colonne et son '
+          'regroupement', () async {
+        final layouts = [
+          const ViewLayout.grid(),
+          ViewLayout.kanban(status.id),
+          ViewLayout.calendar(due.id),
+          ViewLayout.timeline(due.id),
+          const ViewLayout.timeline(),
+        ];
+        for (final (index, layout) in layouts.indexed) {
+          await store.views.createView(
+            sheet.id,
+            name: 'Vue $index',
+            spec: ViewSpec(layout: layout, groupBy: status.id),
+          );
+        }
+
+        final views = await store.views.getViews(sheet.id);
+        expect([for (final view in views) view.spec.layout], layouts);
+        expect(views.map((view) => view.spec.groupBy), everyElement(status.id));
+      });
 
       test('les vues sont ordonnées et propres à chaque feuille', () async {
         final other = await store.sheets.createSheet(name: 'Autre');

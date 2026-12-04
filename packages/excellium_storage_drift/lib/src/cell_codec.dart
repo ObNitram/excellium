@@ -8,6 +8,7 @@ String encodeCellValue(CellValue value) => jsonEncode(switch (value) {
   TextValue(:final text) => {'t': 'text', 'v': text},
   NumberValue(:final number) => {'t': 'number', 'v': number},
   DateValue(:final iso) => {'t': 'date', 'v': iso},
+  EventValue(:final iso) => {'t': 'event', 'v': iso},
   DurationValue(:final duration) => {
     't': 'duration',
     'v': duration.inMicroseconds,
@@ -35,6 +36,7 @@ CellValue? decodeCellValue(String source) {
     'text' when v is String => TextValue(v),
     'number' when v is num => NumberValue(v.toDouble()),
     'date' when v is String => DateValue.tryParseIso(v),
+    'event' when v is String => EventValue.tryParseIso(v),
     'duration' when v is int => DurationValue(Duration(microseconds: v)),
     'category' when v is List<Object?> => CategoryValue(v.whereType<String>()),
     'bool' when v is bool => BoolValue(v),

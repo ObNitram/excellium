@@ -224,12 +224,21 @@ class _ColumnMenuState extends ConsumerState<ColumnMenu> {
               widget.close();
             },
           ),
-        if (column.type == ColumnType.date)
+        if (column.type.placesRowsOnCalendar)
           _Action(
             icon: AppIcons.calendar,
             label: 'Utiliser comme vue Calendrier',
             onTap: () {
               view.setLayout(ViewLayout.calendar(column.id));
+              widget.close();
+            },
+          ),
+        if (column.type.placesRowsOnCalendar)
+          _Action(
+            icon: AppIcons.timeline,
+            label: 'Utiliser comme vue Chronologie',
+            onTap: () {
+              view.setLayout(ViewLayout.timeline(column.id));
               widget.close();
             },
           ),

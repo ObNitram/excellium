@@ -19,6 +19,7 @@ bool typedInCell(ColumnType type) => switch (type) {
   ColumnType.percent ||
   ColumnType.quantity ||
   ColumnType.date ||
+  ColumnType.event ||
   ColumnType.duration => true,
   ColumnType.singleCategory ||
   ColumnType.multiCategory ||

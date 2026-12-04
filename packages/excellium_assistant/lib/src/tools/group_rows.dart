@@ -32,8 +32,8 @@ AssistantTool groupRows(WorkbookToolContext context) => AssistantTool(
       final column = await context.columnOf(sheet, columnId);
       if (!canGroupBy(column.type)) {
         throw ToolRejection(
-          'Column "${column.label}" is a ${columnTypeName(column.type)} '
-          'column: rows are only grouped by a category or reference column.',
+          'Column "${column.label}" is ${aColumnOfType(column.type)}: '
+          'rows are only grouped by a category or reference column.',
         );
       }
       context.showView(sheet.id, view.copyWith(groupBy: column.id));

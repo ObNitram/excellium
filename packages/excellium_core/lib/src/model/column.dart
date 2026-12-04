@@ -14,6 +14,9 @@ enum ColumnType {
   /// dimension are converted to it.
   quantity,
   date,
+
+  /// A period between two days, or two moments when it has a time.
+  event,
   duration,
   singleCategory,
   multiCategory,

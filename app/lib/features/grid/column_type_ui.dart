@@ -9,6 +9,7 @@ extension ColumnTypeUi on ColumnType {
     ColumnType.percent => 'Pourcentage',
     ColumnType.quantity => 'Quantité',
     ColumnType.date => 'Date',
+    ColumnType.event => 'Événement',
     ColumnType.duration => 'Durée',
     ColumnType.singleCategory => 'Catégorie unique',
     ColumnType.multiCategory => 'Catégorie multiple',
@@ -23,6 +24,7 @@ extension ColumnTypeUi on ColumnType {
     ColumnType.percent => AppIcons.percent,
     ColumnType.quantity => AppIcons.quantity,
     ColumnType.date => AppIcons.date,
+    ColumnType.event => AppIcons.event,
     ColumnType.duration => AppIcons.duration,
     ColumnType.singleCategory => AppIcons.singleCategory,
     ColumnType.multiCategory => AppIcons.multiCategory,
@@ -38,6 +40,7 @@ extension ColumnTypeUi on ColumnType {
     ColumnType.percent => '12,5 %',
     ColumnType.quantity => '3,5 km',
     ColumnType.date => '31/12/2026',
+    ColumnType.event => '01/12 – 03/12',
     ColumnType.duration => '1 h 30',
     ColumnType.singleCategory => 'Une valeur',
     ColumnType.multiCategory => 'Plusieurs',
@@ -45,6 +48,9 @@ extension ColumnTypeUi on ColumnType {
     ColumnType.reference => 'Autre feuille',
     ColumnType.formula => 'A × B',
   };
+
+  bool get placesRowsOnCalendar =>
+      this == ColumnType.date || this == ColumnType.event;
 
   bool get isCategory =>
       this == ColumnType.singleCategory || this == ColumnType.multiCategory;
@@ -57,6 +63,7 @@ extension ColumnTypeUi on ColumnType {
     ColumnType.percent ||
     ColumnType.quantity ||
     ColumnType.date ||
+    ColumnType.event ||
     ColumnType.duration ||
     ColumnType.formula => true,
     _ => false,

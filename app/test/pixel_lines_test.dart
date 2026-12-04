@@ -2,6 +2,8 @@ import 'dart:math';
 
 import 'package:excellium_app/app/excellium_app.dart';
 import 'package:excellium_app/features/calendar/calendar_view.dart';
+import 'package:excellium_app/features/timeline/timeline_layout.dart';
+import 'package:excellium_app/features/timeline/timeline_view.dart';
 import 'package:excellium_app/app/theme.dart';
 import 'package:excellium_app/features/grid/grid_providers.dart';
 import 'package:excellium_app/features/grid/group_rows.dart';
@@ -362,6 +364,68 @@ void main() {
         Offset(view.left + 20, monday.top - 12),
         Offset(view.left + 20, view.bottom - 4),
         atLeast: 5,
+      );
+    });
+
+    testWidgets('$screen : chronologie', (tester) async {
+      final container = await open(tester, ratio);
+      await tester.tap(find.textContaining('Affichage : '));
+      await tester.pumpAndSettle();
+      await tester.tap(inPanel('Chronologie'));
+      await tester.pumpAndSettle();
+      // Two weeks without today, and without the dates of the rows.
+      container.read(timelinePeriodProvider(book.tasks.id).notifier)
+        ..setScale(TimelineScale.days)
+        ..show(DateValue(2030, 1, 9));
+      await tester.pumpAndSettle();
+      final view = tester.getRect(find.byType(TimelineView));
+      final monday = tester.getRect(find.text('lun. 7'));
+      final thursday = tester.getRect(find.text('jeu. 10'));
+      // Below the rows, across the lines between the days.
+      await expectSharp(
+        tester,
+        Offset(monday.left - 4, view.bottom - 20),
+        Offset(view.right - 4, view.bottom - 20),
+        atLeast: 13,
+      );
+      // Down the end of Wednesday, from the months to the bottom.
+      await expectSharp(
+        tester,
+        Offset(thursday.left - 10, monday.top - 20),
+        Offset(thursday.left - 10, view.bottom - 4),
+        atLeast: 5,
+      );
+    });
+
+    testWidgets('$screen : semaine du calendrier', (tester) async {
+      final container = await open(tester, ratio);
+      await tester.tap(find.textContaining('Affichage : '));
+      await tester.pumpAndSettle();
+      await tester.tap(inPanel('Calendrier'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Semaine'));
+      await tester.pumpAndSettle();
+      // A week without rows, and without today.
+      container
+          .read(calendarPeriodProvider(book.tasks.id).notifier)
+          .show(DateTime(2030, 1, 9));
+      await tester.pumpAndSettle();
+      final view = tester.getRect(find.byType(CalendarView));
+      final tuesday = tester.getRect(find.bySemanticsLabel('08/01/2030'));
+      final ten = tester.getRect(find.text('10:00'));
+      // At half past ten, across the hours and the lines between the days.
+      await expectSharp(
+        tester,
+        Offset(ten.right + 2, ten.center.dy + 24),
+        Offset(view.right - 4, ten.center.dy + 24),
+        atLeast: 8,
+      );
+      // Down Tuesday, from the band of the whole days to the bottom.
+      await expectSharp(
+        tester,
+        Offset(tuesday.left + 4, tuesday.bottom + 12),
+        Offset(tuesday.left + 4, view.bottom - 4),
+        atLeast: 10,
       );
     });
   }

@@ -23,6 +23,7 @@ import '../grid/grid_providers.dart';
 import '../grid/quantity_unit_ui.dart';
 import 'calc_editor.dart';
 import 'cell_entry.dart';
+import 'event_editor.dart';
 import 'reference_picker.dart';
 
 /// Fills the selected cell with the editor suited to the type of its column.
@@ -82,6 +83,7 @@ class _EditBarState extends ConsumerState<EditBar> {
         case ColumnType.percent:
         case ColumnType.quantity:
         case ColumnType.date:
+        case ColumnType.event:
         case ColumnType.duration:
           (_entry.cellField ?? _focusNode).requestFocus();
           _entry.selectAll();
@@ -376,6 +378,32 @@ class _EditBarState extends ConsumerState<EditBar> {
           ],
         );
 
+      case ColumnType.event:
+        return Align(
+          alignment: Alignment.centerLeft,
+          child: SizedBox(
+            width: _eventFieldWidth,
+            child: _textField(
+              cell,
+              error,
+              suffix: EventDropdown(
+                value: value is EventValue ? value : null,
+                // The panel is aligned on the left of the field, not on its
+                // button.
+                dx: _dateButtonWidth - _eventFieldWidth,
+                onChanged: (event) => _setPickedValue(cell, event),
+                anchorBuilder: (context, toggle, _) => IconBtn(
+                  tooltip: 'Choisir les jours et les heures',
+                  icon: AppIcons.calendar,
+                  iconSize: 14,
+                  size: 28,
+                  onPressed: toggle,
+                ),
+              ),
+            ),
+          ),
+        );
+
       case ColumnType.duration:
         return Align(
           alignment: Alignment.centerLeft,
@@ -389,6 +417,7 @@ class _EditBarState extends ConsumerState<EditBar> {
 
   /// The button lies inside the field, on its right.
   static const double _dateFieldWidth = 180;
+  static const double _eventFieldWidth = 340;
   static const double _dateButtonWidth = 32;
 
   DateValue? _typedDate() =>
@@ -398,11 +427,15 @@ class _EditBarState extends ConsumerState<EditBar> {
       };
 
   /// The date picked in the calendar replaces what was being typed.
-  Future<void> _setDate(SelectedCell cell, DateValue? date) {
+  Future<void> _setDate(SelectedCell cell, DateValue? date) =>
+      _setPickedValue(cell, date);
+
+  /// A value picked in a panel replaces what was being typed.
+  Future<void> _setPickedValue(SelectedCell cell, CellValue? value) {
     _entry.cancel();
     return ref
         .read(workbookServiceProvider)
-        .setValue(cell.row, cell.column, date);
+        .setValue(cell.row, cell.column, value);
   }
 
   Widget _textField(
@@ -553,6 +586,7 @@ class _EditBarState extends ConsumerState<EditBar> {
     ColumnType.text => 'Saisir un texte',
     ColumnType.number || ColumnType.percent || ColumnType.quantity => '0',
     ColumnType.date => 'JJ/MM/AAAA',
+    ColumnType.event => 'JJ/MM/AAAA – JJ/MM/AAAA, ou avec les heures',
     ColumnType.duration => '1:30 ou 45 min',
     _ => '',
   };
@@ -581,6 +615,11 @@ class _EditBarState extends ConsumerState<EditBar> {
               'le nombre seul.',
         (CellInputError.notADate, _) =>
           'Saisissez une date, par exemple 04/12/2026.',
+        (CellInputError.notAnEvent, _) =>
+          'Saisissez un jour, deux jours ou des heures, par exemple '
+              '04/12/2026 – 06/12/2026 ou 04/12/2026 9:00 – 11:30.',
+        (CellInputError.eventEndsBeforeStart, _) =>
+          'La fin de l\'événement précède son début.',
         (CellInputError.notADuration, _) =>
           'Saisissez une durée, par exemple 1:30 ou 45 min.',
         (CellInputError.notABoolean, _) => 'Saisissez vrai ou faux.',

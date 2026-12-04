@@ -51,3 +51,25 @@ String monthLabel(DateTime month) =>
 String longDate(DateTime day) =>
     '${weekdayNames[day.weekday - 1]} ${day.day} '
     '${monthNames[day.month - 1].toLowerCase()} ${day.year}';
+
+/// "1 – 7 décembre 2026", "30 nov. – 6 déc. 2026" or "29 déc. 2025 – 4 janv.
+/// 2026", for the week that starts on [monday].
+String weekLabel(DateTime monday) =>
+    periodLabel(monday, monday.add(const Duration(days: 6)));
+
+/// From [first] to [last] included, with the month and the year written once
+/// when they do not change.
+String periodLabel(DateTime first, DateTime last) {
+  if (first.year == last.year && first.month == last.month) {
+    return '${first.day} – ${last.day} '
+        '${monthNames[last.month - 1].toLowerCase()} ${last.year}';
+  }
+  final from = '${first.day} ${shortMonthNames[first.month - 1]}';
+  final to = '${last.day} ${shortMonthNames[last.month - 1]} ${last.year}';
+  return first.year == last.year ? '$from – $to' : '$from ${first.year} – $to';
+}
+
+/// "4 déc." for a day of [year], "4 déc. 2027" for a day of another year.
+String shortDate(DateTime day, {required int year}) =>
+    '${day.day} ${shortMonthNames[day.month - 1]}'
+    '${day.year == year ? '' : ' ${day.year}'}';

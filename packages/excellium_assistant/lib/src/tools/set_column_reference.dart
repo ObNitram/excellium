@@ -43,8 +43,8 @@ AssistantTool setColumnReference(WorkbookToolContext context) => AssistantTool(
     final column = await context.column(input.string('column_id'));
     if (column.type != ColumnType.reference) {
       throw ToolRejection(
-        'Column "${column.label}" is a ${columnTypeName(column.type)} '
-        'column. Make it a reference column first with change_column_type, '
+        'Column "${column.label}" is ${aColumnOfType(column.type)}. '
+        'Make it a reference column first with change_column_type, '
         'which erases its values, or add a reference column with add_column.',
       );
     }

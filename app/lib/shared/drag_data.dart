@@ -16,11 +16,34 @@ final class SheetDrag {
   final SheetId id;
 }
 
-/// Dragged from a kanban card or a calendar label.
+/// Dragged from a kanban card.
 final class RowDrag {
   const RowDrag(this.id);
 
   final RowId id;
+}
+
+/// Dragged from a row placed on the calendar: the row itself, to move it, or
+/// the handle at its end, to lengthen or shorten it.
+final class CalendarDrag {
+  CalendarDrag.move(this.rowId, {required this.placedAtItsTime})
+    : movesEnd = false;
+
+  CalendarDrag.end(this.rowId, {required this.placedAtItsTime})
+    : movesEnd = true;
+
+  final RowId rowId;
+
+  /// A block of the hours of the week, rather than a bar over its days: where
+  /// it is dropped in the hours tells a new time.
+  final bool placedAtItsTime;
+
+  final bool movesEnd;
+
+  /// From the first day of the row to the day under the pointer when it was
+  /// grabbed, so that this day is the one dropped under the pointer. Set when
+  /// a move starts.
+  int grabbedDayOffset = 0;
 }
 
 /// Dragged from a category of the edit bar.

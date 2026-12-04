@@ -84,6 +84,11 @@ abstract final class AppIcons {
     'M3 4.5h10v8.5H3zM3 7.5h10M5.5 2.5v3M10.5 2.5v3',
   );
 
+  /// An axis, and the bars of three periods along it.
+  static const timeline = AppIconData(
+    'M2.5 2.5v11M4.5 4.5h5M6.5 8h7M4.5 11.5h4',
+  );
+
   static const progressBar = AppIconData(
     'M4 5.5h8a2.5 2.5 0 010 5H4a2.5 2.5 0 010-5zM4.5 8h4',
   );
@@ -107,6 +112,11 @@ abstract final class AppIcons {
     'M4.5 5v2.5M8 5v3.5M11.5 5v2.5',
   );
   static const date = calendar;
+
+  /// A calendar crossed by the bar of a period.
+  static const event = AppIconData(
+    'M3 4.5h10v8.5H3zM3 7.5h10M5.5 2.5v3M10.5 2.5v3M5 10.25h6',
+  );
   static const duration = AppIconData(
     'M8 2.5a5.5 5.5 0 100 11 5.5 5.5 0 000-11zM8 5v3l2 1.5',
   );
