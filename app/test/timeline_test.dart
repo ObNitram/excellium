@@ -1,0 +1,424 @@
+import 'package:excellium_app/features/timeline/timeline_layout.dart';
+import 'package:excellium_app/features/timeline/timeline_view.dart';
+import 'package:excellium_app/features/views/view_providers.dart';
+import 'package:excellium_core/excellium_core.dart';
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'support.dart';
+
+/// "Échéance" is the Event column: "Maquette" from 2 to 4 December, "Import
+/// CSV" on 3 December from 9:00 to 17:00, "Atelier client" from 2 to 6
+/// November. Most cases show the two weeks of 30 November to 13 December, by
+/// day.
+void main() {
+  late Workbook book;
+  late ProviderContainer container;
+
+  Future<void> setDue(int rowIndex, CellValue? value) async =>
+      book.store.rows.setCell(
+        (await book.rows())[rowIndex].id,
+        (await book.column('Échéance')).id,
+        value,
+      );
+
+  setUp(() async {
+    book = await Workbook.create();
+    await book.service.changeColumnType(
+      await book.column('Échéance'),
+      ColumnType.event,
+    );
+    await setDue(0, days(2, 4));
+    await setDue(
+      1,
+      EventValue.timed(DateTime(2026, 12, 3, 9), DateTime(2026, 12, 3, 17)),
+    );
+    await setDue(
+      2,
+      EventValue.allDay(DateValue(2026, 11, 2), DateValue(2026, 11, 6)),
+    );
+  });
+  tearDown(() => book.store.close());
+
+  TimelinePeriodState period() =>
+      container.read(timelinePeriodProvider(book.tasks.id).notifier);
+
+  Future<void> openTimeline(WidgetTester tester) async {
+    container = await pumpApp(tester, book.store);
+    await tester.tap(find.text('Tâches'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.textContaining('Affichage : '));
+    await tester.pumpAndSettle();
+    await tester.tap(inPanel('Chronologie'));
+    await tester.pumpAndSettle();
+  }
+
+  /// From 30 November to 13 December, by day.
+  Future<void> openTwoWeeks(WidgetTester tester) async {
+    await openTimeline(tester);
+    period()
+      ..setScale(TimelineScale.days)
+      ..show(DateValue(2026, 12, 3));
+    await tester.pumpAndSettle();
+  }
+
+  Future<CellValue?> due(int rowIndex) => book.cell(rowIndex, 'Échéance');
+
+  /// The left edge of the column of a day, from its label on the axis.
+  double dayLeft(WidgetTester tester, String label) =>
+      tester.getTopLeft(find.text(label)).dx - 6;
+
+  double dayWidth(WidgetTester tester) =>
+      dayLeft(tester, 'mar. 1') - dayLeft(tester, 'lun. 30');
+
+  Finder bar(String title) => find.bySemanticsLabel(RegExp('^$title, '));
+  Finder endOf(String title) =>
+      find.bySemanticsLabel(RegExp('^Fin de $title, '));
+
+  /// In the lane of [title], in the column of the day labelled [day].
+  Offset inLane(WidgetTester tester, String title, String day) => Offset(
+    tester.getCenter(find.text(day)).dx,
+    tester.getCenter(find.text(title).first).dy,
+  );
+
+  Future<void> drag(
+    WidgetTester tester,
+    Offset from,
+    Offset by, {
+    Future<void> Function()? whileDragging,
+  }) async {
+    final gesture = await tester.startGesture(
+      from,
+      kind: PointerDeviceKind.mouse,
+    );
+    await tester.pump();
+    for (var step = 1; step <= 4; step++) {
+      await gesture.moveTo(from + by * (step / 4));
+      await tester.pump();
+    }
+    await whileDragging?.call();
+    await gesture.up();
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> undo(WidgetTester tester) async {
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyZ);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pumpAndSettle();
+  }
+
+  group('affichage', () {
+    testWidgets('choisie dans le menu Affichage, avec la colonne de date', (
+      tester,
+    ) async {
+      await openTimeline(tester);
+
+      expect(find.text('Affichage : Chronologie'), findsOne);
+      expect(find.text('Date : Échéance'), findsOne);
+      expect(find.text('Regrouper'), findsOne);
+      expect(find.text('Tâche'), findsWidgets);
+      for (final title in ['Maquette', 'Import CSV', 'Atelier client']) {
+        expect(find.text(title), findsOne, reason: title);
+      }
+      expect(find.text('Nouvelle ligne'), findsOne);
+    });
+
+    testWidgets('« Utiliser comme vue Chronologie » depuis le menu de la '
+        'colonne', (tester) async {
+      container = await pumpApp(tester, book.store);
+      await tester.tap(find.text('Tâches'));
+      await tester.pumpAndSettle();
+
+      await openColumnMenu(tester, 'Échéance');
+      await tester.tap(find.text('Utiliser comme vue Chronologie'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Affichage : Chronologie'), findsOne);
+      expect(
+        container.read(viewSpecProvider(book.tasks.id)).layout,
+        ViewLayout.timeline((await book.column('Échéance')).id),
+      );
+    });
+
+    testWidgets('une barre couvre ses jours ; des heures tombent entre deux '
+        'jours', (tester) async {
+      await openTwoWeeks(tester);
+
+      final width = dayWidth(tester);
+      final maquette = tester.getRect(bar('Maquette'));
+      expect(
+        maquette.left,
+        moreOrLessEquals(dayLeft(tester, 'mer. 2') + 2, epsilon: 1),
+      );
+      expect(
+        maquette.right,
+        moreOrLessEquals(dayLeft(tester, 'sam. 5') - 2, epsilon: 1),
+      );
+      expect(find.text('2 – 4 déc.'), findsOne);
+
+      final import = tester.getRect(bar('Import CSV'));
+      expect(
+        import.left,
+        moreOrLessEquals(
+          dayLeft(tester, 'jeu. 3') + 9 / 24 * width + 2,
+          epsilon: 1,
+        ),
+      );
+      expect(import.width, moreOrLessEquals(8 / 24 * width - 4, epsilon: 1));
+    });
+
+    testWidgets('une ligne hors de la période se rejoint par sa flèche', (
+      tester,
+    ) async {
+      await openTwoWeeks(tester);
+
+      expect(bar('Atelier client'), findsNothing);
+      await tester.tap(find.byTooltip('Aller au 02/11/2026'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('2 – 15 novembre 2026'), findsOne);
+      expect(bar('Atelier client'), findsOne);
+      expect(find.byTooltip('Aller au 02/12/2026'), findsOne);
+    });
+
+    testWidgets('les échelles, les flèches et « Aujourd\'hui »', (
+      tester,
+    ) async {
+      await openTwoWeeks(tester);
+      expect(find.text('30 nov. – 13 déc. 2026'), findsOne);
+      expect(find.text('lun. 30'), findsOne);
+
+      await tester.tap(find.text('Semaines'));
+      await tester.pumpAndSettle();
+      expect(find.text('16 nov. 2026 – 7 févr. 2027'), findsOne);
+      expect(find.text('7 déc.'), findsOne);
+
+      await tester.tap(find.text('Mois'));
+      await tester.pumpAndSettle();
+      expect(find.text('Octobre 2026 – septembre 2027'), findsOne);
+      expect(find.text('2027'), findsOne);
+
+      await tester.tap(find.byTooltip('Période suivante'));
+      await tester.pumpAndSettle();
+      expect(find.text('Janvier 2027 – décembre 2027'), findsOne);
+      await tester.tap(find.byTooltip('Période précédente'));
+      await tester.pumpAndSettle();
+      expect(find.text('Octobre 2026 – septembre 2027'), findsOne);
+
+      await tester.tap(find.text('Aujourd\'hui'));
+      await tester.pumpAndSettle();
+      final today = DateValue.fromDateTime(DateTime.now());
+      expect(
+        find.text(
+          TimelinePeriodState.rangeOf((
+            scale: TimelineScale.months,
+            focus: today,
+          )).label,
+        ),
+        findsOne,
+      );
+    });
+  });
+
+  group('déplacer et allonger', () {
+    testWidgets('une barre glissée se déplace de jours entiers, montrés '
+        'pendant le glisser', (tester) async {
+      await openTwoWeeks(tester);
+
+      await drag(
+        tester,
+        tester.getCenter(bar('Maquette')),
+        Offset(2 * dayWidth(tester) + 10, 0),
+        whileDragging: () async => expect(find.text('4 – 6 déc.'), findsOne),
+      );
+
+      expect(await due(0), days(4, 6));
+      await undo(tester);
+      expect(await due(0), days(2, 4));
+    });
+
+    testWidgets('une ligne à heure garde ses heures', (tester) async {
+      await openTwoWeeks(tester);
+
+      await drag(
+        tester,
+        tester.getCenter(bar('Import CSV')),
+        Offset(-dayWidth(tester), 0),
+      );
+
+      expect(
+        await due(1),
+        EventValue.timed(DateTime(2026, 12, 2, 9), DateTime(2026, 12, 2, 17)),
+      );
+    });
+
+    testWidgets('le bord droit d\'une barre déplace sa fin, jamais avant son '
+        'premier jour', (tester) async {
+      await openTwoWeeks(tester);
+
+      await drag(
+        tester,
+        tester.getCenter(endOf('Maquette')),
+        Offset(3 * dayWidth(tester), 0),
+        whileDragging: () async => expect(find.text('2 – 7 déc.'), findsOne),
+      );
+      expect(await due(0), days(2, 7));
+
+      await drag(
+        tester,
+        tester.getCenter(endOf('Maquette')),
+        Offset(-9 * dayWidth(tester), 0),
+      );
+      expect(await due(0), days(2, 2));
+    });
+
+    testWidgets('un clic sur une barre sélectionne sa ligne', (tester) async {
+      await openTwoWeeks(tester);
+
+      await tester.tap(bar('Maquette'));
+      await tester.pumpAndSettle();
+
+      expect(editReference('Tâche:1'), findsOne);
+    });
+
+    testWidgets('une colonne Date donne des jalons, qui se déplacent sans '
+        'bord à tirer', (tester) async {
+      await book.service.changeColumnType(
+        await book.column('Échéance'),
+        ColumnType.date,
+      );
+      await openTwoWeeks(tester);
+
+      expect(bar('Maquette'), findsOne);
+      expect(find.bySemanticsLabel(RegExp('^Fin de')), findsNothing);
+      final milestone = tester.getRect(bar('Maquette'));
+      expect(
+        milestone.center.dx,
+        moreOrLessEquals(
+          dayLeft(tester, 'mer. 2') + dayWidth(tester) / 2,
+          epsilon: 1,
+        ),
+      );
+
+      await drag(tester, milestone.center, Offset(dayWidth(tester), 0));
+      expect(await due(0), DateValue(2026, 12, 3));
+    });
+  });
+
+  group('planifier et créer', () {
+    testWidgets('un clic sur une ligne sans date lui donne ce jour ; une '
+        'ligne datée ne change pas', (tester) async {
+      await setDue(2, null);
+      await openTwoWeeks(tester);
+
+      await tester.tapAt(inLane(tester, 'Atelier client', 'mar. 8'));
+      await tester.pumpAndSettle();
+      expect(
+        await due(2),
+        EventValue.allDay(DateValue(2026, 12, 8), DateValue(2026, 12, 8)),
+      );
+
+      await tester.tapAt(inLane(tester, 'Maquette', 'ven. 11'));
+      await tester.pumpAndSettle();
+      expect(await due(0), days(2, 4));
+    });
+
+    testWidgets('la dernière ligne crée une ligne au jour cliqué, et la '
+        'sélectionne', (tester) async {
+      await openTwoWeeks(tester);
+
+      await tester.tapAt(inLane(tester, 'Nouvelle ligne', 'jeu. 10'));
+      await tester.pumpAndSettle();
+      expect(inPanel('jeudi 10 décembre 2026'), findsOne);
+      await tester.enterText(find.byKey(const Key('new-row-title')), 'Revue');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+
+      expect(await book.cell(3, 'Tâche'), const TextValue('Revue'));
+      expect(await due(3), days(10, 10));
+      expect(bar('Revue'), findsOne);
+      expect(editReference('Tâche:4'), findsOne);
+
+      await undo(tester);
+      expect(await book.rows(), hasLength(3));
+    });
+
+    testWidgets('son titre crée la ligne aujourd\'hui, ou au premier jour '
+        'affiché', (tester) async {
+      await openTwoWeeks(tester);
+
+      await tester.tap(find.text('Nouvelle ligne'));
+      await tester.pumpAndSettle();
+      await tester.tap(inPanel('Créer'));
+      await tester.pumpAndSettle();
+
+      final today = DateValue.fromDateTime(DateTime.now());
+      final range = TimelineRange.from(
+        TimelineScale.days,
+        DateValue(2026, 12, 3),
+      );
+      final day = range.contains(today) ? today : range.first;
+      expect(await due(3), EventValue.allDay(day, day));
+    });
+  });
+
+  group('regroupement', () {
+    Future<void> groupByStatus(WidgetTester tester) async {
+      await tester.tap(find.text('Regrouper'));
+      await tester.pumpAndSettle();
+      await tester.tap(inPanel('Statut'));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('chaque groupe a ses lignes, et sa ligne d\'ajout qui lui '
+        'donne la nouvelle', (tester) async {
+      await openTwoWeeks(tester);
+      await groupByStatus(tester);
+
+      expect(find.text('Regroupé par : Statut'), findsOne);
+      expect(find.bySemanticsLabel('Groupe À faire, 1 ligne'), findsOne);
+      expect(find.bySemanticsLabel('Groupe En cours, 1 ligne'), findsOne);
+      expect(find.text('Nouvelle ligne'), findsNWidgets(3));
+      // "Import CSV" is to do, "Maquette" in progress.
+      expect(
+        tester.getCenter(find.text('Import CSV')).dy,
+        lessThan(tester.getCenter(find.text('Maquette')).dy),
+      );
+
+      final toDo = find.byKey(const Key('timeline-new-row-c:À faire'));
+      await tester.tapAt(
+        Offset(
+          tester.getCenter(find.text('mer. 9')).dx,
+          tester.getCenter(toDo).dy,
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(inPanel('Créer'));
+      await tester.pumpAndSettle();
+
+      expect(await book.cell(3, 'Statut'), CategoryValue.single('À faire'));
+      expect(await due(3), days(9, 9));
+      expect(find.bySemanticsLabel('Groupe À faire, 2 lignes'), findsOne);
+    });
+
+    testWidgets('un groupe se replie', (tester) async {
+      await openTwoWeeks(tester);
+      await groupByStatus(tester);
+
+      await tester.tap(find.bySemanticsLabel('Groupe Terminé, 1 ligne'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Atelier client'), findsNothing);
+      expect(find.text('Nouvelle ligne'), findsNWidgets(2));
+    });
+  });
+}
+
+EventValue days(int firstDay, int lastDay) => EventValue.allDay(
+  DateValue(2026, 12, firstDay),
+  DateValue(2026, 12, lastDay),
+);

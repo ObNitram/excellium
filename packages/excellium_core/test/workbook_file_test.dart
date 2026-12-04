@@ -362,6 +362,47 @@ void main() {
       expect(decodeWorkbookFile(encodeWorkbookFile(content)), content);
     });
 
+    test('l\'affichage d\'une vue, par son nom', () {
+      const sheetId = SheetId('s1');
+      const due = ColumnId('c1');
+      final content = WorkbookContent([
+        SheetContent(
+          sheet: const Sheet(id: sheetId, name: 'Agenda', position: 0),
+          columns: const [
+            ColumnDef(
+              id: due,
+              sheetId: sheetId,
+              position: 0,
+              type: ColumnType.event,
+            ),
+          ],
+          rows: const [],
+          views: [
+            for (final (index, layout) in const [
+              ViewLayout.calendar(due),
+              ViewLayout.timeline(due),
+            ].indexed)
+              SavedView(
+                id: ViewId('v$index'),
+                sheetId: sheetId,
+                name: 'Vue $index',
+                position: index,
+                spec: ViewSpec(layout: layout),
+              ),
+          ],
+        ),
+      ]);
+
+      final file = encodeWorkbookFile(content);
+
+      expect(file, contains('"timeline"'));
+      expect(
+        decodeWorkbookFile(file).sheets.single.views
+            .map((view) => view.spec.layout),
+        const [ViewLayout.calendar(due), ViewLayout.timeline(due)],
+      );
+    });
+
     test('une marque en tête de fichier est ignorée', () async {
       await seed();
       final content = await service.exportWorkbook();

@@ -9,7 +9,7 @@ AssistantTool clearView(WorkbookToolContext context) => AssistantTool(
   description:
       'Shows every row and column of a sheet again: removes the sort, every '
       'filter and the grouping of its view, and shows its hidden columns. '
-      'The layout (grid, kanban, calendar) stays.',
+      'The layout (grid, kanban, calendar, timeline) stays.',
   inputSchema: ToolSchema.object(
     properties: {'sheet_id': ToolSchema.string('Identifier of the sheet.')},
     required: ['sheet_id'],

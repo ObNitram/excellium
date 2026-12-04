@@ -51,6 +51,25 @@ bool isPlacedAtItsTime(EventValue period) =>
   end: period.end.difference(period.firstDay.date).inMinutes,
 );
 
+/// How short a period with a time gets when its end is moved.
+const Duration shortestTimedPeriod = Duration(minutes: 15);
+
+/// [period] lengthened or shortened so that its last day is [day], never
+/// before its first day. With a time, the end keeps its time of day, and stays
+/// at least [shortestTimedPeriod] after the start.
+EventValue endingOn(EventValue period, DateValue day) {
+  final lastDay = day.date.isBefore(period.firstDay.date)
+      ? period.firstDay
+      : day;
+  if (!period.hasTime) return EventValue.allDay(period.firstDay, lastDay);
+  final end = lastDay.date.add(period.end.difference(period.lastDay.date));
+  final earliest = period.start.add(shortestTimedPeriod);
+  return EventValue.timed(
+    period.start,
+    end.isBefore(earliest) ? earliest : end,
+  );
+}
+
 /// The Monday of the week of [day].
 DateValue mondayOf(DateValue day) => DateValue.fromDateTime(
   day.date.subtract(Duration(days: day.date.weekday - 1)),

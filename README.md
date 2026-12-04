@@ -53,6 +53,7 @@ lib/
     views/             vue en cours, vues enregistrées, barre de vue
     kanban/            affichage Kanban
     calendar/          affichage Calendrier, par mois ou par semaine
+    timeline/          affichage Chronologie
     assistant/         panneau de conversation, clé API, état de la
                        conversation
     schema/            schéma du classeur : diagramme UML des feuilles et
@@ -459,6 +460,18 @@ L'affichage Calendrier place les lignes d'après une colonne Date ou Événement
 - **Créer** : un clic sur un endroit vide d'un jour, ou des heures de la semaine, ouvre sous le pointeur le panneau « Nouvelle ligne » : le jour, l'heure, et le titre quand la colonne du titre est une colonne Texte (comme une carte du kanban). Entrée ou « Créer » ajoute la ligne, dans la première ligne vide de la feuille sinon à la fin, en une seule modification : une journée, ou une heure à partir de la demi-heure cliquée (une date pour une colonne Date). La ligne créée est sélectionnée, pour compléter ses autres valeurs dans la barre d'édition. Un clic qui ferme le panneau n'en ouvre pas un autre.
 - Ctrl+Z annule chacune de ces actions. À côté des lignes sans date, l'en-tête compte celles que les filtres masquent.
 
+### Chronologie
+
+L'affichage Chronologie montre une ligne par ligne de la feuille, sa période en barre le long des jours, d'après la même colonne Date ou Événement que le calendrier (« Date : … » dans la barre de vue, ou « Utiliser comme vue Chronologie » dans le menu de la colonne). Les titres sont dans une colonne à gauche ; au-dessus des jours, un axe à deux étages.
+
+- **Échelles** : « Jours » montre deux semaines, « Semaines » douze semaines, « Mois » douze mois ; l'axe écrit les jours (« lun. 30 ») sous leurs mois, les lundis (« 30 nov. ») sous leurs mois, ou les mois sous leurs années. La période commence un peu avant le jour visé (sa semaine, deux semaines, deux mois). Les flèches avancent d'une semaine, de quatre semaines ou de trois mois ; « Aujourd'hui » revient au jour même, marqué d'un trait. Par jour, les week-ends sont grisés. L'échelle et la période ne sont gardées que le temps de la session.
+- **Barres** : des journées vont de minuit du premier jour à minuit après le dernier ; un événement à heure tombe entre deux jours. Une barre qui déborde de la période y est coupée, coins droits ; une ligne entièrement avant ou après a une flèche au bord de sa ligne, qui mène à son premier jour. La barre écrit sa période en bref (« 2 – 4 déc. », « 3 déc., 09:00 – 17:00 »), sans l'année quand c'est celle de la période, et rien quand elle est trop étroite. Une colonne Date donne des jalons, un losange au milieu du jour.
+- **Déplacer et allonger** : une barre ou un jalon se glisse de jours entiers, et montre sa nouvelle période pendant le glisser ; un événement à heure garde ses heures. Le bord droit d'une barre (colonne Événement) déplace son dernier jour, jamais avant le premier (`endingOn`, partagé avec le calendrier). Un clic sur une barre ou un titre sélectionne la ligne.
+- **Planifier et créer** : un clic dans la ligne d'une ligne sans date lui donne le jour cliqué. La dernière ligne de la liste, « Nouvelle ligne », ouvre au jour cliqué le panneau de création du calendrier ; un clic sur son titre le fait pour aujourd'hui, ou le premier jour affiché.
+- **Regroupement** : « Regrouper » agit sur la chronologie comme sur la grille, par une colonne Catégorie ou Référence. Chaque groupe a son en-tête, qui le replie, ses lignes et sa ligne « Nouvelle ligne », qui donne le groupe à la ligne créée.
+
+La logique de l'axe et des barres est dans `app/lib/features/timeline/timeline_layout.dart` ; ce que le calendrier et la chronologie partagent (période d'une valeur, valeur d'une nouvelle ligne, titre, panneau de création), dans `app/lib/features/calendar/placed_rows.dart`.
+
 ## Où sont les données
 
 La base SQLite `excellium.sqlite` est créée dans le dossier de données de l'application fourni par le système (sous Linux, `~/.local/share/dev.excellium.excellium_app/`). Elle contient le classeur et, à part, les conversations avec l'assistant.
@@ -507,7 +520,7 @@ Fait :
 - regroupement de la grille selon une colonne Catégorie ou Référence, avec groupes repliables, ajout de ligne dans un groupe et une opération par colonne sur les lignes de groupe ;
 - colonne de type Formule ; cases de calcul sous la table, alignées sur les colonnes, dans un volet réglable, replié à l'ouverture ;
 - colonnes Événement : une période sur des journées entières ou entre deux moments (voir « Événements ») ;
-- affichages Grille, Kanban (à partir d'une colonne Catégorie unique) et Calendrier (à partir d'une colonne Date ou Événement, par mois ou par semaine avec ses heures), avec glisser-déposer des lignes ; dans le calendrier, un événement s'allonge en tirant sa fin, et un clic sur un endroit vide crée une ligne ;
+- affichages Grille, Kanban (à partir d'une colonne Catégorie unique), Calendrier (à partir d'une colonne Date ou Événement, par mois ou par semaine avec ses heures) et Chronologie (les mêmes colonnes, par jour, semaine ou mois, regroupable), avec glisser-déposer des lignes ; dans le calendrier et la chronologie, un événement s'allonge en tirant sa fin, et un clic sur un endroit vide crée une ligne ;
 - une carte du kanban montre la valeur de chaque colonne affichée, les vides aussi (« Échéance : — ») ; un clic sur une valeur sélectionne sa cellule et donne la saisie à la barre d'édition, qui la modifie ; les colonnes masquées dans la vue n'y sont pas ;
 - le tableau du kanban défile dans les deux sens, avec les barres de défilement de la grille ;
 - dans le kanban, création d'une carte (une ligne) dans une étape, création et suppression d'une étape (une catégorie de la colonne) ;
@@ -520,10 +533,11 @@ Fait :
 Pas encore fait :
 
 - calendrier : avancer le début d'un événement en tirant son bord (le panneau de la barre d'édition le fait), et créer un événement de plusieurs heures en tirant sur la grille ;
-- l'échelle du calendrier (mois ou semaine) n'est pas enregistrée dans les vues ;
+- l'échelle du calendrier (mois ou semaine) et celle de la chronologie (jours, semaines, mois) ne sont pas enregistrées dans les vues ;
+- chronologie : changer une ligne de groupe en glissant sa barre vers un autre groupe, et avancer le début d'un événement par son bord gauche ;
 - copier-coller, sélection de plusieurs cellules, navigation au clavier dans la grille, fusion de cellules ;
 - la hauteur d'une ligne ne s'adapte pas à une grande police ou au retour à la ligne : on la règle à la main ;
 - formules : pas de texte, de condition (`Si`) ni de référence d'une case de calcul à une autre ; la hauteur du volet de calcul et les groupes repliés ne sont pas mémorisés d'une session à l'autre ;
 - import et export vers d'autres formats (CSV, tableur) ;
-- assistant : pas d'outil pour déplacer ou masquer des colonnes, changer d'affichage (kanban, calendrier) ni écrire le calcul des lignes de regroupement ; les réponses s'affichent en texte brut ;
+- assistant : pas d'outil pour déplacer ou masquer des colonnes, changer d'affichage (kanban, calendrier, chronologie) ni écrire le calcul des lignes de regroupement ; les réponses s'affichent en texte brut ;
 - schéma du classeur : on n'y ajoute ni ne supprime de table ou de colonne ; la disposition des tables n'est pas enregistrée d'une session à l'autre, et le diagramme ne s'exporte pas en image.
