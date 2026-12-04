@@ -161,7 +161,29 @@ String formatNumber(double number) {
   if (number == number.roundToDouble() && number.abs() < 1e15) {
     return number.toInt().toString();
   }
-  return number.toString().replaceAll('.', ',');
+  return _withoutExponent(number.toString()).replaceAll('.', ',');
+}
+
+/// The shortest form of a double, without the exponent that Dart writes below
+/// 1e-6 and from 1e21, which the input would not read back: "1.5e-7" becomes
+/// "0.00000015". A whole number loses its ".0".
+String _withoutExponent(String shortest) {
+  final match = RegExp(r'^(-?)(\d+)(?:\.(\d+))?e([+-]\d+)$')
+      .firstMatch(shortest);
+  if (match == null) {
+    return shortest.endsWith('.0')
+        ? shortest.substring(0, shortest.length - 2)
+        : shortest;
+  }
+  final sign = match[1]!;
+  final digits = '${match[2]}${match[3] ?? ''}';
+  final pointAfter = match[2]!.length + int.parse(match[4]!);
+  if (pointAfter <= 0) return '${sign}0.${'0' * -pointAfter}$digits';
+  if (pointAfter >= digits.length) {
+    return '$sign$digits${'0' * (pointAfter - digits.length)}';
+  }
+  return '$sign${digits.substring(0, pointAfter)}.'
+      '${digits.substring(pointAfter)}';
 }
 
 /// Returns `null` if the value makes no sense in the new type.
