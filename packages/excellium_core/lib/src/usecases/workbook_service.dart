@@ -170,10 +170,20 @@ final class WorkbookService {
 
   /// An empty name is rejected. In that case, or if the name is unchanged, the
   /// history is left untouched.
-  Future<void> renameSheet(Sheet sheet, String name) async {
+  /// Returns `false`, without changing anything, if [name] is empty, is the
+  /// name of the sheet already, or is that of another sheet, whatever its
+  /// capitals: two tabs, or two linked sheets, would read the same.
+  Future<bool> renameSheet(Sheet sheet, String name) async {
     final trimmed = name.trim();
-    if (trimmed.isEmpty || trimmed == sheet.name) return;
+    if (trimmed.isEmpty || trimmed == sheet.name) return false;
+    final taken = (await _store.sheets.getSheets()).any(
+      (other) =>
+          other.id != sheet.id &&
+          other.name.toLowerCase() == trimmed.toLowerCase(),
+    );
+    if (taken) return false;
     await _change(() => _store.sheets.renameSheet(sheet.id, trimmed));
+    return true;
   }
 
   /// Reference columns of other sheets that targeted it lose their linked sheet

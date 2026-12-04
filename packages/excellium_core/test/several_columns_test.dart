@@ -75,11 +75,10 @@ void main() {
       expect(spec.query.filters, {number.id: const NumberRange(min: 4)});
       final [percentText, percentNumber, _] = await columns(tasks);
       expect(
-        applyRowQuery(
-          await rows(tasks),
-          [percentText, percentNumber],
-          spec.query,
-        ).map((row) => row[percentNumber.id]),
+        applyRowQuery(await rows(tasks), [
+          percentText,
+          percentNumber,
+        ], spec.query).map((row) => row[percentNumber.id]),
         [const NumberValue(5)],
       );
 
