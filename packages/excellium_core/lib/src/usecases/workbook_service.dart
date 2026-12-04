@@ -656,8 +656,15 @@ final class WorkbookService {
     ColumnType type,
   ) => _change(
     () => _store.transaction(() async {
+      // Converting a column only writes its own cells: the rows read once
+      // stay valid for the other columns of the sheet.
+      final rowsBySheet = <SheetId, List<SheetRow>>{};
       for (final column in columns) {
-        await changeColumnType(column, type);
+        if (column.type == type) continue;
+        final rows = rowsBySheet[column.sheetId] ??= await _store.rows.getRows(
+          column.sheetId,
+        );
+        await _convertColumn(column, type, rows);
       }
     }),
   );
@@ -671,46 +678,58 @@ final class WorkbookService {
   Future<void> changeColumnType(ColumnDef column, ColumnType type) =>
       _change(() async {
         if (column.type == type) return Future.value();
-        return _store.transaction(() async {
-          final rows = await _store.rows.getRows(column.sheetId);
-          final stored = await _storedColumn(column);
-          final sourceUnit = stored.type == ColumnType.quantity
-              ? stored.quantityUnit
-              : null;
-          final targetUnit = type == ColumnType.quantity
-              ? unitOnBecomingQuantity(stored, [
-                  for (final row in rows) row[column.id],
-                ])
-              : null;
-          await _updateColumn(
+        return _store.transaction(
+          () async => _convertColumn(
             column,
-            (current) => current.copyWith(
-              type: type,
-              reference: type == ColumnType.reference
-                  ? (current.reference ?? const ReferenceConfig())
-                  : null,
-              clearReference: type != ColumnType.reference,
-              quantityUnit: targetUnit,
-            ),
-          );
-          final converted = <CellValue?>[];
-          for (final row in rows) {
-            final before = row[column.id];
-            if (before == null) continue;
-            final after = convertCellValue(
-              before,
-              type,
-              sourceUnit: sourceUnit,
-              targetUnit: targetUnit,
-            );
-            converted.add(after);
-            if (after != before) {
-              await _store.rows.setCell(row.id, column.id, after);
-            }
-          }
-          await _addCategoriesOf(column, converted);
-        });
+            type,
+            await _store.rows.getRows(column.sheetId),
+          ),
+        );
       });
+
+  /// [rows] are the rows of the sheet of [column], as they are stored.
+  Future<void> _convertColumn(
+    ColumnDef column,
+    ColumnType type,
+    List<SheetRow> rows,
+  ) async {
+    final stored = await _storedColumn(column);
+    final sourceUnit = stored.type == ColumnType.quantity
+        ? stored.quantityUnit
+        : null;
+    final targetUnit = type == ColumnType.quantity
+        ? unitOnBecomingQuantity(stored, [
+            for (final row in rows) row[column.id],
+          ])
+        : null;
+    await _updateColumn(
+      column,
+      (current) => current.copyWith(
+        type: type,
+        reference: type == ColumnType.reference
+            ? (current.reference ?? const ReferenceConfig())
+            : null,
+        clearReference: type != ColumnType.reference,
+        quantityUnit: targetUnit,
+      ),
+    );
+    final converted = <CellValue?>[];
+    for (final row in rows) {
+      final before = row[column.id];
+      if (before == null) continue;
+      final after = convertCellValue(
+        before,
+        type,
+        sourceUnit: sourceUnit,
+        targetUnit: targetUnit,
+      );
+      converted.add(after);
+      if (after != before) {
+        await _store.rows.setCell(row.id, column.id, after);
+      }
+    }
+    await _addCategoriesOf(column, converted);
+  }
 
   /// Gives [unit] to a Quantity column. When the previous unit converts to it,
   /// the values are converted (3 km become 3000 m), and so are the filters of
