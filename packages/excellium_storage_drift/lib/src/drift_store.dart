@@ -323,53 +323,56 @@ final class _Rows implements RowRepository {
 
   final ExcelliumDatabase _db;
 
-  /// A row with several cells and several styles comes back as a Cartesian
-  /// product; [_assemble] groups by key, so duplicates have no effect.
-  JoinedSelectStatement<HasResultSet, dynamic> _joined(SheetId sheetId) =>
-      _db.select(_db.rowRecords).join([
-          leftOuterJoin(
-            _db.cellRecords,
-            _db.cellRecords.rowId.equalsExp(_db.rowRecords.id),
-          ),
-          leftOuterJoin(
-            _db.cellStyleRecords,
-            _db.cellStyleRecords.rowId.equalsExp(_db.rowRecords.id),
-          ),
-        ])
-        ..where(_db.rowRecords.sheetId.equals(sheetId.value))
-        ..orderBy([OrderingTerm.asc(_db.rowRecords.position)]);
+  /// Each row with each of its cells, in order, then each style: joined in a
+  /// single list, a row with several cells and several styles would come back
+  /// once per pair. A row without cell comes back once, with a null value.
+  Selectable<QueryRow> _rowsCellsAndStyles(SheetId sheetId) => _db.customSelect(
+    'SELECT 0 AS kind, "rows".id AS row_id, "rows".position, "rows".height, '
+    'cells.column_id, cells.value AS content '
+    'FROM "rows" LEFT JOIN cells ON cells.row_id = "rows".id '
+    'WHERE "rows".sheet_id = ?1 '
+    'UNION ALL '
+    'SELECT 1, cell_styles.row_id, NULL, NULL, cell_styles.column_id, '
+    'cell_styles.style '
+    'FROM cell_styles JOIN "rows" ON "rows".id = cell_styles.row_id '
+    'WHERE "rows".sheet_id = ?1 '
+    'ORDER BY kind, position',
+    variables: [Variable.withString(sheetId.value)],
+    readsFrom: {_db.rowRecords, _db.cellRecords, _db.cellStyleRecords},
+  );
 
-  List<SheetRow> _assemble(List<TypedResult> results) {
-    final order = <String>[];
-    final records = <String, RowRecord>{};
+  List<SheetRow> _assemble(SheetId sheetId, List<QueryRow> results) {
+    final rows = <String, ({int position, double? height})>{};
     final cells = <String, Map<ColumnId, CellValue>>{};
     final styles = <String, Map<ColumnId, CellStyle>>{};
     for (final result in results) {
-      final row = result.readTable(_db.rowRecords);
-      if (!records.containsKey(row.id)) {
-        order.add(row.id);
-        records[row.id] = row;
-        cells[row.id] = {};
-        styles[row.id] = {};
+      final rowId = result.read<String>('row_id');
+      final columnId = result.readNullable<String>('column_id');
+      final content = result.readNullable<String>('content');
+      if (result.read<int>('kind') == 1) {
+        final style = decodeCellStyle(content);
+        if (!style.isEmpty) styles[rowId]?[ColumnId(columnId!)] = style;
+        continue;
       }
-      final cell = result.readTableOrNull(_db.cellRecords);
-      if (cell != null) {
-        final value = decodeCellValue(cell.value);
-        if (value != null) cells[row.id]![ColumnId(cell.columnId)] = value;
+      if (!rows.containsKey(rowId)) {
+        rows[rowId] = (
+          position: result.read<int>('position'),
+          height: result.readNullable<double>('height'),
+        );
+        cells[rowId] = {};
+        styles[rowId] = {};
       }
-      final styled = result.readTableOrNull(_db.cellStyleRecords);
-      if (styled != null) {
-        final style = decodeCellStyle(styled.style);
-        if (!style.isEmpty) styles[row.id]![ColumnId(styled.columnId)] = style;
-      }
+      if (columnId == null || content == null) continue;
+      final value = decodeCellValue(content);
+      if (value != null) cells[rowId]![ColumnId(columnId)] = value;
     }
     return [
-      for (final id in order)
+      for (final MapEntry(key: id, value: row) in rows.entries)
         SheetRow(
           id: RowId(id),
-          sheetId: SheetId(records[id]!.sheetId),
-          position: records[id]!.position,
-          height: records[id]!.height,
+          sheetId: sheetId,
+          position: row.position,
+          height: row.height,
           cells: cells[id]!,
           styles: styles[id]!,
         ),
@@ -378,11 +381,13 @@ final class _Rows implements RowRepository {
 
   @override
   Stream<List<SheetRow>> watchRows(SheetId sheetId) =>
-      _joined(sheetId).watch().map(_assemble);
+      _rowsCellsAndStyles(sheetId)
+          .watch()
+          .map((results) => _assemble(sheetId, results));
 
   @override
   Future<List<SheetRow>> getRows(SheetId sheetId) async =>
-      _assemble(await _joined(sheetId).get());
+      _assemble(sheetId, await _rowsCellsAndStyles(sheetId).get());
 
   @override
   Future<SheetRow> addRow(SheetId sheetId) {
