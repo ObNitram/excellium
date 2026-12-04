@@ -119,6 +119,13 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
   /// Those shown, to know the group under a dragged bar.
   List<_Lane> _shownLanes = const [];
   final _lanesKey = GlobalKey();
+  final _lanesScroll = ScrollController();
+
+  @override
+  void dispose() {
+    _lanesScroll.dispose();
+    super.dispose();
+  }
 
   final _newRowPanel = PopoverController();
   ({DateValue day, RowGroup? group})? _newRowSpot;
@@ -148,6 +155,14 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
     final groupColumn = ref.watch(groupColumnProvider(sheet.id));
     final groups = ref.watch(rowGroupsProvider(sheet.id));
     final collapsed = ref.watch(collapsedGroupsProvider);
+    // Watched here rather than in the lanes: the list builds those lazily,
+    // after this build.
+    ref.watch(selectionProvider);
+    final groupNames = {
+      if (groupColumn != null && groups != null)
+        for (final group in groups)
+          group.key: groupName(ref, groupColumn, group),
+    };
     final service = ref.read(workbookServiceProvider);
     final rows = [
       for (final row in ref.watch(visibleRowsProvider(sheet.id)))
@@ -205,6 +220,7 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
       keyColumn: keyColumn,
       titleColumn: titleColumn,
       groupColumn: groupColumn,
+      groupNames: groupNames,
       today: today,
     );
 
@@ -364,61 +380,55 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
     onNewRowSpot,
   }) {
     final range = lane.range;
-    return LayoutBuilder(
-      builder: (context, box) {
-        final contentHeight = lanes.length * TimelineView.laneHeight;
-        final todayCenter = range.contains(lane.today)
-            ? TimelineView.titleWidth +
-                  (range.daysTo(lane.today.date) + 0.5) * dayWidth
-            : null;
-        return SingleChildScrollView(
-          child: SizedBox(
-            height: math.max(contentHeight, box.maxHeight),
-            child: Stack(
-              children: [
-                Positioned.fill(
-                  child: _Background(range: range, dayWidth: dayWidth),
-                ),
-                // Behind the bars, which stay readable.
-                if (todayCenter != null)
-                  Positioned(
-                    left: todayCenter - 1,
-                    width: 2,
-                    top: 0,
-                    bottom: 0,
-                    child: const IgnorePointer(
-                      child: ColoredBox(color: AppColors.accent),
-                    ),
-                  ),
-                Column(
-                  key: _lanesKey,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    for (final entry in lanes)
-                      switch (entry) {
-                        _GroupLane(:final group) => _groupLane(lane, group),
-                        _RowLane(:final row, :final group) => _rowLane(
-                          lane,
-                          row,
-                          group,
-                          dayWidth: dayWidth,
-                          service: service,
-                        ),
-                        _NewRowLane(:final group) => _newRowLane(
-                          lane,
-                          group,
-                          dayWidth: dayWidth,
-                          onNewRowSpot: onNewRowSpot,
-                        ),
-                      },
-                  ],
-                ),
-                ?_ghost(lane, dayWidth),
-              ],
+    final todayCenter = range.contains(lane.today)
+        ? TimelineView.titleWidth +
+              (range.daysTo(lane.today.date) + 0.5) * dayWidth
+        : null;
+    // The background and the line of today are the same all the way down: they
+    // stay put while the lanes scroll, and only the lanes on screen are built.
+    return Stack(
+      children: [
+        Positioned.fill(
+          child: _Background(range: range, dayWidth: dayWidth),
+        ),
+        // Behind the bars, which stay readable.
+        if (todayCenter != null)
+          Positioned(
+            left: todayCenter - 1,
+            width: 2,
+            top: 0,
+            bottom: 0,
+            child: const IgnorePointer(
+              child: ColoredBox(color: AppColors.accent),
             ),
           ),
-        );
-      },
+        ListView.builder(
+          key: _lanesKey,
+          controller: _lanesScroll,
+          itemExtent: TimelineView.laneHeight,
+          // Otherwise each lane is a single node, where the bar and the title
+          // of its row merge into one label.
+          addSemanticIndexes: false,
+          itemCount: lanes.length,
+          itemBuilder: (context, index) => switch (lanes[index]) {
+            _GroupLane(:final group) => _groupLane(lane, group),
+            _RowLane(:final row, :final group) => _rowLane(
+              lane,
+              row,
+              group,
+              dayWidth: dayWidth,
+              service: service,
+            ),
+            _NewRowLane(:final group) => _newRowLane(
+              lane,
+              group,
+              dayWidth: dayWidth,
+              onNewRowSpot: onNewRowSpot,
+            ),
+          },
+        ),
+        ?_ghost(lane, dayWidth),
+      ],
     );
   }
 
@@ -456,7 +466,8 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
       left: TimelineView.titleWidth + left,
       width: width,
       top:
-          targetLane * TimelineView.laneHeight +
+          targetLane * TimelineView.laneHeight -
+          _scrolledBy +
           (TimelineView.laneHeight - TimelineView.barHeight) / 2,
       height: TimelineView.barHeight,
       child: IgnorePointer(
@@ -476,11 +487,13 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
     return target != null && target.key != dragged.from?.key;
   }
 
+  double get _scrolledBy => _lanesScroll.hasClients ? _lanesScroll.offset : 0;
+
   /// The lane under [globalPosition], kept within the list.
   int? _laneAt(Offset globalPosition) {
     final box = _lanesKey.currentContext?.findRenderObject();
     if (box is! RenderBox || _shownLanes.isEmpty) return null;
-    final y = box.globalToLocal(globalPosition).dy;
+    final y = box.globalToLocal(globalPosition).dy + _scrolledBy;
     return (y / TimelineView.laneHeight).floor().clamp(
       0,
       _shownLanes.length - 1,
@@ -489,16 +502,14 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
 
   Widget _groupLane(_LaneContext lane, RowGroup group) {
     final column = lane.groupColumn!;
-    final name = groupName(ref, column, group);
+    final name = lane.groupNames[group.key]!;
     final count = group.rows.length;
     final countText = count == 0
         ? 'Aucune ligne'
         : '$count ${count > 1 ? 'lignes' : 'ligne'}';
-    final collapsed = ref.watch(
-      collapsedGroupsProvider.select(
-        (ids) => ids.contains(CollapsedGroups.idOf(column, group)),
-      ),
-    );
+    final collapsed = ref
+        .read(collapsedGroupsProvider)
+        .contains(CollapsedGroups.idOf(column, group));
     final dragged = _dragged;
     final targeted =
         dragged != null &&
@@ -580,7 +591,7 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
     final range = lane.range;
     final keyColumn = lane.keyColumn;
     final titleColumn = lane.titleColumn;
-    final selection = ref.watch(selectionProvider);
+    final selection = ref.read(selectionProvider);
     final selected = selection is CellSelected && selection.rowId == row.id;
     final title = rowTitle(row, titleColumn);
     final saved = placedPeriod(row[keyColumn.id]);
@@ -899,6 +910,7 @@ final class _LaneContext {
     required this.keyColumn,
     required this.titleColumn,
     required this.groupColumn,
+    required this.groupNames,
     required this.today,
   });
 
@@ -906,6 +918,9 @@ final class _LaneContext {
   final ColumnDef keyColumn;
   final ColumnDef? titleColumn;
   final ColumnDef? groupColumn;
+
+  /// By [RowGroup.key].
+  final Map<String, String> groupNames;
   final DateValue today;
 }
 
