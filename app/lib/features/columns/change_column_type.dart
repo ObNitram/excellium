@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../shared/confirm.dart';
 import '../../shared/providers.dart';
 import '../grid/column_type_ui.dart';
+import '../views/view_providers.dart';
 
 /// Asks for confirmation when values of [columns] would not survive the
 /// change, then changes them all in one step. Returns false when the types are
@@ -50,6 +51,12 @@ Future<bool> changeColumnsTypeAfterConfirmingLostValues(
     if (!confirmed) return false;
   }
   await service.changeColumnsType(changing, type);
+  final view = container.read(
+    viewSpecProvider(changing.first.sheetId).notifier,
+  );
+  for (final column in changing) {
+    view.keepFilterFitting(column.id, type);
+  }
   return true;
 }
 

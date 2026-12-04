@@ -1,3 +1,4 @@
+import 'package:excellium_app/features/views/view_providers.dart';
 import 'package:excellium_app/shared/controls.dart';
 import 'package:excellium_core/excellium_core.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -190,6 +191,31 @@ void main() {
       expect(panel, findsNothing);
       expect((await book.column(columnName)).type, type);
     }
+
+    testWidgets('un filtre de la vue affichée qui ne s\'applique plus au '
+        'nouveau type part, et les lignes qu\'il masquait réapparaissent', (
+      tester,
+    ) async {
+      final container = await pumpApp(tester, book.store);
+      await tester.tap(find.text('Tâches'));
+      await tester.pumpAndSettle();
+      final statut = await book.column('Statut');
+      container
+          .read(viewSpecProvider(book.tasks.id).notifier)
+          .setFilter(statut.id, CategoryAnyOf(['En cours']));
+      await tester.pumpAndSettle();
+      expect(find.text('Import CSV'), findsNothing);
+
+      await chooseType(tester, 'Statut', 'Texte');
+
+      expect((await book.column('Statut')).type, ColumnType.text);
+      expect(
+        container.read(viewSpecProvider(book.tasks.id)).query.filters,
+        isEmpty,
+      );
+      expect(find.text('Maquette'), findsOne);
+      expect(find.text('Import CSV'), findsOne);
+    });
 
     testWidgets('des nombres deviennent du texte', (tester) async {
       await expectChangedWithoutQuestion(
