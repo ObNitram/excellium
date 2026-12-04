@@ -340,6 +340,12 @@ Retélécharger les fichiers du stockage web après un changement de version de 
 cd app && dart run tool/web_storage.dart
 ```
 
+Écrire un grand classeur, pour mesurer l'application sur beaucoup de lignes (ici 100 000 tâches sur 13 colonnes de tous les types, avec une formule, une référence et des vues enregistrées), puis l'ouvrir par Fichier → Ouvrir un fichier… :
+
+```bash
+cd app && dart run tool/large_workbook.dart 100000 /tmp/taches-100k.excellium
+```
+
 ## Traits nets et échelle de l'écran
 
 Un trait de la grille fait un nombre entier de pixels de l'écran, d'une seule couleur, à 100 %, 125 %, 150 %, 175 % comme à 200 %, zoom de la feuille compris. Deux mécanismes y veillent.
