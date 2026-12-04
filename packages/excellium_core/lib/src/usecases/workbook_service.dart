@@ -713,6 +713,12 @@ final class WorkbookService {
         quantityUnit: targetUnit,
       ),
     );
+    for (final view in await _store.views.getViews(column.sheetId)) {
+      final cleaned = view.spec.withFilterFitting(column.id, type);
+      if (cleaned != view.spec) {
+        await _store.views.updateView(view.copyWith(spec: cleaned));
+      }
+    }
     final converted = <CellValue?>[];
     for (final row in rows) {
       final before = row[column.id];

@@ -53,6 +53,43 @@ void main() {
   tearDown(() => store.close());
 
   group('changer le type', () {
+    test('un filtre de vue enregistrée qui ne s\'applique plus au nouveau type '
+        'part ; celui qui s\'applique encore reste', () async {
+      final [text, number, _] = await columns(tasks);
+      await store.views.createView(
+        tasks.id,
+        name: 'Filtrée',
+        spec: ViewSpec(
+          query: RowQuery(
+            filters: {
+              text.id: const TextContains('Maq'),
+              number.id: const NumberRange(min: 4),
+            },
+          ),
+        ),
+      );
+
+      await service.changeColumnsType([text, number], ColumnType.percent);
+
+      final spec = (await store.views.getViews(tasks.id)).single.spec;
+      expect(spec.query.filters, {number.id: const NumberRange(min: 4)});
+      final [percentText, percentNumber, _] = await columns(tasks);
+      expect(
+        applyRowQuery(
+          await rows(tasks),
+          [percentText, percentNumber],
+          spec.query,
+        ).map((row) => row[percentNumber.id]),
+        [const NumberValue(5)],
+      );
+
+      await service.history.undo();
+      expect(
+        (await store.views.getViews(tasks.id)).single.spec.query.filters,
+        hasLength(2),
+      );
+    });
+
     test('chaque colonne convertit ses valeurs, et le tout s\'annule d\'un '
         'coup', () async {
       final [text, number, _] = await columns(tasks);

@@ -75,6 +75,10 @@ class ViewSpecNotifier extends Notifier<ViewSpec> {
   /// Meant for a deleted column.
   void forgetColumn(ColumnId columnId) => state = state.withoutColumn(columnId);
 
+  /// Meant for a column whose type changed.
+  void keepFilterFitting(ColumnId columnId, ColumnType type) =>
+      state = state.withFilterFitting(columnId, type);
+
   /// Meant for a deleted category.
   void forgetCategory(ColumnId columnId, String category) =>
       state = state.withoutCategory(columnId, category);
