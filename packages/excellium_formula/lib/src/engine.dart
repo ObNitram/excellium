@@ -26,6 +26,37 @@ final class ExcelliumFormulaEngine implements FormulaEngine {
   ];
 
   @override
+  String renameColumn(
+    String source, {
+    required String from,
+    required String to,
+  }) {
+    final List<Token> tokens;
+    try {
+      tokens = tokenize(source);
+    } on FormulaException {
+      return source;
+    }
+    final renamed = normalizeFormulaName(from);
+    final result = StringBuffer();
+    var copiedUpTo = 0;
+    for (final (index, token) in tokens.indexed) {
+      final callsAFunction =
+          index + 1 < tokens.length && tokens[index + 1].kind == TokenKind.open;
+      if (token.kind != TokenKind.name ||
+          callsAFunction ||
+          normalizeFormulaName(token.text) != renamed) {
+        continue;
+      }
+      result
+        ..write(source.substring(copiedUpTo, token.start))
+        ..write(writtenName(to));
+      copiedUpTo = token.end;
+    }
+    return (result..write(source.substring(copiedUpTo))).toString();
+  }
+
+  @override
   FormulaOutcome evaluate(String source, FormulaScope scope) {
     if (source.trim().isEmpty) return const FormulaEmpty();
     try {

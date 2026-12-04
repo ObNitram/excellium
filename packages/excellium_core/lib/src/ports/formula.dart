@@ -258,6 +258,15 @@ abstract interface class FormulaEngine {
 
   /// Never throws for an incorrect formula: returns a [FormulaFailure].
   FormulaOutcome evaluate(String source, FormulaScope scope);
+
+  /// [source] once the column named [from] is named [to]: each citation of it
+  /// is written with the new name. A formula that cannot be read is returned
+  /// unchanged.
+  String renameColumn(
+    String source, {
+    required String from,
+    required String to,
+  });
 }
 
 bool sameFormulaValues(List<double?> a, List<double?> b) =>

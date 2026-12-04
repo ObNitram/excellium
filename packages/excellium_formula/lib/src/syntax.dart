@@ -91,6 +91,11 @@ final class CallNode extends Node {
 
 final _number = RegExp(r'\d+(?:[.,]\d+)?');
 final _name = RegExp(r'[\p{L}_][\p{L}\p{N}_]*', unicode: true);
+
+/// [name] as a formula cites it: bare when it reads as a single name,
+/// otherwise between brackets.
+String writtenName(String name) =>
+    _name.matchAsPrefix(name)?.end == name.length ? name : '[$name]';
 final _space = RegExp(r'\s');
 
 const _symbols = {
