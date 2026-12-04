@@ -158,13 +158,16 @@ final visibleRowsProvider = Provider.family<List<SheetRow>, SheetId>((
 });
 
 /// `null` unless the view groups by a suitable column (Category or Reference,
-/// Grid layout).
+/// Grid or Timeline layout).
 final groupColumnProvider = Provider.family<ColumnDef?, SheetId>((
   ref,
   sheetId,
 ) {
   final spec = ref.watch(viewSpecProvider(sheetId));
-  if (spec.layout.kind != LayoutKind.grid || spec.groupBy == null) return null;
+  final groups =
+      spec.layout.kind == LayoutKind.grid ||
+      spec.layout.kind == LayoutKind.timeline;
+  if (!groups || spec.groupBy == null) return null;
   final columns = ref.watch(columnsProvider(sheetId)).value ?? const [];
   for (final column in columns) {
     if (column.id == spec.groupBy && canGroupBy(column.type)) return column;
@@ -234,11 +237,12 @@ class CollapsedGroups extends Notifier<Set<String>> {
 bool isLayoutKeyCandidate(LayoutKind kind, ColumnDef column) => switch (kind) {
   LayoutKind.grid => false,
   LayoutKind.kanban => column.type == ColumnType.singleCategory,
-  LayoutKind.calendar => column.type.placesRowsOnCalendar,
+  LayoutKind.calendar ||
+  LayoutKind.timeline => column.type.placesRowsOnCalendar,
 };
 
-/// Steps of a kanban, or Date or Event column of a calendar. Without a valid
-/// choice, the first suitable column.
+/// Steps of a kanban, or Date or Event column of a calendar or a timeline.
+/// Without a valid choice, the first suitable column.
 final layoutKeyColumnProvider = Provider.family<ColumnDef?, SheetId>((
   ref,
   sheetId,

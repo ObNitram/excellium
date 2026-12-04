@@ -5,10 +5,11 @@ import 'ids.dart';
 import 'quantity_unit.dart';
 import 'query.dart';
 
-enum LayoutKind { grid, kanban, calendar }
+enum LayoutKind { grid, kanban, calendar, timeline }
 
 /// [keyColumnId] is the step column of a kanban and the date column of a
-/// calendar. `null` lets the application pick the first suitable column.
+/// calendar or a timeline. `null` lets the application pick the first
+/// suitable column.
 @immutable
 final class ViewLayout {
   const ViewLayout.grid() : kind = LayoutKind.grid, keyColumnId = null;
@@ -16,6 +17,8 @@ final class ViewLayout {
   const ViewLayout.kanban([this.keyColumnId]) : kind = LayoutKind.kanban;
 
   const ViewLayout.calendar([this.keyColumnId]) : kind = LayoutKind.calendar;
+
+  const ViewLayout.timeline([this.keyColumnId]) : kind = LayoutKind.timeline;
 
   const ViewLayout(this.kind, [this.keyColumnId]);
 
@@ -49,7 +52,8 @@ final class ViewSpec {
   final RowQuery query;
   final Set<ColumnId> hiddenColumnIds;
 
-  /// Category or Reference column; `null` without grouping.
+  /// Category or Reference column, which groups the rows of the grid and of
+  /// the timeline; `null` without grouping.
   final ColumnId? groupBy;
 
   bool get isFull =>

@@ -10,13 +10,13 @@ import '../../shared/drag_data.dart';
 import '../../shared/popover.dart';
 import '../../shared/providers.dart';
 import '../../shared/segmented.dart';
-import '../grid/cell_format.dart';
 import '../grid/grid_providers.dart';
 import '../kanban/kanban_board.dart' show LayoutNotice;
 import '../views/view_providers.dart';
 import 'calendar_layout.dart';
 import 'calendar_month.dart';
 import 'calendar_week.dart';
+import 'placed_rows.dart';
 
 enum CalendarScale { month, week }
 
@@ -118,20 +118,20 @@ class _CalendarViewState extends ConsumerState<CalendarView> {
     final columns = ref.watch(visibleColumnsProvider(sheet.id));
     final selection = ref.watch(selectionProvider);
     final service = ref.read(workbookServiceProvider);
-    final titleColumn = _titleColumn(columns, keyColumn);
+    final titleColumn = titleColumnOf(columns, keyColumn);
 
     final items = <CalendarItem>[];
     var undated = 0;
     for (final row in ref.watch(visibleRowsProvider(sheet.id))) {
       if (row.isEmpty) continue;
-      final placed = _placed(row[keyColumn.id]);
+      final placed = placedPeriod(row[keyColumn.id]);
       if (placed == null) {
         undated++;
       } else {
         items.add(
           CalendarItem(
             row: row,
-            title: _title(row, titleColumn),
+            title: rowTitle(row, titleColumn),
             period: placed,
           ),
         );
@@ -140,7 +140,9 @@ class _CalendarViewState extends ConsumerState<CalendarView> {
     final allRows = ref.watch(rowsProvider(sheet.id)).value ?? const [];
     final hiddenByFilters =
         allRows
-            .where((row) => !row.isEmpty && _placed(row[keyColumn.id]) != null)
+            .where(
+              (row) => !row.isEmpty && placedPeriod(row[keyColumn.id]) != null,
+            )
             .length -
         items.length;
 
@@ -185,7 +187,7 @@ class _CalendarViewState extends ConsumerState<CalendarView> {
       final typedTitle = titleColumn?.type == ColumnType.text;
       final text = title.trim();
       final created = await service.addRowWith(sheet.id, {
-        keyColumn.id: _newRowValue(keyColumn, spot.day, spot.time),
+        keyColumn.id: newRowValue(keyColumn, spot.day, spot.time),
         if (typedTitle && text.isNotEmpty) titleColumn!.id: TextValue(text),
       });
       // As a new card of the kanban: its other values can be completed in the
@@ -266,10 +268,10 @@ class _CalendarViewState extends ConsumerState<CalendarView> {
                 width: 300,
                 anchorBuilder: (context, toggle, isOpen) =>
                     const SizedBox.shrink(),
-                panelBuilder: (context, close) => _NewRowPanel(
+                panelBuilder: (context, close) => NewRowPanel(
                   value: switch (_newRowSpot) {
                     null => null,
-                    final spot => _newRowValue(keyColumn, spot.day, spot.time),
+                    final spot => newRowValue(keyColumn, spot.day, spot.time),
                   },
                   typesTitle: titleColumn?.type == ColumnType.text,
                   onClosed: () => _newRowPanelOpen = false,
@@ -308,53 +310,6 @@ class _CalendarViewState extends ConsumerState<CalendarView> {
         ],
       ),
     );
-  }
-
-  static EventValue? _placed(CellValue? value) => switch (value) {
-    final DateValue day => EventValue.allDay(day, day),
-    final EventValue event => event,
-    _ => null,
-  };
-
-  /// A day, or an hour from [time] in the hours of the week.
-  static CellValue _newRowValue(
-    ColumnDef keyColumn,
-    DateValue day,
-    Duration? time,
-  ) {
-    if (keyColumn.type == ColumnType.date) return day;
-    if (time == null) return EventValue.allDay(day, day);
-    final start = day.date.add(time);
-    final end = start.add(const Duration(hours: 1));
-    final nextMidnight = day.date.add(const Duration(days: 1));
-    return EventValue.timed(
-      start,
-      end.isAfter(nextMidnight) ? nextMidnight : end,
-    );
-  }
-
-  /// The first Text column other than [keyColumn], or else the first other
-  /// column.
-  static ColumnDef? _titleColumn(List<ColumnDef> columns, ColumnDef keyColumn) {
-    final others = [
-      for (final column in columns)
-        if (column.id != keyColumn.id) column,
-    ];
-    return others
-            .where((column) => column.type == ColumnType.text)
-            .firstOrNull ??
-        others.firstOrNull;
-  }
-
-  static String _title(SheetRow row, ColumnDef? titleColumn) {
-    final text = titleColumn == null
-        ? ''
-        : formatCell(
-            row[titleColumn.id],
-            titleColumn.type,
-            quantityUnit: titleColumn.quantityUnit,
-          );
-    return text.isEmpty ? 'Ligne ${row.position + 1}' : text;
   }
 }
 
@@ -424,27 +379,15 @@ final class CalendarContent {
       final firstDay = addDays(day, -drag.grabbedDayOffset);
       return period.shiftedBy(firstDay.date.difference(period.firstDay.date));
     }
-    const shortest = Duration(minutes: 15);
     if (minute != null && drag.placedAtItsTime) {
       final end = period.firstDay.date.add(Duration(minutes: minute));
+      final earliest = period.start.add(shortestTimedPeriod);
       return EventValue.timed(
         period.start,
-        end.isBefore(period.start.add(shortest))
-            ? period.start.add(shortest)
-            : end,
+        end.isBefore(earliest) ? earliest : end,
       );
     }
-    final lastDay = day.date.isBefore(period.firstDay.date)
-        ? period.firstDay
-        : day;
-    if (!period.hasTime) return EventValue.allDay(period.firstDay, lastDay);
-    final end = lastDay.date.add(period.end.difference(period.lastDay.date));
-    return EventValue.timed(
-      period.start,
-      end.isBefore(period.start.add(shortest))
-          ? period.start.add(shortest)
-          : end,
-    );
+    return endingOn(period, day);
   }
 
   /// [hover] once dropped, `null` without hover.
@@ -453,93 +396,5 @@ final class CalendarContent {
     return hovered == null
         ? null
         : periodAfter(hovered.drag, hovered.day, minute: hovered.minute);
-  }
-}
-
-/// What the row is created with, then its title when the title column is a
-/// Text column. Enter creates the row.
-class _NewRowPanel extends StatefulWidget {
-  const _NewRowPanel({
-    required this.value,
-    required this.typesTitle,
-    required this.onClosed,
-    required this.onCreate,
-  });
-
-  final CellValue? value;
-  final bool typesTitle;
-  final VoidCallback onClosed;
-  final ValueChanged<String> onCreate;
-
-  @override
-  State<_NewRowPanel> createState() => _NewRowPanelState();
-}
-
-class _NewRowPanelState extends State<_NewRowPanel> {
-  final _title = TextEditingController();
-
-  @override
-  void dispose() {
-    widget.onClosed();
-    _title.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final when = switch (widget.value) {
-      final DateValue day => longDate(day.date),
-      EventValue(hasTime: false, :final firstDay) => longDate(firstDay.date),
-      EventValue(:final start, :final end) =>
-        '${longDate(start)}, ${eventTimeText(start)} – ${eventTimeText(end)}',
-      _ => null,
-    };
-    if (when == null) return const SizedBox.shrink();
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        const PanelTitle('Nouvelle ligne'),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(10, 0, 10, 8),
-          child: Text(
-            when,
-            style: const TextStyle(fontSize: 13, color: AppColors.text),
-          ),
-        ),
-        if (widget.typesTitle)
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 6),
-            child: SizedBox(
-              height: 32,
-              child: TextField(
-                key: const Key('calendar-new-row-title'),
-                controller: _title,
-                autofocus: true,
-                style: const TextStyle(fontSize: 13),
-                textAlignVertical: TextAlignVertical.center,
-                decoration: const InputDecoration(
-                  hintText: 'Titre',
-                  contentPadding: EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 6,
-                  ),
-                ),
-                onSubmitted: (_) => widget.onCreate(_title.text),
-              ),
-            ),
-          ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(6, 8, 6, 2),
-          child: Align(
-            alignment: Alignment.centerRight,
-            child: TextButton(
-              onPressed: () => widget.onCreate(_title.text),
-              child: const Text('Créer'),
-            ),
-          ),
-        ),
-      ],
-    );
   }
 }

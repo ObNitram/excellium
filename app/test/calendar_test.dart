@@ -366,7 +366,7 @@ void main() {
   });
 
   group('créer', () {
-    final titleField = find.byKey(const Key('calendar-new-row-title'));
+    final titleField = find.byKey(const Key('new-row-title'));
 
     testWidgets('un clic sur un jour vide ouvre le panneau ; Entrée crée la '
         'ligne et la sélectionne', (tester) async {

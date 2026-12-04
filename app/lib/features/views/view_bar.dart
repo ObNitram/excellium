@@ -224,7 +224,7 @@ class _ViewBarState extends ConsumerState<ViewBar> {
                     ],
                   ),
                 ),
-                if (kind == LayoutKind.grid)
+                if (kind == LayoutKind.grid || kind == LayoutKind.timeline)
                   Popover(
                     width: 260,
                     anchorBuilder: (context, toggle, _) => BarButton(
@@ -423,12 +423,14 @@ class _ViewBarState extends ConsumerState<ViewBar> {
     LayoutKind.grid => 'Grille',
     LayoutKind.kanban => 'Kanban',
     LayoutKind.calendar => 'Calendrier',
+    LayoutKind.timeline => 'Chronologie',
   };
 
   static AppIconData _layoutIcon(LayoutKind kind) => switch (kind) {
     LayoutKind.grid => AppIcons.grid,
     LayoutKind.kanban => AppIcons.kanban,
     LayoutKind.calendar => AppIcons.calendar,
+    LayoutKind.timeline => AppIcons.timeline,
   };
 
   /// For example "Statut est En cours ou À faire".

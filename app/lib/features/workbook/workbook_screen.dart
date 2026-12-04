@@ -17,6 +17,7 @@ import 'package:excellium_core/excellium_core.dart';
 import '../assistant/assistant_chat.dart';
 import '../assistant/assistant_panel.dart';
 import '../calendar/calendar_view.dart';
+import '../timeline/timeline_view.dart';
 import '../editing/edit_bar.dart';
 import '../grid/sheet_grid.dart';
 import '../kanban/kanban_board.dart';
@@ -191,6 +192,7 @@ class _SheetBody extends ConsumerWidget {
       LayoutKind.grid => SheetGrid(sheet: sheet),
       LayoutKind.kanban => KanbanBoard(sheet: sheet),
       LayoutKind.calendar => CalendarView(sheet: sheet),
+      LayoutKind.timeline => TimelineView(sheet: sheet),
     };
   }
 }

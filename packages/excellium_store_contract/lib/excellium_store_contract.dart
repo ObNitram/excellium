@@ -534,6 +534,28 @@ void runStoreContractTests(
         },
       );
 
+      test('chaque affichage est relu, avec sa colonne et son '
+          'regroupement', () async {
+        final layouts = [
+          const ViewLayout.grid(),
+          ViewLayout.kanban(status.id),
+          ViewLayout.calendar(due.id),
+          ViewLayout.timeline(due.id),
+          const ViewLayout.timeline(),
+        ];
+        for (final (index, layout) in layouts.indexed) {
+          await store.views.createView(
+            sheet.id,
+            name: 'Vue $index',
+            spec: ViewSpec(layout: layout, groupBy: status.id),
+          );
+        }
+
+        final views = await store.views.getViews(sheet.id);
+        expect([for (final view in views) view.spec.layout], layouts);
+        expect(views.map((view) => view.spec.groupBy), everyElement(status.id));
+      });
+
       test('les vues sont ordonnées et propres à chaque feuille', () async {
         final other = await store.sheets.createSheet(name: 'Autre');
         await store.views.createView(sheet.id, name: 'A', spec: ViewSpec.full);

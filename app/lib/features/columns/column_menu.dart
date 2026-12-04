@@ -233,6 +233,15 @@ class _ColumnMenuState extends ConsumerState<ColumnMenu> {
               widget.close();
             },
           ),
+        if (column.type.placesRowsOnCalendar)
+          _Action(
+            icon: AppIcons.timeline,
+            label: 'Utiliser comme vue Chronologie',
+            onTap: () {
+              view.setLayout(ViewLayout.timeline(column.id));
+              widget.close();
+            },
+          ),
         const PanelDivider(),
         _typeSectionToggle(
           icon: column.type.icon,
