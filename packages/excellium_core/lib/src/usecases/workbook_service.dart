@@ -1,5 +1,6 @@
 import '../logic/categories.dart';
 import '../logic/cell_input.dart';
+import '../logic/formulas.dart';
 import '../model/cell_value.dart';
 import '../model/column.dart';
 import '../model/ids.dart';
@@ -9,6 +10,7 @@ import '../model/sheet.dart';
 import '../model/style.dart';
 import '../model/view.dart';
 import '../model/workbook_content.dart';
+import '../ports/formula.dart';
 import '../ports/store.dart';
 import 'undo_history.dart';
 import 'workbook_exchange.dart';
@@ -16,12 +18,18 @@ import 'workbook_exchange.dart';
 /// The rules that chain several storage operations. The interface never calls
 /// the repositories directly for these actions.
 final class WorkbookService {
-  WorkbookService(ExcelliumStore store, {UndoHistory? history})
-    : _store = store,
-      history = history ?? UndoHistory(store);
+  /// Without [formulaEngine], renaming a column leaves the formulas that cite
+  /// it as they are.
+  WorkbookService(
+    ExcelliumStore store, {
+    UndoHistory? history,
+    this._formulaEngine,
+  }) : _store = store,
+       history = history ?? UndoHistory(store);
 
   final ExcelliumStore _store;
   final UndoHistory history;
+  final FormulaEngine? _formulaEngine;
 
   /// An action that calls another one is recorded only once.
   int _nestedChangeDepth = 0;
@@ -484,11 +492,43 @@ final class WorkbookService {
 
   /// An empty name restores the letter. If the name is unchanged, the history
   /// is left untouched.
+  /// The formulas, group calcs and calc cells of the sheet that cite the
+  /// column take its new name.
   Future<void> renameColumn(ColumnDef column, String name) async {
     final trimmed = name.trim();
     if (trimmed == column.name) return;
     await _change(
-      () => _updateColumn(column, (current) => current.copyWith(name: trimmed)),
+      () => _store.transaction(() async {
+        await _updateColumn(
+          column,
+          (current) => current.copyWith(name: trimmed),
+        );
+        final engine = _formulaEngine;
+        // Without a name, the column is cited by its letter, which stays.
+        if (engine == null || column.name.trim().isEmpty) return;
+        String renamed(String formula) =>
+            engine.renameColumn(formula, from: column.name, to: trimmed);
+        String renamedCalc(String content) {
+          final prefix = content.indexOf(calcPrefix);
+          if (prefix < 0 || content.substring(0, prefix).trim().isNotEmpty) {
+            return content;
+          }
+          return content.substring(0, prefix + calcPrefix.length) +
+              renamed(content.substring(prefix + calcPrefix.length));
+        }
+
+        for (final other in await _store.columns.getColumns(column.sheetId)) {
+          final updated = other.copyWith(
+            formula: renamed(other.formula),
+            groupCalc: renamedCalc(other.groupCalc),
+            calcCells: {
+              for (final MapEntry(:key, :value) in other.calcCells.entries)
+                key: renamedCalc(value),
+            },
+          );
+          if (updated != other) await _store.columns.updateColumn(updated);
+        }
+      }),
     );
   }
 
