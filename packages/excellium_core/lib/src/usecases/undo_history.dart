@@ -28,6 +28,10 @@ final class UndoHistory {
 
   final List<WorkbookSnapshot> _undo = [];
   final List<WorkbookSnapshot> _redo = [];
+
+  /// What the last [record] cleared from the redo stack: [discardLast] puts it
+  /// back, since nothing changed after all.
+  List<WorkbookSnapshot> _redoClearedByLastRecord = const [];
   Object? _lastKey;
   DateTime? _lastAt;
   int _openGroupCount = 0;
@@ -66,6 +70,7 @@ final class UndoHistory {
     if (inGroup) _openGroupHasSnapshot = true;
     _undo.add(await _store.snapshot());
     if (_undo.length > limit) _undo.removeAt(0);
+    _redoClearedByLastRecord = List.of(_redo);
     _redo.clear();
     _changes.add(null);
     return true;
@@ -88,6 +93,8 @@ final class UndoHistory {
   void discardLast() {
     if (_undo.isEmpty) return;
     _undo.removeLast();
+    if (_redo.isEmpty) _redo.addAll(_redoClearedByLastRecord);
+    _redoClearedByLastRecord = const [];
     _openGroupHasSnapshot = false;
     _lastKey = null;
     _changes.add(null);
