@@ -485,6 +485,8 @@ La logique de l'axe et des barres est dans `app/lib/features/timeline/timeline_l
 
 La base SQLite `excellium.sqlite` est créée dans le dossier de données de l'application fourni par le système (sous Linux, `~/.local/share/dev.excellium.excellium_app/`). Elle contient le classeur et, à part, les conversations avec l'assistant.
 
+À côté, le fichier `excellium.lock` garde le classeur ouvert dans une seule fenêtre : une deuxième fenêtre de l'application attend, en le disant, que la première soit fermée. Le système libère ce verrou quand l'application s'arrête, même brutalement.
+
 Dans un navigateur, la base est rangée dans le stockage que le navigateur réserve au site.
 
 ## Dans un navigateur
@@ -493,7 +495,7 @@ Le stockage est le même que sur le bureau : Drift et SQLite, ce dernier compil�
 
 - Chaque navigateur, et chaque adresse de site, a son propre classeur.
 - Effacer les données du site efface le classeur. « Télécharger le classeur » (menu Fichier) en fait une copie à garder ou à ouvrir ailleurs.
-- Deux onglets ouverts sur l'application partagent la même base : une saisie dans l'un apparaît dans l'autre.
+- Un classeur ne s'ouvre que dans un onglet à la fois : Ctrl+Z, qui remet en place une copie de tout le classeur, déferait dans l'un ce qui a été fait dans l'autre. Un deuxième onglet affiche « Ce classeur est déjà ouvert dans un autre onglet », puis ouvre le classeur de lui-même quand le premier est fermé. Le verrou est un Web Lock au nom de la base (`bootstrap/workbook_lock.dart`) : un autre classeur, sous un autre nom, s'ouvrirait librement. Les Web Locks n'existant que sur une connexion sûre (HTTPS, ou la machine elle-même), un site servi autrement ouvre le classeur sans verrou.
 
 Deux fichiers de `app/web/` font tourner SQLite : `sqlite3.wasm` et `drift_worker.js`. Ils sont publiés avec chaque version des paquets `sqlite3` et `drift`, et `tool/web_storage.dart` les télécharge aux versions de `pubspec.lock`. Le test `app/test/web_storage_test.dart` échoue s'ils manquent ou si les paquets ont changé de version depuis.
 

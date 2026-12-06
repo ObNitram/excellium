@@ -16,12 +16,16 @@ import 'package:path_provider/path_provider.dart';
 ///
 /// The workbook is read once here, so that any opening error surfaces at
 /// startup rather than leaving the screen waiting forever.
+/// The name of the database, which is also that of the lock that keeps the
+/// workbook open in a single place (see `workbook_lock.dart`).
+const String workbookName = 'excellium';
+
 Future<ExcelliumStore> openStore() async {
   // Filled in by Drift in a browser, once the database is open.
   WasmDatabaseResult? web;
   final store = DriftStore(
     driftDatabase(
-      name: 'excellium',
+      name: workbookName,
       native: const DriftNativeOptions(
         databaseDirectory: getApplicationSupportDirectory,
       ),
