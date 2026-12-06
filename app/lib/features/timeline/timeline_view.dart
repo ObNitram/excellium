@@ -19,6 +19,7 @@ import '../calendar/placed_rows.dart';
 import '../grid/cell_format.dart';
 import '../grid/grid_providers.dart';
 import '../grid/group_rows.dart' show groupName;
+import '../grid/sheet_grid.dart' show deleteRows;
 import '../kanban/kanban_board.dart' show LayoutNotice;
 import '../views/view_providers.dart';
 import 'timeline_layout.dart';
@@ -841,7 +842,13 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _TitleCell(title: title, selected: selected, onTap: select),
+          _TitleCell(
+            title: title,
+            rowNumber: row.position + 1,
+            selected: selected,
+            onTap: select,
+            onDelete: () => deleteRows(context, [row]),
+          ),
           Expanded(
             child: LinedBox(
               edges: const [Edges(bottom: Line(AppColors.gridLine))],
@@ -1231,45 +1238,95 @@ final _devicesThatDrag = {
     if (kind != PointerDeviceKind.trackpad) kind,
 };
 
-class _TitleCell extends StatelessWidget {
+/// A right click opens the menu of the row, as on the number of a row in the
+/// grid.
+class _TitleCell extends StatefulWidget {
   const _TitleCell({
     required this.title,
+    required this.rowNumber,
     required this.selected,
     required this.onTap,
+    required this.onDelete,
   });
 
   final String title;
+
+  /// From 1, as in the grid.
+  final int rowNumber;
   final bool selected;
   final VoidCallback onTap;
+  final VoidCallback onDelete;
+
+  /// One entry and the padding of the panel: known in advance, so that the
+  /// menu opens above the last lanes at the bottom of the window.
+  static const double _menuHeight = 36 + 2 * Popover.padding + 2;
 
   @override
-  Widget build(BuildContext context) => LinedBox(
-    width: TimelineView.titleWidth,
-    color: selected ? AppColors.accentTint : AppColors.surface,
-    edges: const [
-      Edges(
-        right: Line(AppColors.headerLine),
-        bottom: Line(AppColors.gridLine),
-      ),
-    ],
-    child: AppInkWell(
-      onTap: onTap,
-      child: Container(
-        alignment: Alignment.centerLeft,
-        padding: const EdgeInsets.symmetric(horizontal: 12),
-        child: Text(
-          title,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(
-            fontSize: 13,
-            fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
-            color: AppColors.text,
-          ),
+  State<_TitleCell> createState() => _TitleCellState();
+}
+
+class _TitleCellState extends State<_TitleCell> {
+  final _menu = PopoverController();
+
+  @override
+  Widget build(BuildContext context) {
+    final selected = widget.selected;
+    return LinedBox(
+      width: TimelineView.titleWidth,
+      color: selected ? AppColors.accentTint : AppColors.surface,
+      edges: const [
+        Edges(
+          right: Line(AppColors.headerLine),
+          bottom: Line(AppColors.gridLine),
         ),
+      ],
+      child: Stack(
+        children: [
+          // The menu opens below the cell. Its button is nothing: the title
+          // lies above it, so that a click on the title closes the menu like a
+          // click anywhere else, as in the grid.
+          Positioned.fill(
+            child: Popover(
+              controller: _menu,
+              width: 220,
+              height: _TitleCell._menuHeight,
+              anchorBuilder: (context, toggle, isOpen) =>
+                  const SizedBox.expand(),
+              panelBuilder: (context, close) => PanelItem(
+                icon: AppIcons.delete,
+                label: 'Supprimer la ligne ${widget.rowNumber}',
+                danger: true,
+                onTap: () {
+                  close();
+                  widget.onDelete();
+                },
+              ),
+            ),
+          ),
+          Positioned.fill(
+            child: AppInkWell(
+              onTap: widget.onTap,
+              onSecondaryTap: _menu.toggle,
+              child: Container(
+                alignment: Alignment.centerLeft,
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                child: Text(
+                  widget.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+                    color: AppColors.text,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
       ),
-    ),
-  );
+    );
+  }
 }
 
 /// The period of the row, dragged to other days and other groups; its left and
