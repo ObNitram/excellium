@@ -11,6 +11,7 @@ import '../../shared/popover.dart';
 import '../../shared/providers.dart';
 import '../../shared/segmented.dart';
 import '../../shared/workbook_fields.dart';
+import '../formulas/formula_text.dart';
 import '../grid/calc_pane.dart' show calcRowCount;
 import '../grid/column_type_ui.dart';
 import '../grid/grid_providers.dart';
@@ -737,13 +738,4 @@ class _FunctionsButton extends ConsumerWidget {
     ref.read(calcPaneProvider.notifier).show();
     ref.read(selectionProvider.notifier).selectCalcCell(index, column.id);
   }
-}
-
-/// The column as written in a formula: its name, in brackets if it contains
-/// anything else than letters and digits, or its letter if it has no name.
-String formulaReference(ColumnDef column) {
-  final name = column.name.trim();
-  if (name.isEmpty) return column.letter;
-  final simple = RegExp(r'^[A-Za-zÀ-ÖØ-öø-ÿ_][A-Za-zÀ-ÖØ-öø-ÿ0-9_]*$');
-  return simple.hasMatch(name) ? name : '[$name]';
 }

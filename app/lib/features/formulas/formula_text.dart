@@ -109,3 +109,12 @@ CalcDisplay calcDisplay(CalcCell cell) {
       }
   }
 }
+
+/// The column as written in a formula: its name, in brackets if it contains
+/// anything else than letters and digits, or its letter if it has no name.
+String formulaReference(ColumnDef column) {
+  final name = column.name.trim();
+  if (name.isEmpty) return column.letter;
+  final simple = RegExp(r'^[A-Za-zÀ-ÖØ-öø-ÿ_][A-Za-zÀ-ÖØ-öø-ÿ0-9_]*$');
+  return simple.hasMatch(name) ? name : '[$name]';
+}

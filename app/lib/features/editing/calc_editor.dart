@@ -1,4 +1,5 @@
 import 'package:excellium_core/excellium_core.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -8,11 +9,17 @@ import '../../shared/providers.dart';
 import '../../shared/workbook_fields.dart';
 import '../formulas/formula_text.dart';
 import '../grid/grid_providers.dart';
+import 'formula_function_browser.dart';
+import 'formula_suggestions.dart';
 
 /// The text is saved on every keystroke. The field is the source of truth: it
 /// is only realigned on the saved value when [identity] changes (another column
 /// or another calc cell was picked) or when that value was changed elsewhere
 /// (an undo, for example), so as never to overwrite what is being typed.
+///
+/// While a name is being typed, a panel under the field suggests the functions
+/// and the columns that start with it. The button on its right lists every
+/// function.
 class _FormulaField extends StatefulWidget {
   const _FormulaField({
     super.key,
@@ -22,10 +29,12 @@ class _FormulaField extends StatefulWidget {
     required this.label,
     required this.hint,
     required this.error,
+    required this.functions,
+    required this.columns,
+    this.isCalcCell = false,
     this.autofocus = false,
     this.focusSignal = 0,
     this.leading,
-    this.trailing = const [],
     this.note,
   });
 
@@ -39,6 +48,15 @@ class _FormulaField extends StatefulWidget {
   final String hint;
   final FormulaError? error;
 
+  final List<FormulaFunctionInfo> functions;
+
+  /// Those the formula may cite.
+  final List<ColumnDef> columns;
+
+  /// A calc cell may hold free text: nothing is suggested before its `=`, and a
+  /// function chosen in an empty one comes after `=`.
+  final bool isCalcCell;
+
   /// Whether to take focus as soon as [identity] changes.
   final bool autofocus;
 
@@ -46,9 +64,6 @@ class _FormulaField extends StatefulWidget {
   /// clicks on a cell (see [editRequestProvider]).
   final int focusSignal;
   final Widget? leading;
-
-  /// Placed after the field; they receive what they need to write in it.
-  final List<Widget> trailing;
 
   /// Shown when there is no error.
   final String? note;
@@ -59,7 +74,13 @@ class _FormulaField extends StatefulWidget {
 
 class _FormulaFieldState extends State<_FormulaField> {
   late final _controller = TextEditingController(text: widget.text);
-  final _focus = FocusNode();
+  late final _focus = FocusNode(onKeyEvent: _steerSuggestions);
+  final _suggestionPanel = OverlayPortalController();
+
+  /// Suggestions follow typing only: not a formula that has just been loaded,
+  /// accepted, or closed with Escape.
+  bool _suggesting = false;
+  int _highlighted = 0;
 
   @override
   void initState() {
@@ -67,7 +88,91 @@ class _FormulaFieldState extends State<_FormulaField> {
     // Every keystroke is saved: Ctrl+Z undoes in the workbook, where the whole
     // input counts as a single change.
     WorkbookFields.register(_focus);
+    _focus.addListener(_stopSuggestingWithoutFocus);
+    // Always shown: the panel is empty while there is nothing to suggest.
+    _suggestionPanel.show();
     if (widget.autofocus) _takeFocus();
+  }
+
+  void _stopSuggestingWithoutFocus() {
+    if (!_focus.hasFocus) _suggesting = false;
+  }
+
+  ({NameBeingTyped name, List<FormulaSuggestion> suggestions})?
+  _currentSuggestions() {
+    if (!_suggesting || !_focus.hasFocus) return null;
+    final name = nameBeingTyped(
+      _controller.value,
+      afterCalcPrefix: widget.isCalcCell,
+    );
+    if (name == null) return null;
+    final suggestions = formulaSuggestions(
+      name,
+      functions: widget.functions,
+      columns: widget.columns,
+    );
+    if (suggestions.isEmpty) return null;
+    return (name: name, suggestions: suggestions);
+  }
+
+  /// The field keeps the keyboard while the panel is open: the arrows choose a
+  /// suggestion instead of moving the caret.
+  KeyEventResult _steerSuggestions(FocusNode node, KeyEvent event) {
+    final current = _currentSuggestions();
+    if (current == null || event is KeyUpEvent) return KeyEventResult.ignored;
+    final count = current.suggestions.length;
+    final highlighted = _highlighted.clamp(0, count - 1);
+    final keyboard = HardwareKeyboard.instance;
+    final modified =
+        keyboard.isShiftPressed ||
+        keyboard.isControlPressed ||
+        keyboard.isAltPressed ||
+        keyboard.isMetaPressed;
+    if (modified) return KeyEventResult.ignored;
+    switch (event.logicalKey) {
+      case LogicalKeyboardKey.arrowDown:
+        setState(() => _highlighted = (highlighted + 1) % count);
+      case LogicalKeyboardKey.arrowUp:
+        setState(() => _highlighted = (highlighted - 1 + count) % count);
+      case LogicalKeyboardKey.tab ||
+          LogicalKeyboardKey.enter ||
+          LogicalKeyboardKey.numpadEnter:
+        if (event is KeyDownEvent) {
+          _accept(current.name, current.suggestions[highlighted]);
+        }
+      case LogicalKeyboardKey.escape:
+        setState(() => _suggesting = false);
+      default:
+        return KeyEventResult.ignored;
+    }
+    return KeyEventResult.handled;
+  }
+
+  void _accept(NameBeingTyped name, FormulaSuggestion suggestion) {
+    final next = acceptFormulaSuggestion(_controller.value, name, suggestion);
+    setState(() => _suggesting = false);
+    _controller.value = next;
+    _save(next.text);
+    _focus.requestFocus();
+  }
+
+  void _insertFunction(FormulaFunctionInfo function) {
+    final next = insertFormulaFunction(
+      _controller.value,
+      function,
+      inCalcCell: widget.isCalcCell,
+    );
+    _controller.value = next;
+    _save(next.text);
+    _focus.requestFocus();
+  }
+
+  void _onTyped(String text) {
+    setState(() {
+      _suggesting = true;
+      _highlighted = 0;
+    });
+    _save(text);
   }
 
   /// Puts the cursor at the end of the text, to complete the formula. Not when
@@ -90,6 +195,7 @@ class _FormulaFieldState extends State<_FormulaField> {
     // erase what has just been typed or inserted.
     if (old.identity != widget.identity) {
       _echoes.clear();
+      _suggesting = false;
       _controller.text = widget.text;
       if (widget.autofocus) _takeFocus();
     } else if (widget.text != old.text &&
@@ -98,6 +204,7 @@ class _FormulaFieldState extends State<_FormulaField> {
       // The saved text has changed without coming from this field (Ctrl+Z, for
       // example): the field takes it over.
       _echoes.clear();
+      _suggesting = false;
       _controller.value = TextEditingValue(
         text: widget.text,
         selection: TextSelection.collapsed(offset: widget.text.length),
@@ -115,17 +222,6 @@ class _FormulaFieldState extends State<_FormulaField> {
     WorkbookFields.unregister(_focus);
     _focus.dispose();
     super.dispose();
-  }
-
-  /// Meant for the function buttons.
-  void append(String text) {
-    final next = _controller.text + text;
-    _controller.value = TextEditingValue(
-      text: next,
-      selection: TextSelection.collapsed(offset: next.length),
-    );
-    _save(next);
-    _takeFocus();
   }
 
   /// Texts sent to be saved since the last load. They come back with a delay,
@@ -158,41 +254,52 @@ class _FormulaFieldState extends State<_FormulaField> {
           flex: 3,
           child: Semantics(
             label: widget.label,
-            child: SizedBox(
-              height: 32,
-              child: TextField(
-                controller: _controller,
-                focusNode: _focus,
-                // Every keystroke is saved: if the field selected everything
-                // when receiving focus, one key would erase the formula of the
-                // whole column.
-                selectAllOnFocus: false,
-                onChanged: _save,
-                autocorrect: false,
-                enableSuggestions: false,
-                textAlignVertical: TextAlignVertical.center,
-                style: AppText.mono.copyWith(color: AppColors.text),
-                decoration: InputDecoration(
-                  hintText: widget.hint,
-                  hintStyle: AppText.mono.copyWith(color: AppColors.textMuted),
-                  border: border,
-                  enabledBorder: border,
-                  focusedBorder: border.copyWith(
-                    borderSide: BorderSide(
-                      color: error == null
-                          ? AppColors.accent
-                          : AppColors.danger,
-                      width: 2,
+            child: OverlayPortal.overlayChildLayoutBuilder(
+              controller: _suggestionPanel,
+              overlayChildBuilder: _buildSuggestionPanel,
+              child: SizedBox(
+                height: 32,
+                child: TextField(
+                  controller: _controller,
+                  focusNode: _focus,
+                  // Every keystroke is saved: if the field selected everything
+                  // when receiving focus, one key would erase the formula of the
+                  // whole column.
+                  selectAllOnFocus: false,
+                  onChanged: _onTyped,
+                  autocorrect: false,
+                  enableSuggestions: false,
+                  textAlignVertical: TextAlignVertical.center,
+                  style: AppText.mono.copyWith(color: AppColors.text),
+                  decoration: InputDecoration(
+                    hintText: widget.hint,
+                    hintStyle: AppText.mono.copyWith(
+                      color: AppColors.textMuted,
                     ),
-                  ),
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 6,
+                    border: border,
+                    enabledBorder: border,
+                    focusedBorder: border.copyWith(
+                      borderSide: BorderSide(
+                        color: error == null
+                            ? AppColors.accent
+                            : AppColors.danger,
+                        width: 2,
+                      ),
+                    ),
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 6,
+                    ),
                   ),
                 ),
               ),
             ),
           ),
+        ),
+        const SizedBox(width: 6),
+        FormulaFunctionsButton(
+          functions: widget.functions,
+          onChosen: _insertFunction,
         ),
         if (error != null) ...[
           const SizedBox(width: 12),
@@ -235,12 +342,60 @@ class _FormulaFieldState extends State<_FormulaField> {
             style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
           ),
         ],
-        // The buttons are part of the field: clicking them with the mouse does
-        // not take its focus away.
-        for (final button in widget.trailing) TextFieldTapRegion(child: button),
       ],
     );
   }
+
+  Widget _buildSuggestionPanel(
+    BuildContext context,
+    OverlayChildLayoutInfo layout,
+  ) => ListenableBuilder(
+    // The caret moves without a keystroke, and the focus goes elsewhere.
+    listenable: Listenable.merge([_controller, _focus]),
+    builder: (context, _) {
+      final current = _currentSuggestions();
+      if (current == null) return const SizedBox.shrink();
+      final field = MatrixUtils.transformRect(
+        layout.childPaintTransform,
+        Offset.zero & layout.childSize,
+      );
+      return CustomSingleChildLayout(
+        delegate: _SuggestionPanelLayout(field),
+        // The panel is part of the field: clicking it with the mouse does not
+        // take its focus away.
+        child: TextFieldTapRegion(
+          child: FormulaSuggestionPanel(
+            fieldWidth: field.width,
+            suggestions: current.suggestions,
+            highlighted: _highlighted.clamp(0, current.suggestions.length - 1),
+            onAccept: (suggestion) => _accept(current.name, suggestion),
+          ),
+        ),
+      );
+    },
+  );
+}
+
+class _SuggestionPanelLayout extends SingleChildLayoutDelegate {
+  _SuggestionPanelLayout(this.field);
+
+  /// In the coordinates of the window.
+  final Rect field;
+
+  @override
+  BoxConstraints getConstraintsForChild(BoxConstraints constraints) =>
+      constraints.loosen();
+
+  @override
+  Offset getPositionForChild(Size window, Size panel) =>
+      formulaSuggestionPanelPosition(
+        field: field,
+        window: window,
+        panel: panel,
+      );
+
+  @override
+  bool shouldRelayout(_SuggestionPanelLayout old) => field != old.field;
 }
 
 /// The formula applies to all the rows: it is reached by selecting a cell or
@@ -252,9 +407,8 @@ class FormulaEditor extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final values = ref
-        .watch(sheetFormulasProvider(column.sheetId))
-        .column(column.id);
+    final formulas = ref.watch(sheetFormulasProvider(column.sheetId));
+    final values = formulas.column(column.id);
     return _FormulaField(
       key: const Key('formula-editor'),
       identity: column.id.value,
@@ -263,6 +417,12 @@ class FormulaEditor extends ConsumerWidget {
           ref.read(workbookServiceProvider).setFormula(column, text),
       label: 'Formule de la colonne',
       hint: 'Quantité × Prix',
+      functions: formulas.functions,
+      // Citing itself would be a loop.
+      columns: [
+        for (final other in formulas.columns)
+          if (other.id != column.id) other,
+      ],
       // The field takes focus as soon as the column is picked, so that the
       // formula can be written right after choosing the Formula type.
       autofocus: true,
@@ -286,7 +446,7 @@ class FormulaEditor extends ConsumerWidget {
 
 /// For a calc cell at the bottom of the grid, or on a group row. The content is
 /// a text, or a calculation starting with `=`.
-class CalcEditor extends ConsumerStatefulWidget {
+class CalcEditor extends ConsumerWidget {
   const CalcEditor({super.key, required this.column, required this.selection});
 
   final ColumnDef column;
@@ -295,16 +455,8 @@ class CalcEditor extends ConsumerStatefulWidget {
   final GridSelection selection;
 
   @override
-  ConsumerState<CalcEditor> createState() => _CalcEditorState();
-}
-
-class _CalcEditorState extends ConsumerState<CalcEditor> {
-  final _field = GlobalKey<_FormulaFieldState>();
-
-  @override
-  Widget build(BuildContext context) {
-    final column = widget.column;
-    final selection = widget.selection;
+  Widget build(BuildContext context, WidgetRef ref) {
+    final selection = this.selection;
     final service = ref.read(workbookServiceProvider);
     final formulas = ref.watch(sheetFormulasProvider(column.sheetId));
 
@@ -327,7 +479,6 @@ class _CalcEditorState extends ConsumerState<CalcEditor> {
     final display = calcDisplay(formulas.calcCell(text));
 
     return _FormulaField(
-      key: _field,
       identity: identity,
       text: text,
       onChanged: save,
@@ -336,47 +487,9 @@ class _CalcEditorState extends ConsumerState<CalcEditor> {
       error: display.error,
       autofocus: true,
       focusSignal: ref.watch(editRequestProvider),
-      trailing: [
-        for (final function in formulas.functions)
-          if (function.kind == FormulaFunctionKind.column)
-            Padding(
-              padding: const EdgeInsets.only(left: 6),
-              child: OutlinedButton(
-                style:
-                    OutlinedButton.styleFrom(
-                      visualDensity: VisualDensity.standard,
-                      minimumSize: const Size(0, 28),
-                      maximumSize: const Size(double.infinity, 28),
-                      padding: const EdgeInsets.symmetric(horizontal: 10),
-                      foregroundColor: AppColors.text,
-                      backgroundColor: AppColors.surface,
-                      side: const BorderSide(color: AppColors.fieldBorder),
-                      textStyle: const TextStyle(
-                        fontFamily: 'Inter',
-                        fontSize: 13,
-                        fontWeight: FontWeight.w500,
-                      ),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                    ).copyWith(
-                      overlayColor: const WidgetStatePropertyAll(
-                        AppColors.hover,
-                      ),
-                    ),
-                onPressed: () {
-                  final field = _field.currentState;
-                  if (field == null) return;
-                  final current = field._controller.text;
-                  final lead = current.trim().isEmpty
-                      ? calcPrefix
-                      : (RegExp(r'[=(\s]$').hasMatch(current) ? '' : ' ');
-                  field.append('$lead${function.name}(');
-                },
-                child: Text(function.name),
-              ),
-            ),
-      ],
+      functions: formulas.functions,
+      columns: formulas.columns,
+      isCalcCell: true,
     );
   }
 }

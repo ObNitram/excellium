@@ -345,30 +345,6 @@ void main() {
       expect(caretAtEnd(tester), isTrue);
     }, variant: desktop);
 
-    testWidgets('les boutons de fonction écrivent dans la case', (
-      tester,
-    ) async {
-      await openCalcs(tester);
-      await tester.tap(calcCell(1, 'Budget'));
-      await tester.pumpAndSettle();
-
-      // With the mouse, as in the desktop application: a click outside a field
-      // takes its focus away, except on its own buttons.
-      await tester.tap(
-        find.widgetWithText(OutlinedButton, 'Moyenne'),
-        kind: PointerDeviceKind.mouse,
-      );
-      await tester.pumpAndSettle();
-
-      expect(find.widgetWithText(TextField, '=Moyenne('), findsOneWidget);
-      expect((await book.column('Budget')).calcCells, {0: '=Moyenne('});
-      // The input goes on from the keyboard, at the end of the text.
-      expect(tester.testTextInput.hasAnyClients, isTrue);
-      tester.testTextInput.enterText('=Moyenne(Budget)');
-      await tester.pumpAndSettle();
-      expect(textIn(calcCell(1, 'Budget'), '883,33'), findsOneWidget);
-    });
-
     testWidgets('les cases sont alignées sur les colonnes de la table', (
       tester,
     ) async {

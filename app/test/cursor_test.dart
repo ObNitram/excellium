@@ -136,13 +136,6 @@ void main() {
       find.text('Rechercher dans Équipe'),
       SystemMouseCursors.text,
     );
-
-    await showCalcs(tester);
-    await click(
-      tester,
-      find.bySemanticsLabel(RegExp(r'^Case de calcul 1, colonne Budget')),
-    );
-    await expectCursor(tester, find.byType(OutlinedButton), hand);
   }, variant: linux);
 
   testWidgets('boîtes de dialogue et calendrier déroulant', (tester) async {
