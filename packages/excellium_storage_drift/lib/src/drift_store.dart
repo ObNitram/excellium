@@ -18,6 +18,23 @@ final class DriftStore implements ExcelliumStore {
 
   final ExcelliumDatabase _db;
 
+  /// Opens the database now rather than at the first query, so that an opening
+  /// error surfaces here. Throws a [StoreFromNewerVersionException], wherever
+  /// the database runs, if a newer version of the application opened it last.
+  Future<void> open() async {
+    try {
+      await _db.doWhenOpened((_) {});
+    } catch (_) {
+      if (_db.storedSchemaVersionNewerThanThisOne case final storedVersion?) {
+        throw StoreFromNewerVersionException(
+          storedVersion: storedVersion,
+          supportedVersion: _db.schemaVersion,
+        );
+      }
+      rethrow;
+    }
+  }
+
   @override
   late final SheetRepository sheets;
 

@@ -185,6 +185,11 @@ class AssistantChoiceRecords extends Table {
 class ExcelliumDatabase extends _$ExcelliumDatabase {
   ExcelliumDatabase(super.executor);
 
+  /// Set when [migration] refuses the database. Kept here because the error
+  /// thrown by the migration reaches the caller only as text when the database
+  /// runs in another isolate or in a web worker.
+  int? storedSchemaVersionNewerThanThisOne;
+
   /// Version 2: column and cell styles, defined categories, row height, saved
   /// views.
   ///
@@ -205,6 +210,16 @@ class ExcelliumDatabase extends _$ExcelliumDatabase {
   @override
   MigrationStrategy get migration => MigrationStrategy(
     onUpgrade: (m, from, to) async {
+      // Drift also calls onUpgrade on a downgrade, and then lowers the version
+      // without undoing anything: the next upgrade would replay migrations on
+      // a database that already has their changes.
+      if (from > to) {
+        storedSchemaVersionNewerThanThisOne = from;
+        throw StoreFromNewerVersionException(
+          storedVersion: from,
+          supportedVersion: to,
+        );
+      }
       if (from < 2) {
         await m.addColumn(columnRecords, columnRecords.style);
         await m.addColumn(columnRecords, columnRecords.options);
@@ -230,7 +245,13 @@ class ExcelliumDatabase extends _$ExcelliumDatabase {
         await m.addColumn(columnRecords, columnRecords.quantityUnit);
       }
       if (from < 8) {
-        await m.createIndex(rowsBySheet);
+        // IF NOT EXISTS: a version 7 build, which predates the refusal of
+        // newer databases above, may have lowered a version 8 database to 7
+        // and left the index in place.
+        await customStatement(
+          'CREATE INDEX IF NOT EXISTS rows_by_sheet '
+          'ON "rows" (sheet_id, position)',
+        );
       }
     },
     beforeOpen: (details) async {

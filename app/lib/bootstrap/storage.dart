@@ -37,6 +37,7 @@ Future<ExcelliumStore> openStore() async {
     ),
   );
   try {
+    await store.open();
     await store.sheets.getSheets();
     if (web case final result?) {
       requirePersistentStorage(
