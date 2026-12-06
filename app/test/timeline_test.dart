@@ -3,6 +3,7 @@ import 'package:excellium_app/features/timeline/timeline_view.dart';
 import 'package:excellium_app/features/views/view_providers.dart';
 import 'package:excellium_core/excellium_core.dart';
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -46,10 +47,14 @@ void main() {
   TimelinePeriodState period() =>
       container.read(timelinePeriodProvider(book.tasks.id).notifier);
 
-  Future<void> openTimeline(WidgetTester tester, {Size? size}) async {
+  Future<void> openTimeline(
+    WidgetTester tester, {
+    Size? size,
+    List<Override> overrides = const [],
+  }) async {
     container = size == null
-        ? await pumpApp(tester, book.store)
-        : await pumpApp(tester, book.store, size: size);
+        ? await pumpApp(tester, book.store, overrides: overrides)
+        : await pumpApp(tester, book.store, size: size, overrides: overrides);
     await tester.tap(find.text('Tâches'));
     await tester.pumpAndSettle();
     await tester.tap(find.textContaining('Affichage : '));
@@ -59,8 +64,11 @@ void main() {
   }
 
   /// From 30 November to 13 December, by day.
-  Future<void> openTwoWeeks(WidgetTester tester) async {
-    await openTimeline(tester);
+  Future<void> openTwoWeeks(
+    WidgetTester tester, {
+    List<Override> overrides = const [],
+  }) async {
+    await openTimeline(tester, overrides: overrides);
     period()
       ..setScale(TimelineScale.days)
       ..show(DateValue(2026, 12, 3));
@@ -106,6 +114,23 @@ void main() {
     await whileDragging?.call();
     await gesture.up();
     await tester.pumpAndSettle();
+  }
+
+  /// Dropped, before the rows come back from the base: [rowsReadAgainLater].
+  Future<void> dropBeforeRowsComeBack(
+    WidgetTester tester,
+    Offset from,
+    Offset to,
+  ) async {
+    final gesture = await tester.startGesture(
+      from,
+      kind: PointerDeviceKind.mouse,
+    );
+    await tester.pump();
+    await gesture.moveTo(to);
+    await tester.pump();
+    await gesture.up();
+    await tester.pump();
   }
 
   Future<void> undo(WidgetTester tester) async {
@@ -243,6 +268,76 @@ void main() {
     });
   });
 
+  group('défiler de côté', () {
+    testWidgets('chaque cran de la molette horizontale décale la période '
+        'd\'un jour, sans déplacer la barre sous le pointeur', (tester) async {
+      await openTwoWeeks(tester);
+      final wheel = TestPointer(1, PointerDeviceKind.mouse);
+      await tester.sendEventToBinding(
+        wheel.hover(tester.getCenter(bar('Maquette'))),
+      );
+
+      // A notch is 53 pixels on Linux, less than a column.
+      await tester.sendEventToBinding(wheel.scroll(const Offset(53, 0)));
+      await tester.pumpAndSettle();
+      expect(find.text('1 – 14 décembre 2026'), findsOne);
+      await tester.sendEventToBinding(wheel.scroll(const Offset(53, 0)));
+      await tester.pumpAndSettle();
+      expect(find.text('2 – 15 décembre 2026'), findsOne);
+      await tester.sendEventToBinding(wheel.scroll(const Offset(-53, 0)));
+      await tester.pumpAndSettle();
+      expect(find.text('1 – 14 décembre 2026'), findsOne);
+
+      expect(await due(0), days(2, 4));
+    });
+
+    testWidgets('une molette fine avance d\'un jour par cran ; avec Maj, la '
+        'molette verticale va de côté', (tester) async {
+      await openTwoWeeks(tester);
+      final wheel = TestPointer(1, PointerDeviceKind.mouse);
+      await tester.sendEventToBinding(
+        wheel.hover(tester.getCenter(find.text('mer. 9'))),
+      );
+
+      for (var eighth = 0; eighth < 8; eighth++) {
+        await tester.sendEventToBinding(wheel.scroll(const Offset(53 / 8, 0)));
+      }
+      await tester.pumpAndSettle();
+      expect(find.text('1 – 14 décembre 2026'), findsOne);
+
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.sendEventToBinding(wheel.scroll(const Offset(0, 53)));
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.pumpAndSettle();
+      expect(find.text('2 – 15 décembre 2026'), findsOne);
+    });
+
+    testWidgets('un balayage du pavé tactile décale la période d\'autant de '
+        'jours, sans déplacer la barre sous les doigts', (tester) async {
+      await openTwoWeeks(tester);
+      final columnWidth = dayWidth(tester);
+      final touchpad = TestPointer(2, PointerDeviceKind.trackpad);
+      final onBar = tester.getCenter(bar('Maquette'));
+
+      // Three days to the left: the later ones come in.
+      await tester.sendEventToBinding(touchpad.panZoomStart(onBar));
+      for (var step = 1; step <= 6; step++) {
+        await tester.sendEventToBinding(
+          touchpad.panZoomUpdate(
+            onBar,
+            pan: Offset(-columnWidth * step / 2, 0),
+          ),
+        );
+        await tester.pump();
+      }
+      await tester.sendEventToBinding(touchpad.panZoomEnd());
+      await tester.pumpAndSettle();
+
+      expect(await due(0), days(2, 4));
+      expect(find.text('3 – 16 décembre 2026'), findsOne);
+    });
+  });
+
   group('déplacer et allonger', () {
     testWidgets('une barre glissée se déplace de jours entiers, montrés '
         'pendant le glisser', (tester) async {
@@ -258,6 +353,26 @@ void main() {
       expect(await due(0), days(4, 6));
       await undo(tester);
       expect(await due(0), days(2, 4));
+    });
+
+    testWidgets('lâchée, une barre ne revient pas à son ancienne place le '
+        'temps que la base la renvoie', (tester) async {
+      await openTwoWeeks(tester, overrides: [rowsReadAgainLater(book.store)]);
+      final from = tester.getCenter(bar('Maquette'));
+
+      await dropBeforeRowsComeBack(
+        tester,
+        from,
+        from + Offset(2 * dayWidth(tester) + 10, 0),
+      );
+      expect(find.bySemanticsLabel('Maquette, 4 – 6 déc.'), findsOne);
+
+      await tester.pumpAndSettle();
+      expect(find.bySemanticsLabel('Maquette, 4 – 6 déc.'), findsOne);
+      expect(await due(0), days(4, 6));
+      // Nothing holds it there any longer.
+      await undo(tester);
+      expect(find.bySemanticsLabel('Maquette, 2 – 4 déc.'), findsOne);
     });
 
     testWidgets('une ligne à heure garde ses heures', (tester) async {
@@ -708,6 +823,24 @@ void main() {
 
       expect(await book.cell(0, 'Statut'), CategoryValue.single('À faire'));
       expect(await due(0), DateValue(2026, 12, 3));
+    });
+
+    testWidgets('lâchée dans un autre groupe, elle y passe sans attendre que '
+        'la base la renvoie', (tester) async {
+      await openTwoWeeks(tester, overrides: [rowsReadAgainLater(book.store)]);
+      await groupByStatus(tester);
+      final from = tester.getCenter(bar('Maquette'));
+
+      await dropBeforeRowsComeBack(
+        tester,
+        from,
+        Offset(from.dx, tester.getCenter(find.text('Import CSV').first).dy),
+      );
+      expect(find.bySemanticsLabel('Groupe À faire, 2 lignes'), findsOne);
+
+      await tester.pumpAndSettle();
+      expect(find.bySemanticsLabel('Groupe À faire, 2 lignes'), findsOne);
+      expect(await book.cell(0, 'Statut'), CategoryValue.single('À faire'));
     });
 
     testWidgets('un groupe se replie', (tester) async {

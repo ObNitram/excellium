@@ -106,23 +106,12 @@ void main() {
 
     testWidgets('triée, la ligne qui change de place après Entrée laisse la '
         'saisie prête dans la ligne affichée suivante', (tester) async {
-      // As with SQLite, the sheet read again after the save arrives a few
-      // frames after the selection has moved.
+      // The sheet read again after the save arrives after the selection has
+      // moved.
       final container = await pumpApp(
         tester,
         book.store,
-        overrides: [
-          storedRowsProvider.overrideWith(
-            (ref, sheetId) => book.store.rows
-                .watchRows(sheetId)
-                .asyncMap(
-                  (rows) => Future.delayed(
-                    const Duration(milliseconds: 100),
-                    () => rows,
-                  ),
-                ),
-          ),
-        ],
+        overrides: [rowsReadAgainLater(book.store)],
       );
       await tester.tap(find.text('Tâches'));
       await tester.pumpAndSettle();

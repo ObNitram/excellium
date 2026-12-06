@@ -3,6 +3,7 @@ import 'package:excellium_app/features/views/view_providers.dart';
 import 'package:excellium_core/excellium_core.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -31,10 +32,14 @@ void main() {
   CalendarPeriodState period() =>
       container.read(calendarPeriodProvider(book.tasks.id).notifier);
 
-  Future<void> openDecember(WidgetTester tester, {Size? size}) async {
+  Future<void> openDecember(
+    WidgetTester tester, {
+    Size? size,
+    List<Override> overrides = const [],
+  }) async {
     container = size == null
-        ? await pumpApp(tester, book.store)
-        : await pumpApp(tester, book.store, size: size);
+        ? await pumpApp(tester, book.store, overrides: overrides)
+        : await pumpApp(tester, book.store, size: size, overrides: overrides);
     await tester.tap(find.text('Tâches'));
     await tester.pumpAndSettle();
     await tester.tap(find.textContaining('Affichage : '));
@@ -286,6 +291,36 @@ void main() {
         inside(tester, 10),
       );
 
+      expect(await due(0), days(9, 11));
+    });
+
+    testWidgets('lâché sur un autre jour, il ne revient pas à son ancienne '
+        'place le temps que la base le renvoie', (tester) async {
+      await openDecember(tester, overrides: [rowsReadAgainLater(book.store)]);
+      final bar = tester.getRect(label('Maquette'));
+      bool inSecondWeek() => find
+          .text('Maquette')
+          .evaluate()
+          .every(
+            (element) =>
+                tester
+                    .getCenter(find.byElementPredicate((e) => e == element))
+                    .dy >
+                tester.getRect(day(7)).top,
+          );
+
+      final gesture = await tester.startGesture(
+        Offset(bar.left + bar.width / 2, bar.center.dy),
+      );
+      await tester.pump(const Duration(milliseconds: 50));
+      await gesture.moveTo(inside(tester, 10));
+      await tester.pump(const Duration(milliseconds: 50));
+      await gesture.up();
+      await tester.pump();
+      expect(inSecondWeek(), isTrue);
+
+      await tester.pumpAndSettle();
+      expect(inSecondWeek(), isTrue);
       expect(await due(0), days(9, 11));
     });
 

@@ -44,6 +44,30 @@ void main() {
       expect(range.last, DateValue(2027, 11, 30));
       expect(range.label, 'Décembre 2026 – novembre 2027');
     });
+
+    test('décalée d\'un jour, d\'une semaine ou d\'un mois par colonne ; par '
+        'jour, elle commence n\'importe quel jour', () {
+      final byDay = TimelineRange.from(TimelineScale.days, thursday).movedBy(3);
+      expect(byDay.first, thursday);
+      expect(byDay.dayCount, 14);
+      expect(byDay.label, '3 – 16 décembre 2026');
+      expect(byDay.units.first.label, 'jeu. 3');
+
+      final byWeek = TimelineRange.from(
+        TimelineScale.weeks,
+        thursday,
+      ).movedBy(-2);
+      expect(byWeek.first, DateValue(2026, 11, 16));
+      expect(byWeek.dayCount, 84);
+
+      // Twelve months still, however long they are.
+      final byMonth = TimelineRange.from(
+        TimelineScale.months,
+        thursday,
+      ).movedBy(2);
+      expect(byMonth.first, DateValue(2027, 2, 1));
+      expect(byMonth.last, DateValue(2028, 1, 31));
+    });
   });
 
   group('axe', () {
@@ -266,6 +290,44 @@ void main() {
       state().setScale(TimelineScale.months);
       state().shift(1);
       expect(period().focus, DateValue(2027, 2, 1));
+    });
+
+    test(
+      'la molette décale la période d\'une colonne, que les flèches '
+      'gardent ; une autre échelle part de là ; « Aujourd\'hui » l\'oublie',
+      () {
+        state().show(thursday);
+        state().setScale(TimelineScale.days);
+        state().scroll(3);
+        expect(first(), thursday);
+
+        state().shift(1);
+        expect(first(), december(10));
+
+        // The days shown first by day, 13 December, are then the day aimed at.
+        state().setScale(TimelineScale.weeks);
+        expect(period().focus, december(13));
+        expect(period().scrolledColumns, 0);
+        expect(first(), DateValue(2026, 11, 23));
+
+        state().scroll(-1);
+        expect(first(), DateValue(2026, 11, 16));
+
+        state().show(thursday);
+        expect(period().scrolledColumns, 0);
+        expect(first(), DateValue(2026, 11, 16));
+      },
+    );
+
+    test('par mois, une autre échelle part du premier du mois atteint', () {
+      state().show(DateValue(2026, 12, 31));
+      state().setScale(TimelineScale.months);
+      state().scroll(2);
+      expect(first(), december(1));
+
+      state().setScale(TimelineScale.days);
+      expect(period().focus, DateValue(2027, 2, 1));
+      expect(first(), DateValue(2027, 2, 1));
     });
   });
 }

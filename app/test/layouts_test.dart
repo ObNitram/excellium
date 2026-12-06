@@ -10,6 +10,7 @@ import 'package:excellium_core/excellium_core.dart';
 import 'package:flutter/gestures.dart' show PointerDeviceKind, kSecondaryButton;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -22,8 +23,11 @@ void main() {
   setUp(() async => book = await Workbook.create());
   tearDown(() => book.store.close());
 
-  Future<void> openTasks(WidgetTester tester) async {
-    container = await pumpApp(tester, book.store);
+  Future<void> openTasks(
+    WidgetTester tester, {
+    List<Override> overrides = const [],
+  }) async {
+    container = await pumpApp(tester, book.store, overrides: overrides);
     await tester.tap(find.text('Tâches'));
     await tester.pumpAndSettle();
   }
@@ -87,6 +91,35 @@ void main() {
         tester.getCenter(find.text('Terminé')) + const Offset(0, 60),
       );
 
+      expect(await book.cell(1, 'Statut'), CategoryValue.single('Terminé'));
+    });
+
+    testWidgets('lâchée dans une étape, une carte ne revient pas dans la '
+        'sienne le temps que la base la renvoie', (tester) async {
+      await openTasks(tester, overrides: [rowsReadAgainLater(book.store)]);
+      await chooseLayout(tester, 'Kanban');
+      bool inDone() {
+        final card = tester.getCenter(
+          find.bySemanticsLabel(RegExp('^Carte Import CSV')),
+        );
+        final done = tester.getCenter(find.text('Terminé')).dx;
+        final toDo = tester.getCenter(find.text('À faire')).dx;
+        return (card.dx - done).abs() < (card.dx - toDo).abs();
+      }
+
+      final from = tester.getCenter(find.text('Import CSV'));
+      final gesture = await tester.startGesture(from);
+      await tester.pump(const Duration(milliseconds: 50));
+      await gesture.moveTo(
+        tester.getCenter(find.text('Terminé')) + const Offset(0, 60),
+      );
+      await tester.pump(const Duration(milliseconds: 50));
+      await gesture.up();
+      await tester.pump();
+      expect(inDone(), isTrue);
+
+      await tester.pumpAndSettle();
+      expect(inDone(), isTrue);
       expect(await book.cell(1, 'Statut'), CategoryValue.single('Terminé'));
     });
 

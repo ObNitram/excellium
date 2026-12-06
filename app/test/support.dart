@@ -5,6 +5,7 @@ import 'package:excellium_app/features/assistant/api_key_store.dart';
 import 'package:excellium_app/features/assistant/assistant_chat.dart';
 import 'package:excellium_app/features/editing/edit_bar.dart';
 import 'package:excellium_app/features/files/file_dialogs.dart';
+import 'package:excellium_app/features/grid/grid_providers.dart';
 import 'package:excellium_app/shared/providers.dart';
 import 'package:excellium_assistant/excellium_assistant.dart';
 import 'package:excellium_core/excellium_core.dart';
@@ -197,6 +198,17 @@ Future<void> loadAppFonts() async {
     await loader.load();
   }
 }
+
+/// As with SQLite: the rows read again after a save arrive a few frames later.
+Override rowsReadAgainLater(InMemoryStore store) =>
+    storedRowsProvider.overrideWith(
+      (ref, sheetId) => store.rows
+          .watchRows(sheetId)
+          .asyncMap(
+            (rows) =>
+                Future.delayed(const Duration(milliseconds: 100), () => rows),
+          ),
+    );
 
 /// In a desktop window.
 Future<ProviderContainer> pumpApp(
