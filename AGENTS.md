@@ -2,6 +2,10 @@
 
 This file provides guidance to coding agents when working with code in this repository.
 
+## Proof of concept
+
+The project is in proof-of-concept mode: everything is developed directly on `main`. Commit on `main` without creating a branch or opening a pull request.
+
 ## Development workflow
 
 1. We implement a dummy version of the interface, without a backend, golden tests, or any other tests. No interface validation is performed at this stage.
@@ -19,11 +23,11 @@ This file provides guidance to coding agents when working with code in this repo
 
 ## Branch names
 
-Branch names must start with `fix/` (**bug fixes**), `feature/` (**new features**) or `ci/` (**CI and runner work**).
+Outside proof-of-concept mode, branch names must start with `fix/` (**bug fixes**), `feature/` (**new features**) or `ci/` (**CI and runner work**).
 
 ## Pull requests
 
-Pull requests must be opened as drafts.
+Outside proof-of-concept mode, pull requests must be opened as drafts.
 
 ## Ask when in doubt
 
