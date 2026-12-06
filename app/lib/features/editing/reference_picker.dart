@@ -293,8 +293,13 @@ class _ResultsState extends ConsumerState<_Results> {
               style: const TextStyle(fontSize: 13),
               textAlignVertical: TextAlignVertical.center,
               decoration: const InputDecoration(
-                prefixIcon: AppIcon(AppIcons.search),
-                prefixIconConstraints: BoxConstraints(minWidth: 32),
+                // Without loose constraints, the decorator stretches the icon
+                // to its minimum width.
+                prefixIcon: Padding(
+                  padding: EdgeInsets.only(left: 10, right: 2),
+                  child: AppIcon(AppIcons.search, size: 14),
+                ),
+                prefixIconConstraints: BoxConstraints(),
                 hintText: 'Rechercher une ligne',
                 contentPadding: EdgeInsets.symmetric(
                   horizontal: 10,
