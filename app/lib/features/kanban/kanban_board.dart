@@ -865,10 +865,6 @@ class _Card extends StatefulWidget {
   final VoidCallback onShowInGrid;
   final VoidCallback onDelete;
 
-  /// Two entries and the padding of the panel: known in advance, so that the
-  /// menu opens above the pointer at the bottom of the window.
-  static const double _menuHeight = 2 * 36 + 2 * Popover.padding + 2;
-
   @override
   State<_Card> createState() => _CardState();
 }
@@ -1019,7 +1015,6 @@ class _CardState extends State<_Card> {
           child: Popover(
             controller: _menu,
             width: 220,
-            height: _Card._menuHeight,
             anchorBuilder: (context, toggle, isOpen) => const SizedBox.shrink(),
             panelBuilder: (context, close) => Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,

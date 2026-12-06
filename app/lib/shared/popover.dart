@@ -44,7 +44,8 @@ class Popover extends StatefulWidget {
   final double width;
 
   /// When known in advance, the panel opens above the button if there is no
-  /// room below.
+  /// room below. Unused by a panel opened by [PopoverController.openAt] or
+  /// [PopoverController.openBelow], which is measured instead.
   final double? height;
 
   /// Between the edge of the panel and its content.
@@ -84,8 +85,15 @@ class PopoverController {
   void toggle() => _popover?._toggle();
 
   /// Opens the panel where the pointer is, in the coordinates of the window,
-  /// rather than under its button: the menu of a right click.
-  void openAt(Offset globalPosition) => _popover?._openAt(globalPosition);
+  /// rather than under its button: the menu of a right click. Above the
+  /// pointer when the window has no room below.
+  void openAt(Offset globalPosition) =>
+      _popover?._openNextTo(globalPosition & Size.zero);
+
+  /// Opens the panel below [globalRect], in the coordinates of the window,
+  /// rather than under its button: what was clicked has no [Popover] of its
+  /// own. Above [globalRect] when the window has no room below.
+  void openBelow(Rect globalRect) => _popover?._openNextTo(globalRect);
 }
 
 class _PopoverState extends State<Popover> {
@@ -125,20 +133,21 @@ class _PopoverState extends State<Popover> {
 
   void _toggle() => _controller.isShowing ? _close() : _open();
 
-  /// `null` when the panel is attached to its button.
-  Offset? _openedAtPointer;
+  /// In the coordinates of the window, empty for a pointer; `null` when the
+  /// panel is attached to its button.
+  Rect? _openedNextTo;
 
-  /// Opens the panel at [globalPosition], or moves it there when it is open.
-  void _openAt(Offset globalPosition) {
+  /// Opens the panel next to [globalRect], or moves it there when it is open.
+  void _openNextTo(Rect globalRect) {
     if (_controller.isShowing) {
-      setState(() => _openedAtPointer = globalPosition);
+      setState(() => _openedNextTo = globalRect);
     } else {
-      _open(atPointer: globalPosition);
+      _open(nextTo: globalRect);
     }
   }
 
-  void _open({Offset? atPointer}) {
-    _openedAtPointer = atPointer;
+  void _open({Rect? nextTo}) {
+    _openedNextTo = nextTo;
     _previouslyFocusedNode = FocusManager.instance.primaryFocus;
     setState(_controller.show);
     // The panel takes the focus, so that Escape closes it even if it holds no
@@ -256,25 +265,6 @@ class _PopoverState extends State<Popover> {
     ),
   );
 
-  /// The top left corner of a panel opened at [pointer], moved as needed for
-  /// the panel to stay in the window: to the left of the pointer near the
-  /// right edge, above it near the bottom when the height is known.
-  Offset _cornerNear(Offset pointer, Size window) {
-    const windowMargin = 8.0;
-    final left = pointer.dx + widget.width + windowMargin > window.width
-        ? pointer.dx - widget.width
-        : pointer.dx;
-    final height = widget.height;
-    final top =
-        height != null && pointer.dy + height + windowMargin > window.height
-        ? pointer.dy - height
-        : pointer.dy;
-    return Offset(
-      left < windowMargin ? windowMargin : left,
-      top < windowMargin ? windowMargin : top,
-    );
-  }
-
   /// The panel of [enclosing] is already laid out: the button of this one lies
   /// in it.
   Widget _buildBesideEnclosingPanel(
@@ -386,19 +376,27 @@ class _PopoverState extends State<Popover> {
                 widget.opensBesideEnclosingPanel) {
           return _buildBesideEnclosingPanel(enclosing, button, window);
         }
-        // A menu opened by a right click is where the pointer was, in the
+        // A menu opened by a right click is where the pointer was, the panel
+        // of something without a Popover of its own next to it: in the
         // coordinates of the window, which the overlay covers.
-        if (_openedAtPointer case final pointer?) {
-          final corner = _cornerNear(pointer, window);
-          _panelIsAboveItsButton = corner.dy < pointer.dy;
-          return Stack(
-            children: [
-              Positioned(
-                left: corner.dx,
-                top: corner.dy,
-                child: _buildPanel(Size(widget.width, _largestHeight)),
+        if (_openedNextTo case final target?) {
+          return CustomSingleChildLayout(
+            delegate: _NextToTargetLayout(
+              target,
+              onPlaced: (above) => _panelIsAboveItsButton = above,
+            ),
+            child: _buildPanel(
+              Size(
+                math.min(
+                  widget.width,
+                  math.max(0.0, window.width - 2 * _windowMargin - _frame),
+                ),
+                math.min(
+                  _largestHeight,
+                  math.max(0.0, window.height - 2 * _windowMargin - _frame),
+                ),
               ),
-            ],
+            ),
           );
         }
         return _buildBelowButton(button, window);
@@ -416,6 +414,44 @@ class _PopoverState extends State<Popover> {
       ),
     );
   }
+}
+
+/// Places a panel below [target], or above it when the window has no room
+/// below, from the height the panel takes once laid out: the panel of a new
+/// row has a title field or not. To the left of [target] near the right edge of
+/// the window.
+class _NextToTargetLayout extends SingleChildLayoutDelegate {
+  _NextToTargetLayout(this.target, {required this.onPlaced});
+
+  /// In the coordinates of the window; empty for a pointer.
+  final Rect target;
+
+  /// Told whether the panel went above [target].
+  final ValueChanged<bool> onPlaced;
+
+  @override
+  BoxConstraints getConstraintsForChild(BoxConstraints constraints) =>
+      constraints.loosen();
+
+  @override
+  Offset getPositionForChild(Size window, Size panel) {
+    const margin = _PopoverState._windowMargin;
+    final left = target.left + panel.width + margin > window.width
+        ? target.right - panel.width
+        : target.left;
+    final fitsBelow = target.bottom + panel.height + margin <= window.height;
+    final above = !fitsBelow && target.top - panel.height >= margin;
+    onPlaced(above);
+    final top = above ? target.top - panel.height : target.bottom;
+    return Offset(
+      math.max(margin, left),
+      // Neither below nor above: as low as the window lets it.
+      math.max(margin, math.min(top, window.height - margin - panel.height)),
+    );
+  }
+
+  @override
+  bool shouldRelayout(_NextToTargetLayout old) => target != old.target;
 }
 
 class _PopoverScope extends InheritedWidget {

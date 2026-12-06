@@ -231,7 +231,7 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
       DateValue first,
       DateValue last,
       RowGroup? group,
-      Offset position,
+      Rect openedFrom,
     ) {
       if (_pointerDownClosedPanel) {
         _pointerDownClosedPanel = false;
@@ -239,7 +239,7 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
       }
       setState(() => _newRowSpot = (first: first, last: last, group: group));
       _newRowPanelOpen = true;
-      _newRowPanel.openAt(position);
+      _newRowPanel.openBelow(openedFrom);
     }
 
     Future<void> createRow(String title) async {
@@ -919,7 +919,11 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
                       todayOrFirst,
                       todayOrFirst,
                       group,
-                      box.localToGlobal(Offset(12, box.size.height)),
+                      // From the icon rather than the edge of the cell.
+                      Rect.fromPoints(
+                        box.localToGlobal(const Offset(12, 0)),
+                        box.localToGlobal(box.size.bottomRight(Offset.zero)),
+                      ),
                     );
                   },
                   child: const Padding(
@@ -961,8 +965,12 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
                         key: Key('timeline-new-row-${group?.key ?? ''}'),
                         dayWidth: dayWidth,
                         sweptLane: sweptLane,
-                        onDays: (first, last, globalPosition) =>
-                            onNewRowSpot(first, last, group, globalPosition),
+                        onDays: (first, last, globalPosition) => onNewRowSpot(
+                          first,
+                          last,
+                          group,
+                          globalPosition & Size.zero,
+                        ),
                       ),
                     ),
                     ?_sweptDaysIn(sweptLane, range, dayWidth),
@@ -1083,11 +1091,14 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
 CellValue _newRowValue(ColumnDef keyColumn, DateValue first, DateValue last) =>
     keyColumn.type == ColumnType.date ? first : EventValue.allDay(first, last);
 
+/// [openedFrom] is what was clicked, in the coordinates of the window, empty
+/// for a day: the panel of the new row opens below it, or above it when the
+/// window has no room below.
 typedef _NewRowSpotCallback = void Function(
   DateValue first,
   DateValue last,
   RowGroup? group,
-  Offset globalPosition,
+  Rect openedFrom,
 );
 
 /// A row without date, or the lane of the new rows of a group (of all rows,
