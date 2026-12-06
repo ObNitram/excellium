@@ -21,6 +21,10 @@ The project is in proof-of-concept mode: everything is developed directly on `ma
 - **Prefer long, descriptive names over explanatory comments.** Make the code's intent clear through naming, even when that requires longer names. Never add a comment that merely restates the code. Comments should explain only what the code cannot express: a reason, an external rule, a trap, or a sign or unit convention. Do not document a member whose name already makes its purpose clear.
 - **No manual line breaks in Markdown files.** Every paragraph and every list item is written on a single line, however long, in every `.md` file of the repository.
 
+## Commit messages and pull requests
+
+Commit messages, and the titles and descriptions of pull requests, are written in English.
+
 ## Branch names
 
 Outside proof-of-concept mode, branch names must start with `fix/` (**bug fixes**), `feature/` (**new features**) or `ci/` (**CI and runner work**).
