@@ -41,6 +41,24 @@ final class TimelineRange {
   final DateValue first;
   final int dayCount;
 
+  /// By whole columns of the axis: a range by day may then start on any day.
+  TimelineRange movedBy(int columns) => switch (scale) {
+    TimelineScale.days => TimelineRange._(
+      scale,
+      addDays(first, columns),
+      dayCount,
+    ),
+    TimelineScale.weeks => TimelineRange._(
+      scale,
+      addDays(first, 7 * columns),
+      dayCount,
+    ),
+    TimelineScale.months => TimelineRange.from(
+      scale,
+      DateValue(first.date.year, first.date.month + columns, 1),
+    ),
+  };
+
   DateValue get last => addDays(first, dayCount - 1);
 
   /// Midnight after [last].

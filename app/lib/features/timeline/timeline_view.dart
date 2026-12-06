@@ -1,7 +1,8 @@
 import 'dart:math' as math;
 
 import 'package:excellium_core/excellium_core.dart';
-import 'package:flutter/gestures.dart' show DragStartBehavior;
+import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart' show HardwareKeyboard;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -23,8 +24,13 @@ import '../views/view_providers.dart';
 import 'timeline_layout.dart';
 
 /// [focus] is the day the range is built around: today, or the day of a row
-/// that was shown.
-typedef TimelinePeriod = ({TimelineScale scale, DateValue focus});
+/// that was shown. The horizontal wheel then moves the range from there, by
+/// [scrolledColumns] columns of the axis.
+typedef TimelinePeriod = ({
+  TimelineScale scale,
+  DateValue focus,
+  int scrolledColumns,
+});
 
 /// Display state, only kept for the session.
 final timelinePeriodProvider =
@@ -41,6 +47,7 @@ class TimelinePeriodState extends Notifier<TimelinePeriod> {
   TimelinePeriod build() => (
     scale: TimelineScale.weeks,
     focus: DateValue.fromDateTime(DateTime.now()),
+    scrolledColumns: 0,
   );
 
   /// The range shows a little of what comes before [TimelinePeriod.focus]: its
@@ -55,7 +62,7 @@ class TimelinePeriodState extends Notifier<TimelinePeriod> {
         focus.date.month - 2,
         1,
       ),
-    });
+    }).movedBy(period.scrolledColumns);
   }
 
   /// By a week, four weeks or three months, according to the scale.
@@ -70,12 +77,39 @@ class TimelinePeriodState extends Notifier<TimelinePeriod> {
         1,
       ),
     },
+    scrolledColumns: state.scrolledColumns,
   );
 
-  void show(DateValue day) => state = (scale: state.scale, focus: day);
+  /// By days, weeks or months, according to the scale.
+  void scroll(int columns) => state = (
+    scale: state.scale,
+    focus: state.focus,
+    scrolledColumns: state.scrolledColumns + columns,
+  );
 
+  void show(DateValue day) =>
+      state = (scale: state.scale, focus: day, scrolledColumns: 0);
+
+  /// The new scale is built around the days scrolled to.
   void setScale(TimelineScale scale) =>
-      state = (scale: scale, focus: state.focus);
+      state = (scale: scale, focus: _scrolledFocus, scrolledColumns: 0);
+
+  DateValue get _scrolledFocus {
+    final columns = state.scrolledColumns;
+    final focus = state.focus;
+    if (columns == 0) return focus;
+    return switch (state.scale) {
+      TimelineScale.days => addDays(focus, columns),
+      TimelineScale.weeks => addDays(focus, 7 * columns),
+      // On the first, like the arrows: the 31st of a shorter month would
+      // fall in the next one.
+      TimelineScale.months => DateValue(
+        focus.date.year,
+        focus.date.month + columns,
+        1,
+      ),
+    };
+  }
 }
 
 /// A line per row, its period as a bar along the days: a Date column gives
@@ -84,7 +118,7 @@ class TimelinePeriodState extends Notifier<TimelinePeriod> {
 /// A bar is dragged to other days, and to another group; its edges move its
 /// start and its end. A click on the empty days of a row without date gives it
 /// that day; the last line of the list, or of each group, creates a row on the
-/// day clicked.
+/// day clicked. Scrolling sideways moves the period, never a bar.
 class TimelineView extends ConsumerStatefulWidget {
   const TimelineView({super.key, required this.sheet});
 
@@ -340,27 +374,32 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
                     (box.maxWidth - TimelineView.titleWidth) / range.dayCount,
                     TimelineView.narrowestDayWidth,
                   );
-                  return Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      _Axis(
-                        range: range,
-                        dayWidth: dayWidth,
-                        today: today,
-                        title: titleColumn == null
-                            ? 'Ligne'
-                            : titleColumn.label,
-                      ),
-                      Expanded(
-                        child: _lanes(
-                          lanes,
-                          laneContext,
+                  return _SidewaysScroll(
+                    // On average: months are not all as long.
+                    columnWidth: dayWidth * range.dayCount / range.units.length,
+                    onColumnsScrolled: periodState.scroll,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        _Axis(
+                          range: range,
                           dayWidth: dayWidth,
-                          service: service,
-                          onNewRowSpot: openNewRowPanel,
+                          today: today,
+                          title: titleColumn == null
+                              ? 'Ligne'
+                              : titleColumn.label,
                         ),
-                      ),
-                    ],
+                        Expanded(
+                          child: _lanes(
+                            lanes,
+                            laneContext,
+                            dayWidth: dayWidth,
+                            service: service,
+                            onNewRowSpot: openNewRowPanel,
+                          ),
+                        ),
+                      ],
+                    ),
                   );
                 },
               ),
@@ -955,6 +994,93 @@ final class _NewRowLane extends _Lane {
   final RowGroup? group;
 }
 
+/// The horizontal wheel of a mouse, or the vertical one with Shift, moves the
+/// period by a column a notch; a sideways swipe on a touchpad, by as many
+/// columns as the fingers went.
+class _SidewaysScroll extends StatefulWidget {
+  const _SidewaysScroll({
+    required this.columnWidth,
+    required this.onColumnsScrolled,
+    required this.child,
+  });
+
+  final double columnWidth;
+
+  /// Positive towards later days.
+  final void Function(int columns) onColumnsScrolled;
+  final Widget child;
+
+  @override
+  State<_SidewaysScroll> createState() => _SidewaysScrollState();
+}
+
+class _SidewaysScrollState extends State<_SidewaysScroll> {
+  /// A notch is 40 pixels on macOS, 53 on Linux, 100 on Windows; a smooth
+  /// wheel sends it in smaller steps.
+  static const _smallestWheelNotch = 40.0;
+
+  /// Towards later days, not yet turned into columns.
+  double _pendingPixels = 0;
+
+  /// Whatever the width of the columns.
+  void _scrollByWheel(double pixels) {
+    // The first notch of a turn back counts in full.
+    if (_pendingPixels * pixels < 0) _pendingPixels = 0;
+    _pendingPixels += pixels;
+    if (_pendingPixels.abs() < _smallestWheelNotch) return;
+    _pendingPixels = 0;
+    widget.onColumnsScrolled(pixels.sign.toInt());
+  }
+
+  void _scrollBySwipe(double pixels) {
+    _pendingPixels += pixels;
+    final columns = (_pendingPixels / widget.columnWidth).round();
+    if (columns == 0) return;
+    _pendingPixels -= columns * widget.columnWidth;
+    widget.onColumnsScrolled(columns);
+  }
+
+  void _onPointerSignal(PointerSignalEvent event) {
+    if (event is! PointerScrollEvent) return;
+    final isWheel = event.kind != PointerDeviceKind.trackpad;
+    // Shift turns the wheel of a mouse sideways, as in every Flutter list.
+    final turnedSideways =
+        event.kind == PointerDeviceKind.mouse &&
+        HardwareKeyboard.instance.logicalKeysPressed.any(
+          ScrollConfiguration.of(context).pointerAxisModifiers.contains,
+        );
+    final pixels = turnedSideways ? event.scrollDelta.dy : event.scrollDelta.dx;
+    if (pixels == 0) return;
+    GestureBinding.instance.pointerSignalResolver.register(
+      event,
+      (_) => isWheel ? _scrollByWheel(pixels) : _scrollBySwipe(pixels),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => Listener(
+    behavior: HitTestBehavior.translucent,
+    onPointerSignal: _onPointerSignal,
+    // The swipe of a touchpad wins over the scrolling of the rows only when it
+    // goes sideways.
+    child: GestureDetector(
+      behavior: HitTestBehavior.translucent,
+      supportedDevices: const {PointerDeviceKind.trackpad},
+      onHorizontalDragStart: (_) => _pendingPixels = 0,
+      // A swipe to the left brings later days.
+      onHorizontalDragUpdate: (details) => _scrollBySwipe(-details.delta.dx),
+      child: widget.child,
+    ),
+  );
+}
+
+/// The trackpad kind only carries the swipes of a touchpad, which move the
+/// period: its clicks and its drags come as a mouse, and still move the bars.
+final _devicesThatDragBars = {
+  for (final kind in PointerDeviceKind.values)
+    if (kind != PointerDeviceKind.trackpad) kind,
+};
+
 class _TitleCell extends StatelessWidget {
   const _TitleCell({
     required this.title,
@@ -1062,6 +1188,7 @@ class _Bar extends StatelessWidget {
             child: MouseRegion(
               cursor: SystemMouseCursors.click,
               child: GestureDetector(
+                supportedDevices: _devicesThatDragBars,
                 onTap: onTap,
                 // Across too: the bar may go to another group.
                 dragStartBehavior: DragStartBehavior.down,
@@ -1117,6 +1244,7 @@ class _Bar extends StatelessWidget {
               child: MouseRegion(
                 cursor: SystemMouseCursors.resizeLeftRight,
                 child: GestureDetector(
+                  supportedDevices: _devicesThatDragBars,
                   behavior: HitTestBehavior.opaque,
                   dragStartBehavior: DragStartBehavior.down,
                   onHorizontalDragStart: startDragStart,
@@ -1139,6 +1267,7 @@ class _Bar extends StatelessWidget {
               child: MouseRegion(
                 cursor: SystemMouseCursors.resizeLeftRight,
                 child: GestureDetector(
+                  supportedDevices: _devicesThatDragBars,
                   behavior: HitTestBehavior.opaque,
                   dragStartBehavior: DragStartBehavior.down,
                   onHorizontalDragStart: endDragStart,
@@ -1183,6 +1312,7 @@ class _Milestone extends StatelessWidget {
     child: MouseRegion(
       cursor: SystemMouseCursors.click,
       child: GestureDetector(
+        supportedDevices: _devicesThatDragBars,
         behavior: HitTestBehavior.opaque,
         onTap: onTap,
         dragStartBehavior: DragStartBehavior.down,

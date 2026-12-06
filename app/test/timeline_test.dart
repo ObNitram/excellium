@@ -235,6 +235,7 @@ void main() {
           TimelinePeriodState.rangeOf((
             scale: TimelineScale.months,
             focus: today,
+            scrolledColumns: 0,
           )).label,
         ),
         findsOne,
