@@ -2,7 +2,8 @@ import 'package:excellium_app/features/timeline/timeline_layout.dart';
 import 'package:excellium_app/features/timeline/timeline_view.dart';
 import 'package:excellium_app/features/views/view_providers.dart';
 import 'package:excellium_core/excellium_core.dart';
-import 'package:flutter/gestures.dart' show PointerDeviceKind;
+import 'package:excellium_app/features/grid/grid_providers.dart';
+import 'package:flutter/gestures.dart' show PointerDeviceKind, kSecondaryButton;
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -66,9 +67,10 @@ void main() {
   /// From 30 November to 13 December, by day.
   Future<void> openTwoWeeks(
     WidgetTester tester, {
+    Size? size,
     List<Override> overrides = const [],
   }) async {
-    await openTimeline(tester, overrides: overrides);
+    await openTimeline(tester, size: size, overrides: overrides);
     period()
       ..setScale(TimelineScale.days)
       ..show(DateValue(2026, 12, 3));
@@ -76,6 +78,31 @@ void main() {
   }
 
   Future<CellValue?> due(int rowIndex) => book.cell(rowIndex, 'Échéance');
+
+  final panel = find.byKey(const Key('popover-panel'));
+
+  /// "Tâche 1", "Tâche 2"… from 7 to 8 December: in a low window, the lanes
+  /// scroll.
+  Future<void> addRows(int count) async {
+    final titleColumn = await book.column('Tâche');
+    final dueColumn = await book.column('Échéance');
+    for (var number = 1; number <= count; number++) {
+      await book.service.addRowWith(book.tasks.id, {
+        titleColumn.id: TextValue('Tâche $number'),
+        dueColumn.id: days(7, 8),
+      });
+    }
+  }
+
+  /// The last lane, "Nouvelle ligne", at the bottom of the window.
+  Future<void> scrollLanesToTheEnd(WidgetTester tester) async {
+    await tester.drag(find.text('Maquette'), const Offset(0, -3000));
+    await tester.pumpAndSettle();
+  }
+
+  /// Of the lane of [title].
+  double laneTop(WidgetTester tester, Finder title) =>
+      tester.getCenter(title).dy - TimelineView.laneHeight / 2;
 
   /// The left edge of the column of a day, from its label on the axis.
   double dayLeft(WidgetTester tester, String label) =>
@@ -701,6 +728,35 @@ void main() {
       expect(bar('Revue'), findsNothing);
     });
 
+    testWidgets('tout en bas de la fenêtre, son panneau s\'ouvre au-dessus '
+        'd\'elle, sans la couvrir', (tester) async {
+      await addRows(30);
+      await openTwoWeeks(tester, size: const Size(1200, 600));
+      await scrollLanesToTheEnd(tester);
+      final newRow = find.text('Nouvelle ligne');
+
+      await tester.tap(newRow);
+      await tester.pumpAndSettle();
+
+      final opened = tester.getRect(panel);
+      expect(opened.top, greaterThanOrEqualTo(0));
+      expect(opened.bottom, closeTo(laneTop(tester, newRow), 1));
+    });
+
+    testWidgets('tout en bas de la fenêtre, un clic sur ses jours ouvre le '
+        'panneau au-dessus du pointeur', (tester) async {
+      await addRows(30);
+      await openTwoWeeks(tester, size: const Size(1200, 600));
+      await scrollLanesToTheEnd(tester);
+      final pointer = inLane(tester, 'Nouvelle ligne', 'jeu. 10');
+
+      await tester.tapAt(pointer);
+      await tester.pumpAndSettle();
+
+      expect(inPanel('jeudi 10 décembre 2026'), findsOne);
+      expect(tester.getRect(panel).bottom, pointer.dy);
+    });
+
     testWidgets('glisser dans la dernière ligne crée une ligne sur les jours '
         'balayés, montrés jusqu\'à sa création', (tester) async {
       await openTwoWeeks(tester);
@@ -777,6 +833,52 @@ void main() {
       expect(find.byKey(const Key('timeline-swept-days')), findsNothing);
       expect(find.byKey(const Key('new-row-title')), findsNothing);
       expect(await book.rows(), hasLength(3));
+    });
+  });
+
+  group('menu d\'une ligne', () {
+    Future<void> rightClick(WidgetTester tester, Finder target) async {
+      await tester.tap(
+        target,
+        buttons: kSecondaryButton,
+        kind: PointerDeviceKind.mouse,
+      );
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('un clic droit sur un titre ouvre le menu de la ligne, sous '
+        'ce titre, sans la sélectionner', (tester) async {
+      await openTwoWeeks(tester);
+      final title = find.text('Import CSV');
+
+      await rightClick(tester, title);
+
+      expect(inPanel('Supprimer la ligne 2'), findsOne);
+      expect(
+        tester.getRect(panel).top,
+        closeTo(laneTop(tester, title) + TimelineView.laneHeight, 4),
+      );
+      expect(container.read(selectionProvider), isNull);
+    });
+
+    testWidgets('« Supprimer la ligne » demande confirmation ; la ligne quitte '
+        'la chronologie, et Ctrl+Z la ramène', (tester) async {
+      await openTwoWeeks(tester);
+
+      await rightClick(tester, find.text('Import CSV'));
+      await tester.tap(inPanel('Supprimer la ligne 2'));
+      await tester.pumpAndSettle();
+      expect(find.text('Supprimer la ligne 2 ?'), findsOne);
+      await tester.tap(find.widgetWithText(FilledButton, 'Supprimer'));
+      await tester.pumpAndSettle();
+
+      expect(await book.rows(), hasLength(2));
+      expect(find.text('Import CSV'), findsNothing);
+      expect(bar('Maquette'), findsOne);
+
+      await undo(tester);
+      expect(await book.rows(), hasLength(3));
+      expect(find.text('Import CSV'), findsOne);
     });
   });
 
@@ -981,6 +1083,27 @@ void main() {
 
       expect(await book.cell(3, 'Statut'), CategoryValue.single('À faire'));
       expect(await due(3), days(8, 10));
+    });
+
+    testWidgets('le titre de la ligne d\'ajout d\'un groupe y crée une ligne '
+        'sans date, même sans titre', (tester) async {
+      await openTwoWeeks(tester);
+      await groupByStatus(tester);
+      final toDo = find.byKey(const Key('timeline-new-row-c:À faire'));
+
+      await tester.tapAt(
+        Offset(
+          tester.getCenter(find.text('Nouvelle ligne').first).dx,
+          tester.getCenter(toDo).dy,
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(inPanel('Créer'));
+      await tester.pumpAndSettle();
+
+      expect(await book.cell(3, 'Statut'), CategoryValue.single('À faire'));
+      expect(await due(3), isNull);
+      expect(find.bySemanticsLabel('Groupe À faire, 2 lignes'), findsOne);
     });
 
     testWidgets('un groupe se replie', (tester) async {

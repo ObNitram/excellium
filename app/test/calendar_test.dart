@@ -440,6 +440,19 @@ void main() {
       expect(editReference('Tâche:4'), findsOne);
     });
 
+    testWidgets('en bas de la fenêtre, le panneau s\'ouvre au-dessus du '
+        'pointeur', (tester) async {
+      await openDecember(tester, size: const Size(1600, 700));
+      final pointer = inside(tester, 31);
+
+      await tester.tapAt(pointer);
+      await tester.pumpAndSettle();
+
+      expect(inPanel('jeudi 31 décembre 2026'), findsOne);
+      final panel = tester.getRect(find.byKey(const Key('popover-panel')));
+      expect(panel.bottom, pointer.dy);
+    });
+
     testWidgets('dans les heures, une heure à partir de la demi-heure '
         'cliquée', (tester) async {
       await openFirstWeek(tester);
