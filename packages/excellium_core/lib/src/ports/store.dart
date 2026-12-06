@@ -147,6 +147,25 @@ abstract interface class AssistantChoiceRepository {
 /// with [ExcelliumStore.snapshot], can restore it.
 abstract interface class WorkbookSnapshot {}
 
+/// Thrown at opening, before anything is written, when the saved workbook was
+/// last opened by a newer version of the application. This version would not
+/// know what the newer one added, and would mark the workbook as its own: the
+/// newer one would then apply its changes a second time.
+final class StoreFromNewerVersionException implements Exception {
+  const StoreFromNewerVersionException({
+    required this.storedVersion,
+    required this.supportedVersion,
+  });
+
+  final int storedVersion;
+  final int supportedVersion;
+
+  @override
+  String toString() =>
+      'StoreFromNewerVersionException(stockage en version $storedVersion, '
+      'application en version $supportedVersion)';
+}
+
 abstract interface class ExcelliumStore {
   SheetRepository get sheets;
 

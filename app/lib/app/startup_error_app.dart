@@ -1,3 +1,4 @@
+import 'package:excellium_core/excellium_core.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'theme.dart';
@@ -29,11 +30,18 @@ class StartupErrorApp extends StatelessWidget {
                     style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
                   ),
                   const SizedBox(height: 8),
-                  const Text(
-                    'Excellium n\'a pas réussi à ouvrir sa base de données sur '
-                    'cet appareil. Vos données n\'ont pas été modifiées. '
-                    'Fermez l\'application puis relancez-la.',
-                    style: TextStyle(fontSize: 13, height: 1.5),
+                  Text(
+                    error is StoreFromNewerVersionException
+                        ? 'Il a été ouvert par une version plus récente '
+                              'd\'Excellium, dont celle-ci ne connaît pas tout '
+                              'le contenu. Vos données n\'ont pas été '
+                              'modifiées. Ouvrez-le avec la version la plus '
+                              'récente d\'Excellium.'
+                        : 'Excellium n\'a pas réussi à ouvrir sa base de '
+                              'données sur cet appareil. Vos données n\'ont pas '
+                              'été modifiées. Fermez l\'application puis '
+                              'relancez-la.',
+                    style: const TextStyle(fontSize: 13, height: 1.5),
                   ),
                   const SizedBox(height: 16),
                   SelectableText(
