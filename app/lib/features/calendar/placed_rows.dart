@@ -59,12 +59,18 @@ class NewRowPanel extends StatefulWidget {
     super.key,
     required this.value,
     required this.typesTitle,
+    this.needsTitle = false,
     required this.onClosed,
     required this.onCreate,
   });
 
+  /// `null` for a row created without date.
   final CellValue? value;
   final bool typesTitle;
+
+  /// The row would hold nothing else, and an empty row is not shown: it is
+  /// only created with a title.
+  final bool needsTitle;
   final VoidCallback onClosed;
   final ValueChanged<String> onCreate;
 
@@ -82,6 +88,12 @@ class _NewRowPanelState extends State<NewRowPanel> {
     super.dispose();
   }
 
+  bool get _canCreate => !widget.needsTitle || _title.text.trim().isNotEmpty;
+
+  void _create() {
+    if (_canCreate) widget.onCreate(_title.text);
+  }
+
   @override
   Widget build(BuildContext context) {
     final when = switch (widget.value) {
@@ -94,19 +106,19 @@ class _NewRowPanelState extends State<NewRowPanel> {
         '${longDate(start)}, ${eventTimeText(start)} – ${eventTimeText(end)}',
       _ => null,
     };
-    if (when == null) return const SizedBox.shrink();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
         const PanelTitle('Nouvelle ligne'),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(10, 0, 10, 8),
-          child: Text(
-            when,
-            style: const TextStyle(fontSize: 13, color: AppColors.text),
+        if (when != null)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(10, 0, 10, 8),
+            child: Text(
+              when,
+              style: const TextStyle(fontSize: 13, color: AppColors.text),
+            ),
           ),
-        ),
         if (widget.typesTitle)
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 6),
@@ -125,7 +137,7 @@ class _NewRowPanelState extends State<NewRowPanel> {
                     vertical: 6,
                   ),
                 ),
-                onSubmitted: (_) => widget.onCreate(_title.text),
+                onSubmitted: (_) => _create(),
               ),
             ),
           ),
@@ -133,9 +145,12 @@ class _NewRowPanelState extends State<NewRowPanel> {
           padding: const EdgeInsets.fromLTRB(6, 8, 6, 2),
           child: Align(
             alignment: Alignment.centerRight,
-            child: TextButton(
-              onPressed: () => widget.onCreate(_title.text),
-              child: const Text('Créer'),
+            child: ListenableBuilder(
+              listenable: _title,
+              builder: (context, _) => TextButton(
+                onPressed: _canCreate ? _create : null,
+                child: const Text('Créer'),
+              ),
             ),
           ),
         ),

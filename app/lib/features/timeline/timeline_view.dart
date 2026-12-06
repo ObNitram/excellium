@@ -119,8 +119,9 @@ class TimelinePeriodState extends Notifier<TimelinePeriod> {
 /// A bar is dragged to other days, and to another group; its edges move its
 /// start and its end. A click on the empty days of a row without date gives it
 /// that day, a drag across them the days it swept; the last line of the list,
-/// or of each group, creates a row on the day clicked, or over the days swept.
-/// Scrolling sideways moves the period, never a bar.
+/// or of each group, creates a row on the day clicked, or over the days swept,
+/// and its title a row without date. Scrolling sideways moves the period, never
+/// a bar.
 class TimelineView extends ConsumerStatefulWidget {
   const TimelineView({super.key, required this.sheet});
 
@@ -165,8 +166,9 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
 
   final _newRowPanel = PopoverController();
 
-  /// Shown in the lane of new rows of [group] while the panel is open.
-  ({DateValue first, DateValue last, RowGroup? group})? _newRowSpot;
+  /// [days] are shown in the lane of new rows of [group] while the panel is
+  /// open; `null` for a row created without date.
+  ({(DateValue, DateValue)? days, RowGroup? group})? _newRowSpot;
 
   _Sweep? _sweep;
 
@@ -228,8 +230,7 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
     _shownLanes = lanes;
 
     void openNewRowPanel(
-      DateValue first,
-      DateValue last,
+      (DateValue, DateValue)? days,
       RowGroup? group,
       Rect openedFrom,
     ) {
@@ -237,23 +238,31 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
         _pointerDownClosedPanel = false;
         return;
       }
-      setState(() => _newRowSpot = (first: first, last: last, group: group));
+      setState(() => _newRowSpot = (days: days, group: group));
       _newRowPanelOpen = true;
       _newRowPanel.openBelow(openedFrom);
     }
 
-    Future<void> createRow(String title) async {
+    Map<ColumnId, CellValue> cellsOfNewRow(String title) {
       final spot = _newRowSpot;
-      if (spot == null) return;
+      if (spot == null) return const {};
       final text = title.trim();
-      final created = await service.addRowWith(sheet.id, {
-        keyColumn.id: _newRowValue(keyColumn, spot.first, spot.last),
+      return {
+        if (spot.days case (final first, final last))
+          keyColumn.id: _newRowValue(keyColumn, first, last),
         if (titleColumn?.type == ColumnType.text && text.isNotEmpty)
           titleColumn!.id: TextValue(text),
         // A row created in a group joins it.
         if (groupColumn != null)
           groupColumn.id: ?spot.group?.valueFor(groupColumn),
-      });
+      };
+    }
+
+    Future<void> createRow(String title) async {
+      final cells = cellsOfNewRow(title);
+      // An empty row would not be shown.
+      if (cells.isEmpty) return;
+      final created = await service.addRowWith(sheet.id, cells);
       ref
           .read(selectionProvider.notifier)
           .select(created.id, (titleColumn ?? keyColumn).id);
@@ -352,15 +361,16 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
                     anchorBuilder: (context, toggle, isOpen) =>
                         const SizedBox.shrink(),
                     panelBuilder: (context, close) => NewRowPanel(
-                      value: switch (_newRowSpot) {
+                      value: switch (_newRowSpot?.days) {
                         null => null,
-                        final spot => _newRowValue(
+                        (final first, final last) => _newRowValue(
                           keyColumn,
-                          spot.first,
-                          spot.last,
+                          first,
+                          last,
                         ),
                       },
                       typesTitle: titleColumn?.type == ColumnType.text,
+                      needsTitle: cellsOfNewRow('').isEmpty,
                       onClosed: () {
                         _newRowPanelOpen = false;
                         // Closed while the panel is taken down, when the view
@@ -894,7 +904,6 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
     required _NewRowSpotCallback onNewRowSpot,
   }) {
     final range = lane.range;
-    final todayOrFirst = range.contains(lane.today) ? lane.today : range.first;
     final sweptLane = (rowId: null, newRowsGroupKey: group?.key);
     return SizedBox(
       height: TimelineView.laneHeight,
@@ -916,8 +925,7 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
                   onTap: () {
                     final box = context.findRenderObject()! as RenderBox;
                     onNewRowSpot(
-                      todayOrFirst,
-                      todayOrFirst,
+                      null,
                       group,
                       // From the icon rather than the edge of the cell.
                       Rect.fromPoints(
@@ -966,8 +974,7 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
                         dayWidth: dayWidth,
                         sweptLane: sweptLane,
                         onDays: (first, last, globalPosition) => onNewRowSpot(
-                          first,
-                          last,
+                          (first, last),
                           group,
                           globalPosition & Size.zero,
                         ),
@@ -1060,7 +1067,7 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
               spot != null &&
               sweptLane.rowId == null &&
               spot.group?.key == sweptLane.newRowsGroupKey
-        ? (spot.first, spot.last)
+        ? spot.days
         : null;
     if (days == null) return null;
     final period = EventValue.allDay(days.$1, days.$2);
@@ -1091,12 +1098,11 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
 CellValue _newRowValue(ColumnDef keyColumn, DateValue first, DateValue last) =>
     keyColumn.type == ColumnType.date ? first : EventValue.allDay(first, last);
 
-/// [openedFrom] is what was clicked, in the coordinates of the window, empty
-/// for a day: the panel of the new row opens below it, or above it when the
-/// window has no room below.
+/// [days] are `null` for a row created without date. [openedFrom] is what was
+/// clicked, in the coordinates of the window, empty for a day: the panel of
+/// the new row opens below it, or above it when the window has no room below.
 typedef _NewRowSpotCallback = void Function(
-  DateValue first,
-  DateValue last,
+  (DateValue, DateValue)? days,
   RowGroup? group,
   Rect openedFrom,
 );

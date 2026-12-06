@@ -670,22 +670,35 @@ void main() {
       expect(await book.rows(), hasLength(3));
     });
 
-    testWidgets('son titre crée la ligne aujourd\'hui, ou au premier jour '
-        'affiché', (tester) async {
+    testWidgets('son titre crée une ligne sans date, une fois nommée', (
+      tester,
+    ) async {
       await openTwoWeeks(tester);
 
       await tester.tap(find.text('Nouvelle ligne'));
       await tester.pumpAndSettle();
-      await tester.tap(inPanel('Créer'));
+      expect(find.byKey(const Key('timeline-swept-days')), findsNothing);
+      final create = find.descendant(
+        of: find.byKey(const Key('popover-panel')),
+        matching: find.byType(TextButton),
+      );
+      // Empty, the row would not be shown.
+      expect(tester.widget<TextButton>(create).onPressed, isNull);
+      await tester.enterText(find.byKey(const Key('new-row-title')), 'Revue');
+      await tester.pump();
+      await tester.tap(create);
       await tester.pumpAndSettle();
 
-      final today = DateValue.fromDateTime(DateTime.now());
-      final range = TimelineRange.from(
-        TimelineScale.days,
-        DateValue(2026, 12, 3),
+      expect(await book.cell(3, 'Tâche'), const TextValue('Revue'));
+      expect(await due(3), isNull);
+      expect(
+        find.descendant(
+          of: find.byType(TimelineView),
+          matching: find.text('Revue'),
+        ),
+        findsOne,
       );
-      final day = range.contains(today) ? today : range.first;
-      expect(await due(3), EventValue.allDay(day, day));
+      expect(bar('Revue'), findsNothing);
     });
 
     testWidgets('glisser dans la dernière ligne crée une ligne sur les jours '
