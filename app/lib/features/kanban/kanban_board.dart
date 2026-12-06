@@ -1,7 +1,4 @@
-import 'dart:math' as math;
-
 import 'package:excellium_core/excellium_core.dart';
-import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -13,7 +10,6 @@ import '../../shared/controls.dart';
 import '../../shared/drag_data.dart';
 import '../../shared/linked_text.dart';
 import '../../shared/name_field.dart';
-import '../../shared/pixel_lines.dart';
 import '../../shared/popover.dart';
 import '../../shared/providers.dart';
 import '../columns/delete_category.dart';
@@ -81,6 +77,29 @@ class KanbanBoard extends ConsumerWidget {
         if (column.id != titleColumn?.id) column,
     ];
 
+    // Watched here rather than in the cards: the steps build those lazily,
+    // after this build.
+    final formulas =
+        fieldColumns.any((column) => column.type == ColumnType.formula)
+        ? ref.watch(sheetFormulasProvider(sheet.id))
+        : null;
+    final linkedSheets = {
+      for (final column in fieldColumns) ?column.reference?.targetSheetId,
+    };
+    final labels = {
+      for (final sheetId in linkedSheets)
+        sheetId: ref.watch(rowLabelsProvider(sheetId)),
+    };
+    final rowsByStep = <String, List<SheetRow>>{};
+    for (final row in rows) {
+      (rowsByStep[stepOf(row)] ??= []).add(row);
+    }
+    final filledByStep = <String, int>{};
+    for (final row in allRows) {
+      if (row.isEmpty) continue;
+      filledByStep.update(stepOf(row), (count) => count + 1, ifAbsent: () => 1);
+    }
+
     // The title of a new card is typed when the title column is a Text column;
     // otherwise the card is created with its step alone.
     final typedTitle = titleColumn?.type == ColumnType.text;
@@ -114,8 +133,7 @@ class KanbanBoard extends ConsumerWidget {
     }
 
     int hiddenIn(String step) =>
-        allRows.where((row) => !row.isEmpty && stepOf(row) == step).length -
-        rows.where((row) => stepOf(row) == step).length;
+        (filledByStep[step] ?? 0) - (rowsByStep[step]?.length ?? 0);
 
     void move(RowId rowId, String step) {
       for (final row in allRows) {
@@ -141,9 +159,9 @@ class KanbanBoard extends ConsumerWidget {
       color: AppColors.header,
       child: _ScrollingBoard(
         // Every step reaches down to the bottom of the board, where it still
-        // receives the cards: a card from far down a long step is dropped
-        // beside it, without scrolling back up to a short step.
-        child: _EqualHeightRow(
+        // receives the cards, and scrolls its own cards.
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             for (final (index, step) in [
               ...steps,
@@ -178,30 +196,29 @@ class KanbanBoard extends ConsumerWidget {
                       ? null
                       : (name) =>
                             renameCategory(context, keyColumn, step, name),
-                  cards: [
-                    for (final row in rows)
-                      if (stepOf(row) == step)
-                        _Card(
-                          row: row,
-                          title: _title(row, titleColumn),
-                          titleColumnId: titleColumn?.id,
-                          fields: _otherValues(ref, row, fieldColumns),
-                          selectedColumnId:
-                              selection is CellSelected &&
-                                  selection.rowId == row.id
-                              ? selection.columnId
-                              : null,
-                          // The edit bar takes the input: a card has no field
-                          // of its own to type in.
-                          onValueTap: (columnId) => selectionNotifier.select(
-                            row.id,
-                            columnId,
-                            edit: true,
-                          ),
-                          onShowInGrid: () => showInGrid(row),
-                          onDelete: () => deleteRows(context, [row]),
+                  rows: rowsByStep[step] ?? const [],
+                  cardOf: (row) => _Card(
+                    row: row,
+                    title: _title(row, titleColumn),
+                    titleColumnId: titleColumn?.id,
+                    fields: [
+                      for (final column in fieldColumns)
+                        _cardValue(
+                          column,
+                          _valueText(row, column, formulas, labels),
                         ),
-                  ],
+                    ],
+                    selectedColumnId:
+                        selection is CellSelected && selection.rowId == row.id
+                        ? selection.columnId
+                        : null,
+                    // The edit bar takes the input: a card has no field of its
+                    // own to type in.
+                    onValueTap: (columnId) =>
+                        selectionNotifier.select(row.id, columnId, edit: true),
+                    onShowInGrid: () => showInGrid(row),
+                    onDelete: () => deleteRows(context, [row]),
+                  ),
                 ),
               ),
             Align(
@@ -231,15 +248,6 @@ class KanbanBoard extends ConsumerWidget {
   /// the row can be read on its card, and clicked to change it. A value is
   /// preceded by the name of its column when it has one; an empty one shows
   /// which column it would fill.
-  static List<_CardValue> _otherValues(
-    WidgetRef ref,
-    SheetRow row,
-    List<ColumnDef> columns,
-  ) => [
-    for (final column in columns)
-      _cardValue(column, _valueText(ref, row, column)),
-  ];
-
   static _CardValue _cardValue(ColumnDef column, String text) {
     final name = column.name.trim();
     return (
@@ -255,22 +263,23 @@ class KanbanBoard extends ConsumerWidget {
   }
 
   /// Empty for a cell without a value, and for a formula without a result.
-  static String _valueText(WidgetRef ref, SheetRow row, ColumnDef column) {
+  /// [labels] are those of the rows of each linked sheet.
+  static String _valueText(
+    SheetRow row,
+    ColumnDef column,
+    SheetFormulas? formulas,
+    Map<SheetId, Map<RowId, String>> labels,
+  ) {
     if (column.type == ColumnType.formula) {
-      final computed = ref
-          .watch(sheetFormulasProvider(row.sheetId))
-          .column(column.id);
+      final computed = formulas!.column(column.id);
       final number = computed.values[row.id];
       return number == null ? '' : formulaValueText(number, computed.unit);
     }
     final value = row[column.id];
     if (value is ReferenceValue) {
-      final target = column.reference?.targetSheetId;
-      final labels = target == null
-          ? const <RowId, String>{}
-          : ref.watch(rowLabelsProvider(target));
+      final ofTarget = labels[column.reference?.targetSheetId] ?? const {};
       return value.rowIds
-          .map((id) => labels[id] ?? 'Ligne supprimée')
+          .map((id) => ofTarget[id] ?? 'Ligne supprimée')
           .join(', ');
     }
     return formatCell(value, column.type, quantityUnit: column.quantityUnit);
@@ -289,13 +298,10 @@ typedef _CardValue = ({
   bool opensLinks,
 });
 
-/// The steps on a board that scrolls both ways, with the scrollbars of the
-/// grid: a step may hold more cards, and a card more values, than the window
-/// is tall.
+/// The steps side by side, with the horizontal scrollbar of the grid; each step
+/// scrolls its own cards.
 class _ScrollingBoard extends StatefulWidget {
   const _ScrollingBoard({required this.child});
-
-  static const double _padding = 16;
 
   final Widget child;
 
@@ -304,12 +310,10 @@ class _ScrollingBoard extends StatefulWidget {
 }
 
 class _ScrollingBoardState extends State<_ScrollingBoard> {
-  final _vertical = ScrollController();
   final _horizontal = ScrollController();
 
   @override
   void dispose() {
-    _vertical.dispose();
     _horizontal.dispose();
     super.dispose();
   }
@@ -319,37 +323,13 @@ class _ScrollingBoardState extends State<_ScrollingBoard> {
     return GridScrollbar(
       axis: Axis.horizontal,
       controller: _horizontal,
-      // The corner below the vertical bar: the track is as wide as what it
-      // scrolls.
-      afterTrack: SizedBox(
-        width: PixelScale.snap(context, GridScrollbar.thickness),
-      ),
-      child: GridScrollbar(
-        axis: Axis.vertical,
-        controller: _vertical,
-        child: ScrollConfiguration(
-          behavior: GridScrollbar.withoutAutomaticScrollbar(context),
-          child: LayoutBuilder(
-            builder: (context, window) => SingleChildScrollView(
-              controller: _vertical,
-              child: SingleChildScrollView(
-                controller: _horizontal,
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.all(_ScrollingBoard._padding),
-                // At least as tall as the window, so that the board scrolls
-                // sideways from anywhere, below the steps included.
-                child: ConstrainedBox(
-                  constraints: BoxConstraints(
-                    minHeight: math.max(
-                      0,
-                      window.maxHeight - 2 * _ScrollingBoard._padding,
-                    ),
-                  ),
-                  child: widget.child,
-                ),
-              ),
-            ),
-          ),
+      child: ScrollConfiguration(
+        behavior: GridScrollbar.withoutAutomaticScrollbar(context),
+        child: SingleChildScrollView(
+          controller: _horizontal,
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.all(16),
+          child: widget.child,
         ),
       ),
     );
@@ -360,7 +340,8 @@ class _Lane extends StatefulWidget {
   const _Lane({
     required this.step,
     required this.name,
-    required this.cards,
+    required this.rows,
+    required this.cardOf,
     required this.hiddenCount,
     required this.typedTitle,
     required this.onAddCard,
@@ -376,7 +357,12 @@ class _Lane extends StatefulWidget {
   /// The category of the step; empty for "Sans étape".
   final String step;
   final String name;
-  final List<_Card> cards;
+
+  /// Those of the step, in the order of the view.
+  final List<SheetRow> rows;
+
+  /// Called for the cards in view only.
+  final Widget Function(SheetRow row) cardOf;
 
   /// Cards of the step hidden by the filters of the view.
   final int hiddenCount;
@@ -405,13 +391,18 @@ class _Lane extends StatefulWidget {
 class _LaneState extends State<_Lane> {
   final _title = TextEditingController();
   final _focus = FocusNode();
+  final _cards = ScrollController();
   bool _adding = false;
+
+  /// Set when a card typed here is on its way: the list shows it on arrival.
+  bool _awaitingNewCard = false;
   bool _renaming = false;
 
   @override
   void dispose() {
     _title.dispose();
     _focus.dispose();
+    _cards.dispose();
     super.dispose();
   }
 
@@ -432,14 +423,74 @@ class _LaneState extends State<_Lane> {
     if (text.isEmpty) return _close();
     _title.clear();
     _focus.requestFocus();
+    _awaitingNewCard = true;
+    // At the end already: a list that is not there when its count grows keeps
+    // its previous length (Flutter skips its layout), and could not reach the
+    // new card.
+    _showLastCards();
     await widget.onAddCard!(text);
+  }
+
+  void _showLastCards() {
+    if (_cards.hasClients) _cards.jumpTo(_cards.position.maxScrollExtent);
+  }
+
+  @override
+  void didUpdateWidget(_Lane old) {
+    super.didUpdateWidget(old);
+    if (_awaitingNewCard && widget.rows.length > old.rows.length) {
+      _awaitingNewCard = false;
+      // A new card usually goes last: the list goes there once it is laid out.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _showLastCards();
+      });
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final name = widget.name;
-    final cards = widget.cards;
+    final rows = widget.rows;
     final hidden = widget.hiddenCount;
+    Widget cardAt(int index) => Padding(
+      key: ValueKey(rows[index].id),
+      padding: const EdgeInsets.only(bottom: 8),
+      child: widget.cardOf(rows[index]),
+    );
+    // Below the cards, always in view: the list of a long step scrolls between
+    // its header and them.
+    final belowTheCards = [
+      if (hidden > 0)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 8, left: 2),
+          child: Text(
+            hidden > 1
+                ? '$hidden cartes masquées par les filtres'
+                : '1 carte masquée par les filtres',
+            style: const TextStyle(fontSize: 12, color: AppColors.textSubtle),
+          ),
+        ),
+      if (widget.onAddCard != null && _adding)
+        _InlineField(
+          fieldKey: Key('new-card-${widget.step}'),
+          controller: _title,
+          focusNode: _focus,
+          hint: 'Titre de la carte',
+          onSubmit: _submit,
+          onCancel: _close,
+        )
+      else if (widget.onAddCard != null)
+        _GhostButton(
+          key: Key('add-card-${widget.step}'),
+          label: 'Ajouter une carte',
+          onPressed: widget.typedTitle
+              ? () {
+                  setState(() => _adding = true);
+                  _focus.requestFocus();
+                }
+              : () => widget.onAddCard!(''),
+        ),
+    ];
     // The step receives the cards over the whole height of the board, below
     // its own cards included. A card held over it lights up that whole
     // height, so that the step it will join stays visible wherever the board
@@ -472,7 +523,6 @@ class _LaneState extends State<_Lane> {
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
-            mainAxisSize: MainAxisSize.min,
             children: [
               Container(
                 constraints: const BoxConstraints(minHeight: 28),
@@ -509,7 +559,7 @@ class _LaneState extends State<_Lane> {
                       padding: const EdgeInsets.symmetric(horizontal: 4),
                       alignment: Alignment.center,
                       child: Text(
-                        '${cards.length}',
+                        '${rows.length}',
                         style: const TextStyle(
                           fontSize: 12,
                           color: AppColors.textSubtle,
@@ -552,7 +602,7 @@ class _LaneState extends State<_Lane> {
                 ),
               ),
               const SizedBox(height: 8),
-              if (cards.isEmpty && !_adding)
+              if (rows.isEmpty && !_adding)
                 const Padding(
                   padding: EdgeInsets.symmetric(horizontal: 4, vertical: 6),
                   child: Text(
@@ -560,109 +610,31 @@ class _LaneState extends State<_Lane> {
                     style: TextStyle(fontSize: 12, color: AppColors.textSubtle),
                   ),
                 ),
-              for (final card in cards)
-                Padding(padding: const EdgeInsets.only(bottom: 8), child: card),
-              if (hidden > 0)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 8, left: 2),
-                  child: Text(
-                    hidden > 1
-                        ? '$hidden cartes masquées par les filtres'
-                        : '1 carte masquée par les filtres',
-                    style: const TextStyle(
-                      fontSize: 12,
-                      color: AppColors.textSubtle,
-                    ),
+              // As tall as its cards, up to the room left: only the cards in
+              // view are built. The cards are all as tall as the first one, so
+              // that the list knows its length and goes anywhere at once (a
+              // dragged scrollbar). The board turns automatic scrollbars off
+              // for its own scrolling; the step has its own.
+              Flexible(
+                child: ScrollConfiguration(
+                  behavior: ScrollConfiguration.of(context)
+                      .copyWith(scrollbars: true),
+                  child: ListView.builder(
+                    controller: _cards,
+                    shrinkWrap: true,
+                    itemCount: rows.length,
+                    prototypeItem: rows.isEmpty ? null : cardAt(0),
+                    itemBuilder: (context, index) => cardAt(index),
                   ),
                 ),
-              if (widget.onAddCard != null && _adding)
-                _InlineField(
-                  fieldKey: Key('new-card-${widget.step}'),
-                  controller: _title,
-                  focusNode: _focus,
-                  hint: 'Titre de la carte',
-                  onSubmit: _submit,
-                  onCancel: _close,
-                )
-              else if (widget.onAddCard != null)
-                _GhostButton(
-                  key: Key('add-card-${widget.step}'),
-                  label: 'Ajouter une carte',
-                  onPressed: widget.typedTitle
-                      ? () {
-                          setState(() => _adding = true);
-                          _focus.requestFocus();
-                        }
-                      : () => widget.onAddCard!(''),
-                ),
+              ),
+              ...belowTheCards,
             ],
           ),
         ),
       ),
     );
   }
-}
-
-/// Lays its children side by side, all as tall as the tallest one and at least
-/// as tall as the minimum height it is given.
-///
-/// Unlike an [IntrinsicHeight] around a stretched [Row], it measures the
-/// children with an ordinary layout: no intrinsic pass over every card, and no
-/// restriction on the widgets a card may contain.
-class _EqualHeightRow extends MultiChildRenderObjectWidget {
-  const _EqualHeightRow({required super.children});
-
-  @override
-  RenderObject createRenderObject(BuildContext context) =>
-      _RenderEqualHeightRow();
-}
-
-class _EqualHeightRowParentData extends ContainerBoxParentData<RenderBox> {}
-
-class _RenderEqualHeightRow extends RenderBox
-    with
-        ContainerRenderObjectMixin<RenderBox, _EqualHeightRowParentData>,
-        RenderBoxContainerDefaultsMixin<RenderBox, _EqualHeightRowParentData> {
-  @override
-  void setupParentData(RenderBox child) {
-    if (child.parentData is! _EqualHeightRowParentData) {
-      child.parentData = _EqualHeightRowParentData();
-    }
-  }
-
-  @override
-  void performLayout() {
-    // Each child is laid out twice: at its own height to find the tallest,
-    // then at least at the common height.
-    final ownHeightConstraints = BoxConstraints(
-      maxHeight: constraints.maxHeight,
-    );
-    var commonHeight = constraints.minHeight;
-    for (var child = firstChild; child != null; child = childAfter(child)) {
-      child.layout(ownHeightConstraints, parentUsesSize: true);
-      commonHeight = math.max(commonHeight, child.size.height);
-    }
-    // A minimum, not a tight height: a child given a tight height becomes a
-    // relayout boundary, and would then grow (a card added to the tallest
-    // step) without this row measuring the children again, overflowing the
-    // common height.
-    final atLeastCommonHeight = BoxConstraints(minHeight: commonHeight);
-    var left = 0.0;
-    for (var child = firstChild; child != null; child = childAfter(child)) {
-      child.layout(atLeastCommonHeight, parentUsesSize: true);
-      (child.parentData! as _EqualHeightRowParentData).offset = Offset(left, 0);
-      left += child.size.width;
-    }
-    size = constraints.constrain(Size(left, commonHeight));
-  }
-
-  @override
-  bool hitTestChildren(BoxHitTestResult result, {required Offset position}) =>
-      defaultHitTestChildren(result, position: position);
-
-  @override
-  void paint(PaintingContext context, Offset offset) =>
-      defaultPaint(context, offset);
 }
 
 /// After the last step. The new step is added to the categories of the column.
@@ -988,8 +960,13 @@ class _CardState extends State<_Card> {
           line(
             columnId: titleColumnId,
             onTap: onTitleTap,
+            // On one line, as every value: all the cards are as tall, which the
+            // list of a long step relies on to go anywhere at once.
             child: Text(
               title,
+              maxLines: 1,
+              softWrap: false,
+              overflow: TextOverflow.ellipsis,
               style: const TextStyle(
                 fontSize: 13,
                 height: 1.35,
