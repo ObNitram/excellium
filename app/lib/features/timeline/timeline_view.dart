@@ -654,7 +654,7 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
       final groupColumn = lane.groupColumn;
       final from = dragged.from;
       final target = dragged.target;
-      service.setValues(row, {
+      ref.read(pendingSavesProvider.notifier).save(row, {
         keyColumn: keyValue,
         if (groupColumn != null &&
             from != null &&

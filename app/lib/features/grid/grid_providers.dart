@@ -10,9 +10,113 @@ final columnsProvider = StreamProvider.family<List<ColumnDef>, SheetId>(
   (ref, sheetId) => ref.watch(storeProvider).columns.watchColumns(sheetId),
 );
 
-final rowsProvider = StreamProvider.family<List<SheetRow>, SheetId>(
+/// As the store has them. Read [rowsProvider] instead, which also shows what
+/// was just saved.
+final storedRowsProvider = StreamProvider.family<List<SheetRow>, SheetId>(
   (ref, sheetId) => ref.watch(storeProvider).rows.watchRows(sheetId),
 );
+
+/// As the store has them, with the values of the [pendingSavesProvider] it
+/// does not show yet.
+final rowsProvider = Provider.family<AsyncValue<List<SheetRow>>, SheetId>((
+  ref,
+  sheetId,
+) {
+  final stored = ref.watch(storedRowsProvider(sheetId));
+  final pending = [
+    for (final save in ref.watch(pendingSavesProvider))
+      if (save.sheetId == sheetId) save,
+  ];
+  if (pending.isEmpty) return stored;
+  return stored.whenData(
+    (rows) => [for (final row in rows) _withPendingValues(row, pending)],
+  );
+});
+
+SheetRow _withPendingValues(SheetRow row, List<PendingSave> pending) {
+  var shown = row;
+  for (final save in pending) {
+    if (save.rowId != row.id) continue;
+    for (final MapEntry(key: columnId, :value) in save.values.entries) {
+      shown = shown.withCell(columnId, value);
+    }
+  }
+  return shown;
+}
+
+/// Values saved in a row, shown in [rowsProvider] until the store shows them.
+final class PendingSave {
+  PendingSave._(this.sheetId, this.rowId, this.values);
+
+  final SheetId sheetId;
+  final RowId rowId;
+  final Map<ColumnId, CellValue?> values;
+
+  /// From then on, the next rows of the store show these values, or what came
+  /// after them.
+  bool _saveFinished = false;
+  ProviderSubscription<AsyncValue<List<SheetRow>>>? _storedRowsSubscription;
+
+  /// Also when the row is gone.
+  bool _isShownBy(List<SheetRow> rows) {
+    final row = rows.where((row) => row.id == rowId).firstOrNull;
+    return row == null ||
+        values.entries.every((saved) => row[saved.key] == saved.value);
+  }
+}
+
+/// The store shows the values saved a little after the save: without them, a
+/// row moved in a calendar, a kanban or a timeline would go back to its old
+/// place for a moment.
+final pendingSavesProvider = NotifierProvider<PendingSaves, List<PendingSave>>(
+  PendingSaves.new,
+);
+
+class PendingSaves extends Notifier<List<PendingSave>> {
+  @override
+  List<PendingSave> build() => const [];
+
+  /// Like [WorkbookService.setValues], shown in the rows at once.
+  Future<void> save(SheetRow row, Map<ColumnDef, CellValue?> values) async {
+    final pending = PendingSave._(row.sheetId, row.id, {
+      for (final MapEntry(key: column, :value) in values.entries)
+        column.id: value,
+    });
+    pending._storedRowsSubscription = ref.listen(
+      storedRowsProvider(row.sheetId),
+      (_, next) {
+        final rows = next.value;
+        if (rows != null &&
+            (pending._saveFinished || pending._isShownBy(rows))) {
+          _forget(pending);
+        }
+      },
+    );
+    state = [...state, pending];
+    try {
+      await ref.read(workbookServiceProvider).setValues(row, values);
+    } catch (_) {
+      _forget(pending);
+      rethrow;
+    }
+    if (!ref.mounted) return;
+    final rows = ref.read(storedRowsProvider(row.sheetId)).value;
+    if (rows == null || pending._isShownBy(rows)) {
+      _forget(pending);
+    } else {
+      pending._saveFinished = true;
+    }
+  }
+
+  void _forget(PendingSave pending) {
+    pending._storedRowsSubscription?.close();
+    if (!ref.mounted || !state.contains(pending)) return;
+    state = [
+      for (final other in state)
+        if (!identical(other, pending)) other,
+    ];
+  }
+}
 
 /// For displaying a row where it is referenced.
 final rowLabelsProvider = Provider.family<Map<RowId, String>, SheetId>((

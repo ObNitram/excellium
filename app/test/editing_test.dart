@@ -112,7 +112,7 @@ void main() {
         tester,
         book.store,
         overrides: [
-          rowsProvider.overrideWith(
+          storedRowsProvider.overrideWith(
             (ref, sheetId) => book.store.rows
                 .watchRows(sheetId)
                 .asyncMap(

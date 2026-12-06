@@ -162,11 +162,9 @@ class _CalendarViewState extends ConsumerState<CalendarView> {
         final item = calendar.itemOf(drag.rowId);
         final moved = calendar.periodAfter(drag, day, minute: minute);
         if (item == null || moved == null || moved == item.period) return;
-        service.setValue(
-          item.row,
-          keyColumn,
-          keyColumn.type == ColumnType.date ? moved.firstDay : moved,
-        );
+        ref.read(pendingSavesProvider.notifier).save(item.row, {
+          keyColumn: keyColumn.type == ColumnType.date ? moved.firstDay : moved,
+        });
       },
       onPointerDownOnEmptySpot: () =>
           _pointerDownClosedPanel = _newRowPanelOpen,

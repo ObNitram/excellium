@@ -138,11 +138,9 @@ class KanbanBoard extends ConsumerWidget {
     void move(RowId rowId, String step) {
       for (final row in allRows) {
         if (row.id != rowId) continue;
-        service.setValue(
-          row,
-          keyColumn,
-          step.isEmpty ? null : CategoryValue.single(step),
-        );
+        ref.read(pendingSavesProvider.notifier).save(row, {
+          keyColumn: step.isEmpty ? null : CategoryValue.single(step),
+        });
       }
     }
 
