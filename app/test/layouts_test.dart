@@ -4,6 +4,7 @@ import 'package:excellium_app/features/grid/grid_providers.dart';
 import 'package:excellium_app/features/grid/grid_scrollbar.dart';
 import 'package:excellium_app/features/kanban/kanban_board.dart';
 import 'package:excellium_app/features/views/view_providers.dart';
+import 'package:excellium_app/shared/drag_data.dart';
 import 'package:excellium_app/shared/name_field.dart';
 import 'package:excellium_core/excellium_core.dart';
 import 'package:flutter/gestures.dart' show PointerDeviceKind, kSecondaryButton;
@@ -101,53 +102,58 @@ void main() {
       }
     }
 
-    testWidgets('une carte se dépose sous les cartes d\'une étape courte, sans '
-        'remonter le tableau ; l\'étape s\'allume jusque sous le pointeur', (
-      tester,
-    ) async {
-      await addLongCards('À faire');
-      await openTasks(tester);
-      await chooseLayout(tester, 'Kanban');
-      await tester.dragUntilVisible(
-        find.text('Longue 11'),
-        find.text('Longue 0'),
-        const Offset(0, -200),
-      );
-      await tester.pumpAndSettle();
-      // The cards of "Terminé" have scrolled out of the window.
-      expect(find.text('Terminé').hitTestable(), findsNothing);
-      final from = tester.getCenter(find.text('Longue 11'));
-      final besideInDone = Offset(
-        tester.getCenter(find.text('Terminé')).dx,
-        from.dy,
-      );
+    testWidgets(
+      'une longue étape défile seule ; une carte de son bas se dépose '
+      'à sa hauteur dans une étape courte, qui s\'allume jusque sous le '
+      'pointeur',
+      (tester) async {
+        await addLongCards('À faire');
+        await openTasks(tester);
+        await chooseLayout(tester, 'Kanban');
+        final doneHeader = tester.getRect(find.text('Terminé'));
+        // With the mouse wheel, over the cards of "À faire".
+        final wheel = TestPointer(1, PointerDeviceKind.mouse)
+          ..hover(tester.getCenter(find.text('Import CSV')));
+        while (find.text('Longue 11').hitTestable().evaluate().isEmpty) {
+          await tester.sendEventToBinding(wheel.scroll(const Offset(0, 200)));
+          await tester.pumpAndSettle();
+        }
+        // The other steps and the headers stay in place.
+        expect(tester.getRect(find.text('Terminé')), doneHeader);
+        expect(find.text('À faire').hitTestable(), findsOneWidget);
+        final from = tester.getCenter(find.text('Longue 11'));
+        final besideInDone = Offset(doneHeader.center.dx, from.dy);
 
-      final gesture = await tester.startGesture(from);
-      await tester.pump(const Duration(milliseconds: 50));
-      await gesture.moveTo(besideInDone + const Offset(0, 5));
-      await tester.pump(const Duration(milliseconds: 50));
-      await gesture.moveTo(besideInDone);
-      await tester.pump(const Duration(milliseconds: 50));
-      final litStep = find.byWidgetPredicate(
-        (widget) =>
-            widget is Container &&
-            widget.decoration is BoxDecoration &&
-            (widget.decoration! as BoxDecoration).color ==
-                AppColors.accentTint12,
-      );
-      expect(litStep, findsOneWidget);
-      expect(tester.getRect(litStep).contains(besideInDone), isTrue);
-      await gesture.up();
-      await tester.pumpAndSettle();
+        final gesture = await tester.startGesture(from);
+        await tester.pump(const Duration(milliseconds: 50));
+        await gesture.moveTo(besideInDone + const Offset(0, 5));
+        await tester.pump(const Duration(milliseconds: 50));
+        await gesture.moveTo(besideInDone);
+        await tester.pump(const Duration(milliseconds: 50));
+        final litStep = find.byWidgetPredicate(
+          (widget) =>
+              widget is Container &&
+              widget.decoration is BoxDecoration &&
+              (widget.decoration! as BoxDecoration).color ==
+                  AppColors.accentTint12,
+        );
+        expect(litStep, findsOneWidget);
+        expect(tester.getRect(litStep).contains(besideInDone), isTrue);
+        await gesture.up();
+        await tester.pumpAndSettle();
 
-      final title = await book.column('Tâche');
-      final moved = (await book.rows()).indexWhere(
-        (row) => row[title.id] == const TextValue('Longue 11'),
-      );
-      expect(await book.cell(moved, 'Statut'), CategoryValue.single('Terminé'));
-    });
+        final title = await book.column('Tâche');
+        final moved = (await book.rows()).indexWhere(
+          (row) => row[title.id] == const TextValue('Longue 11'),
+        );
+        expect(
+          await book.cell(moved, 'Statut'),
+          CategoryValue.single('Terminé'),
+        );
+      },
+    );
 
-    testWidgets('l\'étape la plus haute grandit sans déborder quand des '
+    testWidgets('une étape plus haute que la fenêtre ne déborde pas quand des '
         'cartes y arrivent', (tester) async {
       await addLongCards('À faire');
       await openTasks(tester);
@@ -157,7 +163,29 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(tester.takeException(), isNull);
-      expect(find.text('Longue 2'), findsNWidgets(2));
+      // Import CSV, then 12 and 3 long cards.
+      expect(find.text('16'), findsOneWidget);
+    });
+
+    testWidgets('un titre long tient sur une ligne : toutes les cartes ont la '
+        'même hauteur', (tester) async {
+      final title = await book.column('Tâche');
+      await book.store.rows.setCell(
+        (await book.rows())[0].id,
+        title.id,
+        const TextValue(
+          'Maquette de la page d\'accueil, avec le menu, la recherche et le '
+          'pied de page revus',
+        ),
+      );
+      await openTasks(tester);
+      await chooseLayout(tester, 'Kanban');
+
+      final long = tester.getRect(find.bySemanticsLabel(RegExp('^Carte Maq')));
+      final short = tester.getRect(
+        find.bySemanticsLabel(RegExp('^Carte Import CSV')),
+      );
+      expect(long.height, short.height);
     });
 
     testWidgets('déplacer une étape change l\'ordre des catégories', (
@@ -808,19 +836,32 @@ void main() {
   });
 
   group('défilement du kanban', () {
-    Finder boardScroll(Axis direction) => find.descendant(
+    /// The board scrolls sideways; each step scrolls its own cards.
+    final board = find.descendant(
       of: find.byType(KanbanBoard),
       matching: find.byWidgetPredicate(
         (widget) =>
             widget is SingleChildScrollView &&
-            widget.scrollDirection == direction &&
+            widget.scrollDirection == Axis.horizontal &&
             widget.controller != null,
       ),
     );
 
-    ScrollPosition position(WidgetTester tester, Axis direction) => tester
-        .widget<SingleChildScrollView>(boardScroll(direction))
-        .controller!
+    ScrollPosition sideways(WidgetTester tester) =>
+        tester.widget<SingleChildScrollView>(board).controller!.position;
+
+    Finder step(String name) => find.ancestor(
+      of: find.text(name),
+      matching: find.byType(DragTarget<RowDrag>),
+    );
+
+    Finder cardsOf(String name) =>
+        find.descendant(of: step(name), matching: find.byType(ListView));
+
+    ScrollPosition cardsScroll(WidgetTester tester, String name) => tester
+        .state<ScrollableState>(
+          find.descendant(of: cardsOf(name), matching: find.byType(Scrollable)),
+        )
         .position;
 
     /// A step that holds more cards than a small window is tall.
@@ -839,66 +880,98 @@ void main() {
       await chooseLayout(tester, 'Kanban');
     }
 
-    testWidgets('une étape plus haute que la fenêtre ne déborde pas : le '
-        'tableau défile jusqu\'à sa dernière carte', (tester) async {
+    testWidgets('une étape plus haute que la fenêtre fait défiler ses cartes '
+        'jusqu\'à la dernière ; les autres étapes ne bougent pas', (
+      tester,
+    ) async {
       await openTallBoard(tester);
       expect(tester.takeException(), isNull);
+      final inProgress = tester.getRect(find.text('En cours'));
 
-      final vertical = position(tester, Axis.vertical);
-      expect(vertical.maxScrollExtent, greaterThan(0));
-      vertical.jumpTo(vertical.maxScrollExtent);
+      final cards = cardsScroll(tester, 'À faire');
+      expect(cards.maxScrollExtent, greaterThan(0));
+      cards.jumpTo(cards.maxScrollExtent);
       await tester.pumpAndSettle();
 
-      final board = tester.getRect(boardScroll(Axis.vertical));
+      final list = tester.getRect(cardsOf('À faire'));
       final last = tester.getRect(
         find.bySemanticsLabel(RegExp('^Carte Carte 6')),
       );
-      expect(last.bottom, lessThanOrEqualTo(board.bottom));
-      expect(last.top, greaterThanOrEqualTo(board.top));
+      expect(last.bottom, lessThanOrEqualTo(list.bottom));
+      expect(last.top, greaterThanOrEqualTo(list.top));
+      expect(find.text('À faire').hitTestable(), findsOneWidget);
+      expect(tester.getRect(find.text('En cours')), inProgress);
+    });
+
+    testWidgets('dans une étape plus haute que la fenêtre, « Ajouter une '
+        'carte » reste en bas, en vue, et la carte créée apparaît', (
+      tester,
+    ) async {
+      await openTallBoard(tester);
+      expect(
+        find.byKey(const Key('add-card-À faire')).hitTestable(),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.byKey(const Key('add-card-À faire')));
+      await tester.pumpAndSettle();
+      tester.testTextInput.enterText('Dernière');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+
+      expect(
+        find.bySemanticsLabel(RegExp('^Carte Dernière')).hitTestable(),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const Key('new-card-À faire')).hitTestable(),
+        findsOneWidget,
+      );
     });
 
     testWidgets('des étapes plus larges que la fenêtre : le tableau défile '
         'de côté', (tester) async {
       await openTallBoard(tester);
 
-      final horizontal = position(tester, Axis.horizontal);
+      final horizontal = sideways(tester);
       expect(horizontal.maxScrollExtent, greaterThan(0));
       horizontal.jumpTo(horizontal.maxScrollExtent);
       await tester.pumpAndSettle();
 
-      final board = tester.getRect(boardScroll(Axis.vertical));
       expect(
         tester.getRect(find.text('Ajouter une étape')).right,
-        lessThanOrEqualTo(board.right),
+        lessThanOrEqualTo(tester.getRect(board).right),
       );
     });
 
-    testWidgets('il a les barres de la grille, dans leurs bandes : le '
-        'tableau s\'arrête où elles commencent', (tester) async {
+    testWidgets('il a la barre horizontale de la grille, dans sa bande : le '
+        'tableau s\'arrête où elle commence', (tester) async {
       await openTallBoard(tester);
 
-      final bars = find.descendant(
-        of: find.byType(KanbanBoard),
-        matching: find.byType(GridScrollbar),
+      expect(
+        find.descendant(
+          of: find.byType(KanbanBoard),
+          matching: find.byType(GridScrollbar),
+        ),
+        findsOneWidget,
       );
-      expect(bars, findsNWidgets(2));
       final whole = tester.getRect(find.byType(KanbanBoard));
-      final board = tester.getRect(boardScroll(Axis.vertical));
-      expect(board.right, whole.right - GridScrollbar.thickness);
-      expect(board.bottom, whole.bottom - GridScrollbar.thickness);
+      final scrolled = tester.getRect(board);
+      expect(scrolled.right, whole.right);
+      expect(scrolled.bottom, whole.bottom - GridScrollbar.thickness);
     });
 
-    testWidgets('sous les étapes, la zone vide fait encore défiler de '
-        'côté', (tester) async {
+    testWidgets('chaque étape descend jusqu\'en bas du tableau, où elle reçoit '
+        'encore les cartes', (tester) async {
       container = await pumpApp(tester, book.store, size: const Size(900, 900));
       await tester.tap(find.text('Tâches'));
       await tester.pumpAndSettle();
       await chooseLayout(tester, 'Kanban');
 
-      final board = tester.getRect(boardScroll(Axis.vertical));
-      final sideways = tester.getRect(boardScroll(Axis.horizontal));
-      expect(sideways.bottom, board.bottom);
-      expect(position(tester, Axis.vertical).maxScrollExtent, 0);
+      final bottom = tester.getRect(board).bottom - 16;
+      for (final name in ['À faire', 'En cours', 'Terminé']) {
+        expect(tester.getRect(step(name)).bottom, bottom, reason: name);
+      }
     });
   });
 
