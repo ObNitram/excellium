@@ -4,12 +4,14 @@ import 'package:material_ui/material_ui.dart';
 
 import 'app/excellium_app.dart';
 import 'app/startup_error_app.dart';
+import 'app/workbook_open_elsewhere_app.dart';
 import 'bootstrap/assistant.dart';
 import 'bootstrap/file_dialogs.dart';
 import 'bootstrap/formulas.dart';
 import 'bootstrap/fractional_scale.dart';
 import 'bootstrap/link_opener.dart';
 import 'bootstrap/storage.dart';
+import 'bootstrap/workbook_lock.dart';
 import 'features/assistant/api_key_store.dart';
 import 'features/assistant/assistant_chat.dart';
 import 'features/files/file_dialogs.dart';
@@ -20,6 +22,12 @@ Future<void> main() async {
   // Like WidgetsFlutterBinding, plus the actual screen scale on Linux (125 %,
   // 150 %…).
   FractionalScaleBinding.ensureInitialized();
+
+  // Before opening the database: another tab may be writing to it.
+  await lockWorkbook(
+    workbookName,
+    onWaiting: () => runApp(const WorkbookOpenElsewhereApp()),
+  );
 
   // Composition root: the concrete storage and formula engines are chosen and
   // injected here, and only here.
