@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:drift/native.dart';
 import 'package:excellium_core/excellium_core.dart';
 import 'package:excellium_storage_drift/excellium_storage_drift.dart';
@@ -126,7 +128,65 @@ INSERT INTO cells VALUES ('r2', 'c1', '{"t":"text","v":"Maquette"}');
 PRAGMA user_version = 7;
 ''';
 
+/// A version 8 database that a version 7 build opened: Drift lowered its
+/// version without removing the index.
+const _schemaV8LoweredTo7 =
+    '''
+$_schemaV7
+CREATE INDEX rows_by_sheet ON "rows" (sheet_id, position);
+''';
+
 void main() {
+  test('une base en version 8 ramenée à 7 par une version plus ancienne de '
+      'l\'application s\'ouvre, et repasse en version 8', () async {
+    final raw = sqlite3.openInMemory()..execute(_schemaV8LoweredTo7);
+    expect(raw.select('PRAGMA user_version').single.values.single, 7);
+    final store = DriftStore(NativeDatabase.opened(raw));
+    addTearDown(store.close);
+
+    await store.open();
+
+    final sheet = (await store.sheets.getSheets()).single;
+    expect(await store.rows.getRows(sheet.id), hasLength(2));
+    expect(
+      raw.select(
+        "SELECT name FROM sqlite_master WHERE type = 'index' AND "
+        "tbl_name = 'rows' AND name = 'rows_by_sheet'",
+      ),
+      hasLength(1),
+    );
+    expect(raw.select('PRAGMA user_version').single.values.single, 8);
+  });
+
+  test('une base ouverte en dernier par une version plus récente de '
+      'l\'application est refusée sans être modifiée, aussi depuis un autre '
+      'isolate', () async {
+    final directory = Directory.systemTemp.createTempSync('newer_database_');
+    addTearDown(() => directory.deleteSync(recursive: true));
+    final file = File('${directory.path}/excellium.sqlite');
+    sqlite3.open(file.path)
+      ..execute(_schemaV8LoweredTo7)
+      ..execute('PRAGMA user_version = 9')
+      ..close();
+
+    // Like the application, which opens its database in a background isolate.
+    final store = DriftStore(NativeDatabase.createInBackground(file));
+    await expectLater(
+      store.open(),
+      throwsA(
+        isA<StoreFromNewerVersionException>()
+            .having((error) => error.storedVersion, 'storedVersion', 9)
+            .having((error) => error.supportedVersion, 'supportedVersion', 8),
+      ),
+    );
+    await store.close();
+
+    final raw = sqlite3.open(file.path);
+    addTearDown(raw.close);
+    expect(raw.select('PRAGMA user_version').single.values.single, 9);
+    expect(raw.select('SELECT id FROM "rows"'), hasLength(2));
+  });
+
   test('une base en version 7 reçoit l\'index des lignes de chaque feuille, '
       'et les lignes ajoutées vont toujours à la fin', () async {
     final raw = sqlite3.openInMemory()..execute(_schemaV7);
