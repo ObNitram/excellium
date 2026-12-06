@@ -16,10 +16,18 @@ sealed class FormulaFunction {
   /// Shown in the help, for example `Somme(Budget)`.
   String get example;
 
+  /// One sentence in French, shown when the function is suggested during
+  /// input.
+  String get description;
+
   FormulaFunctionKind get kind;
 
-  FormulaFunctionInfo get info =>
-      FormulaFunctionInfo(name: name, kind: kind, example: example);
+  FormulaFunctionInfo get info => FormulaFunctionInfo(
+    name: name,
+    kind: kind,
+    example: example,
+    description: description,
+  );
 }
 
 final class ColumnInput {

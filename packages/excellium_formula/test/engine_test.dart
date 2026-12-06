@@ -395,6 +395,9 @@ final class _Median extends ColumnFunction {
   String get example => 'Médiane(Budget)';
 
   @override
+  String get description => 'Donne la valeur du milieu.';
+
+  @override
   double? compute(ColumnInput input) {
     if (input.numbers.isEmpty) return null;
     final sorted = [...input.numbers]..sort();
@@ -413,6 +416,9 @@ final class _Double extends RowFunction {
 
   @override
   String get example => 'Double(Prix)';
+
+  @override
+  String get description => 'Multiplie chaque valeur par deux.';
 
   @override
   double? compute(double value, List<double> parameters) => value * 2;

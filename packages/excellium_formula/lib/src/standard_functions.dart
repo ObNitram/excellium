@@ -25,6 +25,9 @@ final class SumFunction extends ColumnFunction {
   String get example => 'Somme(Budget)';
 
   @override
+  String get description => 'Additionne les nombres de la colonne.';
+
+  @override
   double? compute(ColumnInput input) => input.numbers.isEmpty
       ? null
       : input.numbers.fold<double>(0, (sum, value) => sum + value);
@@ -38,6 +41,9 @@ final class AverageFunction extends ColumnFunction {
 
   @override
   String get example => 'Moyenne(Budget)';
+
+  @override
+  String get description => 'Calcule la moyenne des nombres de la colonne.';
 
   @override
   double? compute(ColumnInput input) => input.numbers.isEmpty
@@ -54,6 +60,10 @@ final class MinFunction extends ColumnFunction {
 
   @override
   String get example => 'Min(Échéance)';
+
+  @override
+  String get description =>
+      'Donne la plus petite valeur de la colonne, nombre ou date.';
 
   @override
   bool get acceptsDates => true;
@@ -73,6 +83,10 @@ final class MaxFunction extends ColumnFunction {
   String get example => 'Max(Échéance)';
 
   @override
+  String get description =>
+      'Donne la plus grande valeur de la colonne, nombre ou date.';
+
+  @override
   bool get acceptsDates => true;
 
   @override
@@ -89,6 +103,10 @@ final class CountFunction extends ColumnFunction {
 
   @override
   String get example => 'Nombre(Statut)';
+
+  @override
+  String get description =>
+      'Compte les cases remplies de la colonne, quel que soit leur type.';
 
   @override
   bool get needsNumbers => false;
@@ -111,6 +129,10 @@ final class RoundFunction extends RowFunction {
   String get example => 'Arrondi(Prix; 2)';
 
   @override
+  String get description =>
+      'Arrondit chaque valeur à l\'entier, ou au nombre de décimales donné en second.';
+
+  @override
   int get maxParameters => 1;
 
   @override
@@ -131,6 +153,9 @@ final class AbsFunction extends RowFunction {
 
   @override
   String get example => 'Abs(Écart)';
+
+  @override
+  String get description => 'Retire le signe de chaque valeur : -3 devient 3.';
 
   @override
   double? compute(double value, List<double> parameters) => value.abs();

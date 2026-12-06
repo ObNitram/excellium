@@ -233,6 +233,7 @@ final class FormulaFunctionInfo {
     required this.name,
     required this.kind,
     this.example = '',
+    this.description = '',
   });
 
   final String name;
@@ -241,15 +242,19 @@ final class FormulaFunctionInfo {
   /// For example `Arrondi(Prix; 2)`.
   final String example;
 
+  /// One sentence, shown when the function is suggested during input.
+  final String description;
+
   @override
   bool operator ==(Object other) =>
       other is FormulaFunctionInfo &&
       other.name == name &&
       other.kind == kind &&
-      other.example == example;
+      other.example == example &&
+      other.description == description;
 
   @override
-  int get hashCode => Object.hash(name, kind, example);
+  int get hashCode => Object.hash(name, kind, example, description);
 }
 
 abstract interface class FormulaEngine {
