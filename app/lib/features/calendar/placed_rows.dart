@@ -86,7 +86,10 @@ class _NewRowPanelState extends State<NewRowPanel> {
   Widget build(BuildContext context) {
     final when = switch (widget.value) {
       final DateValue day => longDate(day.date),
-      EventValue(hasTime: false, :final firstDay) => longDate(firstDay.date),
+      EventValue(hasTime: false, :final firstDay, :final lastDay) =>
+        firstDay == lastDay
+            ? longDate(firstDay.date)
+            : periodLabel(firstDay.date, lastDay.date),
       EventValue(:final start, :final end) =>
         '${longDate(start)}, ${eventTimeText(start)} – ${eventTimeText(end)}',
       _ => null,

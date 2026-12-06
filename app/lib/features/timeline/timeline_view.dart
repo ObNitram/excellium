@@ -117,8 +117,9 @@ class TimelinePeriodState extends Notifier<TimelinePeriod> {
 ///
 /// A bar is dragged to other days, and to another group; its edges move its
 /// start and its end. A click on the empty days of a row without date gives it
-/// that day; the last line of the list, or of each group, creates a row on the
-/// day clicked. Scrolling sideways moves the period, never a bar.
+/// that day, a drag across them the days it swept; the last line of the list,
+/// or of each group, creates a row on the day clicked, or over the days swept.
+/// Scrolling sideways moves the period, never a bar.
 class TimelineView extends ConsumerStatefulWidget {
   const TimelineView({super.key, required this.sheet});
 
@@ -162,7 +163,11 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
   }
 
   final _newRowPanel = PopoverController();
-  ({DateValue day, RowGroup? group})? _newRowSpot;
+
+  /// Shown in the lane of new rows of [group] while the panel is open.
+  ({DateValue first, DateValue last, RowGroup? group})? _newRowSpot;
+
+  _Sweep? _sweep;
 
   /// A click that closes the panel of a new row only closes it, rather than
   /// opening it again elsewhere.
@@ -221,12 +226,17 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
 
     _shownLanes = lanes;
 
-    void openNewRowPanel(DateValue day, RowGroup? group, Offset position) {
+    void openNewRowPanel(
+      DateValue first,
+      DateValue last,
+      RowGroup? group,
+      Offset position,
+    ) {
       if (_pointerDownClosedPanel) {
         _pointerDownClosedPanel = false;
         return;
       }
-      setState(() => _newRowSpot = (day: day, group: group));
+      setState(() => _newRowSpot = (first: first, last: last, group: group));
       _newRowPanelOpen = true;
       _newRowPanel.openAt(position);
     }
@@ -236,7 +246,7 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
       if (spot == null) return;
       final text = title.trim();
       final created = await service.addRowWith(sheet.id, {
-        keyColumn.id: newRowValue(keyColumn, spot.day),
+        keyColumn.id: _newRowValue(keyColumn, spot.first, spot.last),
         if (titleColumn?.type == ColumnType.text && text.isNotEmpty)
           titleColumn!.id: TextValue(text),
         // A row created in a group joins it.
@@ -343,10 +353,22 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
                     panelBuilder: (context, close) => NewRowPanel(
                       value: switch (_newRowSpot) {
                         null => null,
-                        final spot => newRowValue(keyColumn, spot.day),
+                        final spot => _newRowValue(
+                          keyColumn,
+                          spot.first,
+                          spot.last,
+                        ),
                       },
                       typesTitle: titleColumn?.type == ColumnType.text,
-                      onClosed: () => _newRowPanelOpen = false,
+                      onClosed: () {
+                        _newRowPanelOpen = false;
+                        // Closed while the panel is taken down, when the view
+                        // cannot be rebuilt yet: its days stop being shown
+                        // just after.
+                        WidgetsBinding.instance.addPostFrameCallback((_) {
+                          if (mounted) setState(() {});
+                        });
+                      },
                       onCreate: (title) {
                         close();
                         createRow(title);
@@ -394,7 +416,6 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
                             lanes,
                             laneContext,
                             dayWidth: dayWidth,
-                            service: service,
                             onNewRowSpot: openNewRowPanel,
                           ),
                         ),
@@ -414,9 +435,7 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
     List<_Lane> lanes,
     _LaneContext lane, {
     required double dayWidth,
-    required WorkbookService service,
-    required void Function(DateValue day, RowGroup? group, Offset position)
-    onNewRowSpot,
+    required _NewRowSpotCallback onNewRowSpot,
   }) {
     final range = lane.range;
     final todayCenter = range.contains(lane.today)
@@ -456,7 +475,6 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
               row,
               group,
               dayWidth: dayWidth,
-              service: service,
             ),
             _NewRowLane(:final group) => _newRowLane(
               lane,
@@ -625,7 +643,6 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
     SheetRow row,
     RowGroup? group, {
     required double dayWidth,
-    required WorkbookService service,
   }) {
     final range = lane.range;
     final keyColumn = lane.keyColumn;
@@ -831,24 +848,27 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
               child: Stack(
                 clipBehavior: Clip.hardEdge,
                 children: [
-                  // A row without date gets the day clicked.
                   Positioned.fill(
-                    child: GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTapUp: saved != null
+                    child: _emptyDays(
+                      lane,
+                      dayWidth: dayWidth,
+                      sweptLane: (rowId: row.id, newRowsGroupKey: null),
+                      onDays: saved != null
                           ? null
-                          : (details) => service.setValue(
+                          : (
+                              first,
+                              last,
+                              _,
+                            ) => ref.read(pendingSavesProvider.notifier).save(
                               row,
-                              keyColumn,
-                              newRowValue(
-                                keyColumn,
-                                dayAt(
-                                  range,
-                                  details.localPosition.dx / dayWidth,
-                                ),
-                              ),
+                              {keyColumn: _newRowValue(keyColumn, first, last)},
                             ),
                     ),
+                  ),
+                  ?_sweptDaysIn(
+                    (rowId: row.id, newRowsGroupKey: null),
+                    lane.range,
+                    dayWidth,
                   ),
                   ?mark,
                 ],
@@ -864,11 +884,11 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
     _LaneContext lane,
     RowGroup? group, {
     required double dayWidth,
-    required void Function(DateValue day, RowGroup? group, Offset position)
-    onNewRowSpot,
+    required _NewRowSpotCallback onNewRowSpot,
   }) {
     final range = lane.range;
     final todayOrFirst = range.contains(lane.today) ? lane.today : range.first;
+    final sweptLane = (rowId: null, newRowsGroupKey: group?.key);
     return SizedBox(
       height: TimelineView.laneHeight,
       child: Row(
@@ -889,6 +909,7 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
                   onTap: () {
                     final box = context.findRenderObject()! as RenderBox;
                     onNewRowSpot(
+                      todayOrFirst,
                       todayOrFirst,
                       group,
                       box.localToGlobal(Offset(12, box.size.height)),
@@ -924,14 +945,21 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
               child: Listener(
                 onPointerDown: (_) =>
                     _pointerDownClosedPanel = _newRowPanelOpen,
-                child: GestureDetector(
-                  key: Key('timeline-new-row-${group?.key ?? ''}'),
-                  behavior: HitTestBehavior.opaque,
-                  onTapUp: (details) => onNewRowSpot(
-                    dayAt(range, details.localPosition.dx / dayWidth),
-                    group,
-                    details.globalPosition,
-                  ),
+                child: Stack(
+                  clipBehavior: Clip.hardEdge,
+                  children: [
+                    Positioned.fill(
+                      child: _emptyDays(
+                        lane,
+                        key: Key('timeline-new-row-${group?.key ?? ''}'),
+                        dayWidth: dayWidth,
+                        sweptLane: sweptLane,
+                        onDays: (first, last, globalPosition) =>
+                            onNewRowSpot(first, last, group, globalPosition),
+                      ),
+                    ),
+                    ?_sweptDaysIn(sweptLane, range, dayWidth),
+                  ],
                 ),
               ),
             ),
@@ -940,7 +968,128 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
       ),
     );
   }
+
+  /// A click gives [onDays] the day under it. On an Event column, a drag across
+  /// the days gives it those swept, shown meanwhile by [_sweptDaysIn].
+  Widget _emptyDays(
+    _LaneContext lane, {
+    Key? key,
+    required double dayWidth,
+    required _SweptLane sweptLane,
+    required void Function(
+      DateValue first,
+      DateValue last,
+      Offset globalPosition,
+    )?
+    onDays,
+  }) {
+    if (onDays == null) return const SizedBox.expand();
+    DateValue dayUnder(Offset localPosition) =>
+        dayAt(lane.range, localPosition.dx / dayWidth);
+    final sweeps = lane.keyColumn.type == ColumnType.event;
+    return GestureDetector(
+      key: key,
+      behavior: HitTestBehavior.opaque,
+      supportedDevices: _devicesThatDrag,
+      dragStartBehavior: DragStartBehavior.down,
+      onTapUp: (details) {
+        final day = dayUnder(details.localPosition);
+        onDays(day, day, details.globalPosition);
+      },
+      onHorizontalDragStart: !sweeps
+          ? null
+          : (details) {
+              // A drag that closes the panel of a new row opens another.
+              _pointerDownClosedPanel = false;
+              final day = dayUnder(details.localPosition);
+              setState(() => _sweep = (lane: sweptLane, from: day, to: day));
+            },
+      onHorizontalDragUpdate: !sweeps
+          ? null
+          : (details) {
+              final sweep = _sweep;
+              final day = dayUnder(details.localPosition);
+              if (sweep == null || day == sweep.to) return;
+              setState(
+                () => _sweep = (lane: sweep.lane, from: sweep.from, to: day),
+              );
+            },
+      onHorizontalDragEnd: !sweeps
+          ? null
+          : (details) {
+              final sweep = _sweep;
+              if (sweep == null) return;
+              setState(() => _sweep = null);
+              final (first, last) = _inOrder(sweep.from, sweep.to);
+              onDays(first, last, details.globalPosition);
+            },
+      onHorizontalDragCancel: !sweeps
+          ? null
+          : () => setState(() => _sweep = null),
+    );
+  }
+
+  /// The days being swept in [sweptLane], or those of the new row of its
+  /// group while its panel is open.
+  Widget? _sweptDaysIn(
+    _SweptLane sweptLane,
+    TimelineRange range,
+    double dayWidth,
+  ) {
+    final sweep = _sweep;
+    final spot = _newRowSpot;
+    final (DateValue, DateValue)? days =
+        sweep != null && sweep.lane == sweptLane
+        ? _inOrder(sweep.from, sweep.to)
+        : _newRowPanelOpen &&
+              spot != null &&
+              sweptLane.rowId == null &&
+              spot.group?.key == sweptLane.newRowsGroupKey
+        ? (spot.first, spot.last)
+        : null;
+    if (days == null) return null;
+    final period = EventValue.allDay(days.$1, days.$2);
+    final place = placeOf(period, range, milestone: false);
+    if (place is! TimelineBar) return null;
+    return Positioned(
+      key: const Key('timeline-swept-days'),
+      left: place.start * dayWidth + 2,
+      width: math.max(
+        (place.end - place.start) * dayWidth - 4,
+        TimelineView.shortestBarWidth,
+      ),
+      top: (TimelineView.laneHeight - TimelineView.barHeight) / 2,
+      height: TimelineView.barHeight,
+      child: IgnorePointer(
+        child: _SweptDays(
+          label: shortPeriodLabel(period, year: range.first.date.year),
+        ),
+      ),
+    );
+  }
 }
+
+(DateValue, DateValue) _inOrder(DateValue one, DateValue other) =>
+    other.date.isBefore(one.date) ? (other, one) : (one, other);
+
+/// Whole days from [first] to [last]; a Date column keeps [first] only.
+CellValue _newRowValue(ColumnDef keyColumn, DateValue first, DateValue last) =>
+    keyColumn.type == ColumnType.date ? first : EventValue.allDay(first, last);
+
+typedef _NewRowSpotCallback = void Function(
+  DateValue first,
+  DateValue last,
+  RowGroup? group,
+  Offset globalPosition,
+);
+
+/// A row without date, or the lane of the new rows of a group (of all rows,
+/// without grouping).
+typedef _SweptLane = ({RowId? rowId, String? newRowsGroupKey});
+
+/// Days swept by a drag across the empty days of a lane, from the one it
+/// started on.
+typedef _Sweep = ({_SweptLane lane, DateValue from, DateValue to});
 
 /// What every lane needs to know.
 final class _LaneContext {
@@ -1075,8 +1224,9 @@ class _SidewaysScrollState extends State<_SidewaysScroll> {
 }
 
 /// The trackpad kind only carries the swipes of a touchpad, which move the
-/// period: its clicks and its drags come as a mouse, and still move the bars.
-final _devicesThatDragBars = {
+/// period: its clicks and its drags come as a mouse, and still move the bars
+/// and sweep days.
+final _devicesThatDrag = {
   for (final kind in PointerDeviceKind.values)
     if (kind != PointerDeviceKind.trackpad) kind,
 };
@@ -1188,7 +1338,7 @@ class _Bar extends StatelessWidget {
             child: MouseRegion(
               cursor: SystemMouseCursors.click,
               child: GestureDetector(
-                supportedDevices: _devicesThatDragBars,
+                supportedDevices: _devicesThatDrag,
                 onTap: onTap,
                 // Across too: the bar may go to another group.
                 dragStartBehavior: DragStartBehavior.down,
@@ -1244,7 +1394,7 @@ class _Bar extends StatelessWidget {
               child: MouseRegion(
                 cursor: SystemMouseCursors.resizeLeftRight,
                 child: GestureDetector(
-                  supportedDevices: _devicesThatDragBars,
+                  supportedDevices: _devicesThatDrag,
                   behavior: HitTestBehavior.opaque,
                   dragStartBehavior: DragStartBehavior.down,
                   onHorizontalDragStart: startDragStart,
@@ -1267,7 +1417,7 @@ class _Bar extends StatelessWidget {
               child: MouseRegion(
                 cursor: SystemMouseCursors.resizeLeftRight,
                 child: GestureDetector(
-                  supportedDevices: _devicesThatDragBars,
+                  supportedDevices: _devicesThatDrag,
                   behavior: HitTestBehavior.opaque,
                   dragStartBehavior: DragStartBehavior.down,
                   onHorizontalDragStart: endDragStart,
@@ -1281,6 +1431,39 @@ class _Bar extends StatelessWidget {
       ],
     );
   }
+}
+
+/// The period of a new row, like a bar.
+class _SweptDays extends StatelessWidget {
+  const _SweptDays({required this.label});
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    alignment: Alignment.centerLeft,
+    padding: const EdgeInsets.symmetric(horizontal: 6),
+    decoration: BoxDecoration(
+      color: AppColors.accentTint18,
+      borderRadius: BorderRadius.circular(4),
+      border: Border.all(width: 2, color: AppColors.accent),
+    ),
+    child: LayoutBuilder(
+      builder: (context, box) => box.maxWidth < _Bar._shortestLabel
+          ? const SizedBox.shrink()
+          : Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              softWrap: false,
+              style: const TextStyle(
+                fontSize: 12,
+                height: 1.3,
+                color: AppColors.text,
+              ),
+            ),
+    ),
+  );
 }
 
 /// The day of a Date column, as a diamond dragged to other days.
@@ -1312,7 +1495,7 @@ class _Milestone extends StatelessWidget {
     child: MouseRegion(
       cursor: SystemMouseCursors.click,
       child: GestureDetector(
-        supportedDevices: _devicesThatDragBars,
+        supportedDevices: _devicesThatDrag,
         behavior: HitTestBehavior.opaque,
         onTap: onTap,
         dragStartBehavior: DragStartBehavior.down,

@@ -116,6 +116,37 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  /// Across the empty days of [lane], from the day labelled [from] to the one
+  /// labelled [to].
+  Future<void> sweep(
+    WidgetTester tester,
+    Finder lane,
+    String from,
+    String to, {
+    Future<void> Function()? whileSweeping,
+  }) async {
+    final y = tester.getCenter(lane).dy;
+    final start = Offset(tester.getCenter(find.text(from)).dx, y);
+    final end = Offset(tester.getCenter(find.text(to)).dx, y);
+    final gesture = await tester.startGesture(
+      start,
+      kind: PointerDeviceKind.mouse,
+    );
+    await tester.pump();
+    for (var step = 1; step <= 4; step++) {
+      await gesture.moveTo(Offset.lerp(start, end, step / 4)!);
+      await tester.pump();
+    }
+    await whileSweeping?.call();
+    await gesture.up();
+    await tester.pumpAndSettle();
+  }
+
+  Finder sweptDays(String label) => find.descendant(
+    of: find.byKey(const Key('timeline-swept-days')),
+    matching: find.text(label),
+  );
+
   /// Dropped, before the rows come back from the base: [rowsReadAgainLater].
   Future<void> dropBeforeRowsComeBack(
     WidgetTester tester,
@@ -656,6 +687,84 @@ void main() {
       final day = range.contains(today) ? today : range.first;
       expect(await due(3), EventValue.allDay(day, day));
     });
+
+    testWidgets('glisser dans la dernière ligne crée une ligne sur les jours '
+        'balayés, montrés jusqu\'à sa création', (tester) async {
+      await openTwoWeeks(tester);
+
+      await sweep(
+        tester,
+        find.text('Nouvelle ligne'),
+        'mar. 8',
+        'jeu. 10',
+        whileSweeping: () async => expect(sweptDays('8 – 10 déc.'), findsOne),
+      );
+      expect(inPanel('8 – 10 décembre 2026'), findsOne);
+      expect(sweptDays('8 – 10 déc.'), findsOne);
+      await tester.enterText(find.byKey(const Key('new-row-title')), 'Revue');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+
+      expect(await book.cell(3, 'Tâche'), const TextValue('Revue'));
+      expect(await due(3), days(8, 10));
+      expect(bar('Revue'), findsOne);
+      expect(find.byKey(const Key('timeline-swept-days')), findsNothing);
+    });
+
+    testWidgets('vers la gauche aussi ; Échap ne crée rien, et efface les '
+        'jours balayés', (tester) async {
+      await openTwoWeeks(tester);
+
+      await sweep(tester, find.text('Nouvelle ligne'), 'ven. 11', 'mar. 8');
+      expect(inPanel('8 – 11 décembre 2026'), findsOne);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('timeline-swept-days')), findsNothing);
+      expect(await book.rows(), hasLength(3));
+    });
+
+    testWidgets('un glisser pendant que le panneau est ouvert en ouvre un '
+        'autre sur ses jours', (tester) async {
+      await openTwoWeeks(tester);
+      await tester.tapAt(inLane(tester, 'Nouvelle ligne', 'jeu. 10'));
+      await tester.pumpAndSettle();
+      expect(inPanel('jeudi 10 décembre 2026'), findsOne);
+
+      await sweep(tester, find.text('Nouvelle ligne'), 'lun. 7', 'mer. 9');
+
+      expect(inPanel('jeudi 10 décembre 2026'), findsNothing);
+      expect(inPanel('7 – 9 décembre 2026'), findsOne);
+    });
+
+    testWidgets('une ligne sans date reçoit les jours balayés ; une ligne '
+        'datée ne change pas', (tester) async {
+      await setDue(2, null);
+      await openTwoWeeks(tester);
+
+      await sweep(tester, find.text('Atelier client'), 'mar. 8', 'jeu. 10');
+      expect(await due(2), days(8, 10));
+      expect(bar('Atelier client'), findsOne);
+
+      await sweep(tester, find.text('Maquette'), 'mar. 8', 'jeu. 10');
+      expect(await due(0), days(2, 4));
+    });
+
+    testWidgets('une colonne Date n\'a pas de durée : glisser ne crée rien', (
+      tester,
+    ) async {
+      await book.service.changeColumnType(
+        await book.column('Échéance'),
+        ColumnType.date,
+      );
+      await openTwoWeeks(tester);
+
+      await sweep(tester, find.text('Nouvelle ligne'), 'mar. 8', 'jeu. 10');
+
+      expect(find.byKey(const Key('timeline-swept-days')), findsNothing);
+      expect(find.byKey(const Key('new-row-title')), findsNothing);
+      expect(await book.rows(), hasLength(3));
+    });
   });
 
   group('regroupement', () {
@@ -841,6 +950,24 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.bySemanticsLabel('Groupe À faire, 2 lignes'), findsOne);
       expect(await book.cell(0, 'Statut'), CategoryValue.single('À faire'));
+    });
+
+    testWidgets('glisser dans la ligne d\'ajout d\'un groupe y crée la ligne '
+        'sur ces jours', (tester) async {
+      await openTwoWeeks(tester);
+      await groupByStatus(tester);
+
+      await sweep(
+        tester,
+        find.byKey(const Key('timeline-new-row-c:À faire')),
+        'mar. 8',
+        'jeu. 10',
+      );
+      await tester.tap(inPanel('Créer'));
+      await tester.pumpAndSettle();
+
+      expect(await book.cell(3, 'Statut'), CategoryValue.single('À faire'));
+      expect(await due(3), days(8, 10));
     });
 
     testWidgets('un groupe se replie', (tester) async {
