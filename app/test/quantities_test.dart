@@ -20,9 +20,26 @@ void main() {
   // ancestor of its title too.
   final unitPanel = find.ancestor(of: unitPanelTitle, matching: panel).first;
   final quantityItem = find.byKey(const Key('quantity-type-item'));
-  final menuPanel = find.ancestor(of: quantityItem, matching: panel);
+  // Likewise, the menu is an ancestor of the types.
+  final typesPanel = find.ancestor(of: quantityItem, matching: panel).first;
+  final menuPanel = find.ancestor(
+    of: find.byKey(const Key('column-type')),
+    matching: panel,
+  );
   Finder unitChip(QuantityUnit unit) =>
       find.byKey(Key('quantity-unit-${unit.name}'));
+  bool unitShowsAsPicked(WidgetTester tester, QuantityUnit unit) => tester
+      .widget<Semantics>(
+        find.descendant(
+          of: unitChip(unit),
+          matching: find.byWidgetPredicate(
+            (widget) =>
+                widget is Semantics && widget.properties.selected != null,
+          ),
+        ),
+      )
+      .properties
+      .selected!;
 
   Future<void> openTasks(WidgetTester tester, {Size? size}) async {
     if (size == null) {
@@ -57,7 +74,7 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  /// The list of types of the column menu, unfolded.
+  /// The types, open beside the column menu.
   Future<void> openTypes(WidgetTester tester, String columnName) async {
     await openColumnMenu(tester, columnName);
     await tap(tester, find.textContaining('Type : ', findRichText: true));
@@ -212,26 +229,28 @@ void main() {
   });
 
   group('Quantité dans la liste des types', () {
-    testWidgets('change le type et ouvre les unités à côté du menu', (
-      tester,
-    ) async {
+    testWidgets('ouvre les unités à côté des types, sans changer encore le '
+        'type', (tester) async {
       await openTasks(tester);
       await openTypes(tester, 'Budget');
 
       await tap(tester, quantityItem);
 
-      expect((await book.column('Budget')).type, ColumnType.quantity);
-      expect(panel, findsNWidgets(2));
-      // On the right of the menu of a column on the left of the window, both
-      // in view.
+      expect((await book.column('Budget')).type, ColumnType.number);
+      // The menu, the types and the units.
+      expect(panel, findsNWidgets(3));
+      // On the right of the menu of a column on the left of the window, all in
+      // view.
       final menu = tester.getRect(menuPanel);
+      final types = tester.getRect(typesPanel);
       final units = tester.getRect(unitPanel);
-      expect(units.left, greaterThan(menu.right));
+      expect(types.left, greaterThan(menu.right));
+      expect(units.left, greaterThan(types.right));
       expect(units.top, menu.top);
-      expect(find.text('Choisir l\'unité'), findsOne);
     });
 
-    testWidgets('choisir une unité ferme les deux panneaux', (tester) async {
+    testWidgets('choisir une unité change le type et ferme les panneaux ; '
+        'Ctrl+Z rend le type d\'avant d\'un coup', (tester) async {
       await openTasks(tester);
       await openTypes(tester, 'Budget');
       await tap(tester, quantityItem);
@@ -239,12 +258,18 @@ void main() {
       await tap(tester, unitChip(QuantityUnit.kilogram));
 
       expect(panel, findsNothing);
-      expect((await book.column('Budget')).quantityUnit, QuantityUnit.kilogram);
+      final budget = await book.column('Budget');
+      expect(budget.type, ColumnType.quantity);
+      expect(budget.quantityUnit, QuantityUnit.kilogram);
       expect(await valuesOf('Budget'), const [
         NumberValue(1200),
         NumberValue(850),
         NumberValue(600),
       ]);
+
+      await tester.tap(find.byTooltip('Annuler (Ctrl+Z)'));
+      await tester.pumpAndSettle();
+      expect((await book.column('Budget')).type, ColumnType.number);
     });
 
     testWidgets('changer d\'unité convertit les valeurs ; Ctrl+Z les rend', (
@@ -283,10 +308,13 @@ void main() {
 
       await tap(tester, quantityItem);
       expect(unitPanelTitle, findsNothing);
-      expect(panel, findsOne);
+      // The menu and the types.
+      expect(panel, findsNWidgets(2));
     });
 
-    testWidgets('Échap ferme les unités, pas le menu', (tester) async {
+    testWidgets('Échap ferme les unités, ni les types ni le menu', (
+      tester,
+    ) async {
       await budgetIn(QuantityUnit.kilogram);
       await openTasks(tester);
       await openTypes(tester, 'Budget');
@@ -296,19 +324,24 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(unitPanelTitle, findsNothing);
+      expect(typesPanel, findsOne);
       expect(menuPanel, findsOne);
     });
 
-    testWidgets('près du bord droit de la fenêtre, les unités s\'ouvrent à '
-        'gauche du menu', (tester) async {
+    testWidgets('près du bord droit de la fenêtre, les types s\'ouvrent à '
+        'gauche du menu, et les unités à gauche des types', (tester) async {
+      // The units would fit on the right of the types, but there they would
+      // cover the menu.
       await openTasks(tester, size: const Size(1376, 1000));
       await openTypes(tester, 'Avancement');
 
       await tap(tester, quantityItem);
 
       final menu = tester.getRect(menuPanel);
+      final types = tester.getRect(typesPanel);
       final units = tester.getRect(unitPanel);
-      expect(units.right, lessThan(menu.left));
+      expect(types.right, lessThan(menu.left));
+      expect(units.right, lessThan(types.left));
       expect(units.top, menu.top);
     });
 
@@ -331,9 +364,10 @@ void main() {
       await openTypes(tester, 'Tâche');
 
       await tap(tester, quantityItem);
+      await tap(tester, unitChip(QuantityUnit.kilometer));
       expect(
         find.textContaining(
-          'Une valeur sur 2 ne peut pas être convertie en Quantité',
+          'Une valeur sur 2 ne peut pas être convertie en Quantité (km)',
         ),
         findsOne,
       );
@@ -349,14 +383,29 @@ void main() {
       expect(await valuesOf('Tâche'), const [NumberValue(3), null, null]);
     });
 
-    testWidgets('quand des valeurs seraient perdues, les unités s\'ouvrent une '
-        'fois le changement confirmé', (tester) async {
+    testWidgets('quand des valeurs seraient perdues, la question vient au '
+        'choix de l\'unité ; « Annuler » laisse les unités ouvertes', (
+      tester,
+    ) async {
       await openTasks(tester);
       await openTypes(tester, 'Tâche');
 
       await tap(tester, quantityItem);
+      expect(find.byType(AlertDialog), findsNothing);
+
+      await tap(tester, unitChip(QuantityUnit.kilogram));
       expect(find.byType(AlertDialog), findsOne);
-      expect(unitPanelTitle, findsNothing);
+      await tester.tap(
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.text('Annuler'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect((await book.column('Tâche')).type, ColumnType.text);
+      expect(unitPanelTitle, findsOne);
+
+      await tap(tester, unitChip(QuantityUnit.kilogram));
       await tester.tap(
         find.descendant(
           of: find.byType(AlertDialog),
@@ -365,14 +414,34 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect((await book.column('Tâche')).type, ColumnType.quantity);
+      final task = await book.column('Tâche');
+      expect(task.type, ColumnType.quantity);
+      expect(task.quantityUnit, QuantityUnit.kilogram);
       expect(await valuesOf('Tâche'), const [null, null, null]);
-      expect(unitPanelTitle, findsOne);
-      expect(menuPanel, findsOne);
+      expect(panel, findsNothing);
     });
   });
 
   group('sélecteur d\'unité', () {
+    testWidgets('une colonne qui n\'est pas encore Quantité n\'a pas d\'unité '
+        'choisie, pas même celle dont elle se souvient', (tester) async {
+      await budgetIn(QuantityUnit.kilogram);
+      await book.service.changeColumnType(
+        await book.column('Budget'),
+        ColumnType.number,
+      );
+      await openTasks(tester);
+      await openTypes(tester, 'Budget');
+      await tap(tester, quantityItem);
+
+      expect(unitShowsAsPicked(tester, QuantityUnit.kilogram), isFalse);
+
+      await tap(tester, unitChip(QuantityUnit.kilogram));
+      await openTypes(tester, 'Budget');
+      await tap(tester, quantityItem);
+      expect(unitShowsAsPicked(tester, QuantityUnit.kilogram), isTrue);
+    });
+
     testWidgets('une section par grandeur, les unités courantes d\'abord', (
       tester,
     ) async {

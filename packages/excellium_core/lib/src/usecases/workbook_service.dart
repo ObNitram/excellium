@@ -790,23 +790,35 @@ final class WorkbookService {
       });
 
   /// [changeColumnType] for each of [columns], undone in one step.
+  ///
+  /// With [quantityUnit], the columns become Quantity columns in that unit
+  /// rather than in that of [unitOnBecomingQuantity], and those that already
+  /// are get it as by [setQuantityUnit].
   Future<void> changeColumnsType(
     Iterable<ColumnDef> columns,
-    ColumnType type,
-  ) => _change(
-    () => _store.transaction(() async {
-      // Converting a column only writes its own cells: the rows read once
-      // stay valid for the other columns of the sheet.
-      final rowsBySheet = <SheetId, List<SheetRow>>{};
-      for (final column in columns) {
-        if (column.type == type) continue;
-        final rows = rowsBySheet[column.sheetId] ??= await _store.rows.getRows(
-          column.sheetId,
-        );
-        await _convertColumn(column, type, rows);
-      }
-    }),
-  );
+    ColumnType type, {
+    QuantityUnit? quantityUnit,
+  }) {
+    assert(quantityUnit == null || type == ColumnType.quantity);
+    return _change(
+      () => _store.transaction(() async {
+        // Converting a column only writes its own cells: the rows read once
+        // stay valid for the other columns of the sheet.
+        final rowsBySheet = <SheetId, List<SheetRow>>{};
+        for (final column in columns) {
+          if (column.type == type) {
+            if (quantityUnit != null) {
+              await setQuantityUnit(column, quantityUnit);
+            }
+            continue;
+          }
+          final rows = rowsBySheet[column.sheetId] ??= await _store.rows
+              .getRows(column.sheetId);
+          await _convertColumn(column, type, rows, quantityUnit: quantityUnit);
+        }
+      }),
+    );
+  }
 
   /// A value that makes no sense in the new type is erased. The whole operation
   /// is atomic: a column never holds values of another type. The values that
@@ -831,16 +843,18 @@ final class WorkbookService {
   Future<void> _convertColumn(
     ColumnDef column,
     ColumnType type,
-    List<SheetRow> rows,
-  ) async {
+    List<SheetRow> rows, {
+    QuantityUnit? quantityUnit,
+  }) async {
     final stored = await _storedColumn(column);
     final sourceUnit = stored.type == ColumnType.quantity
         ? stored.quantityUnit
         : null;
     final targetUnit = type == ColumnType.quantity
-        ? unitOnBecomingQuantity(stored, [
-            for (final row in rows) row[column.id],
-          ])
+        ? quantityUnit ??
+              unitOnBecomingQuantity(stored, [
+                for (final row in rows) row[column.id],
+              ])
         : null;
     await _updateColumn(
       column,

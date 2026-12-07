@@ -131,7 +131,7 @@ class ColumnTypeButton extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) => Popover(
-    width: 288,
+    width: columnTypePanelWidth,
     anchorBuilder: (context, toggle, _) => DropButton(
       tooltip: 'Changer le type de la colonne',
       icon: column.type.icon,
@@ -139,18 +139,11 @@ class ColumnTypeButton extends ConsumerWidget {
       color: AppColors.textMuted,
       onPressed: toggle,
     ),
-    panelBuilder: (context, close) => Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        const PanelTitle('Type de la colonne'),
-        ColumnTypeList(
-          columns: [column],
-          close: close,
-          before: before,
-          after: after,
-        ),
-      ],
+    panelBuilder: (context, close) => ColumnTypePanel(
+      columns: [column],
+      close: close,
+      before: before,
+      after: after,
     ),
   );
 }

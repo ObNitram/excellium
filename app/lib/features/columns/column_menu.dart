@@ -24,39 +24,18 @@ class ColumnMenu extends ConsumerStatefulWidget {
     required this.column,
     required this.close,
     required this.onRename,
-    this.typeSectionInitiallyUnfolded = false,
   });
 
   final ColumnDef column;
   final VoidCallback close;
   final VoidCallback onRename;
 
-  final bool typeSectionInitiallyUnfolded;
-
   @override
   ConsumerState<ColumnMenu> createState() => _ColumnMenuState();
 }
 
 class _ColumnMenuState extends ConsumerState<ColumnMenu> {
-  late bool _typeSectionUnfolded = widget.typeSectionInitiallyUnfolded;
   int _filterReset = 0;
-
-  Widget _typeSectionToggle({
-    required AppIconData icon,
-    required String labelPrefix,
-    required String label,
-  }) => _Action(
-    icon: icon,
-    labelPrefix: labelPrefix,
-    label: label,
-    trailing: AppIcon(
-      AppIcons.chevronDown,
-      size: 10,
-      color: AppColors.text,
-      turns: _typeSectionUnfolded ? 2 : 0,
-    ),
-    onTap: () => setState(() => _typeSectionUnfolded = !_typeSectionUnfolded),
-  );
 
   /// Only what applies to several columns at once.
   Widget _menuOfSelectedColumns(List<ColumnDef> columns) {
@@ -86,7 +65,8 @@ class _ColumnMenuState extends ConsumerState<ColumnMenu> {
           },
         ),
         const PanelDivider(),
-        _typeSectionToggle(
+        _ColumnTypeItem(
+          columns: columns,
           icon: types.length == 1 ? types.single.icon : AppIcons.columns,
           labelPrefix: 'Type des colonnes : ',
           label: switch ((types, typeLabels)) {
@@ -94,9 +74,8 @@ class _ColumnMenuState extends ConsumerState<ColumnMenu> {
             (Set(length: 1), _) => types.single.label,
             _ => 'Plusieurs types',
           },
+          closeMenu: widget.close,
         ),
-        if (_typeSectionUnfolded)
-          ColumnTypeList(columns: columns, close: widget.close),
         const PanelDivider(),
         _Action(
           icon: AppIcons.delete,
@@ -246,13 +225,13 @@ class _ColumnMenuState extends ConsumerState<ColumnMenu> {
             },
           ),
         const PanelDivider(),
-        _typeSectionToggle(
+        _ColumnTypeItem(
+          columns: [column],
           icon: column.type.icon,
           labelPrefix: 'Type : ',
           label: watchedColumnTypeLabel(ref, column),
+          closeMenu: widget.close,
         ),
-        if (_typeSectionUnfolded)
-          ColumnTypeList(columns: [column], close: widget.close),
         if (column.type.acceptsConstraints) _ConstraintsItem(column: column),
         const PanelDivider(),
         _Action(
@@ -272,8 +251,44 @@ class _ColumnMenuState extends ConsumerState<ColumnMenu> {
   }
 }
 
-/// Shared by the header and the edit bar. Picking a type applies it to all of
-/// [columns]; the type they share, if they have one, shows as picked.
+const double columnTypePanelWidth = 288;
+
+/// Shared by the menu of the header and the edit bar.
+class ColumnTypePanel extends StatelessWidget {
+  const ColumnTypePanel({
+    super.key,
+    required this.columns,
+    required this.close,
+    this.before,
+    this.after,
+  });
+
+  /// See [ColumnTypeList].
+  final List<ColumnDef> columns;
+  final VoidCallback close;
+  final Future<void> Function()? before;
+  final VoidCallback? after;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      PanelTitle(
+        columns.length > 1 ? 'Type des colonnes' : 'Type de la colonne',
+      ),
+      ColumnTypeList(
+        columns: columns,
+        close: close,
+        before: before,
+        after: after,
+      ),
+    ],
+  );
+}
+
+/// Picking a type applies it to all of [columns]; the type they share, if they
+/// have one, shows as picked.
 class ColumnTypeList extends ConsumerStatefulWidget {
   const ColumnTypeList({
     super.key,
@@ -298,9 +313,6 @@ class ColumnTypeList extends ConsumerStatefulWidget {
 }
 
 class _ColumnTypeListState extends ConsumerState<ColumnTypeList> {
-  /// Beside the list, so that the type and the unit are both in view.
-  final _quantityUnitPanel = PopoverController();
-
   /// The type all of [ColumnTypeList.columns] have, or `null` if they differ.
   ColumnType? get _sharedType {
     final types = {for (final column in widget.columns) column.type};
@@ -326,14 +338,43 @@ class _ColumnTypeListState extends ConsumerState<ColumnTypeList> {
     if (type == ColumnType.formula) {
       if (widget.columns case [final column]) selection.selectColumn(column.id);
     }
-    // A reference or a unit is configured right after: the panel stays open.
+    // A reference is configured right after: the panel stays open.
     if (type == ColumnType.reference) return;
-    if (type == ColumnType.quantity) {
-      if (mounted) _quantityUnitPanel.toggle();
-      return;
-    }
     widget.close();
     widget.after?.call();
+  }
+
+  /// The columns become Quantity columns only now, in the picked [unit]:
+  /// before, the values that would be lost depend on it.
+  Future<void> _chooseQuantityUnit(
+    List<ColumnDef> columns,
+    QuantityUnit unit,
+    VoidCallback closeUnits,
+  ) async {
+    void closeBothPanels() {
+      if (mounted) closeUnits();
+      widget.close();
+      widget.after?.call();
+    }
+
+    if (columns.every((column) => column.type == ColumnType.quantity)) {
+      // The container outlives the panels, which the pick closes.
+      final pick = chooseQuantityUnit(context, columns, unit);
+      closeBothPanels();
+      await pick;
+      return;
+    }
+    await widget.before?.call();
+    if (!mounted) return;
+    final changed = await changeColumnsTypeAfterConfirmingLostValues(
+      context,
+      columns,
+      ColumnType.quantity,
+      quantityUnit: unit,
+    );
+    // The units stay open: another one can be picked.
+    if (!changed) return;
+    closeBothPanels();
   }
 
   Widget _hint(ColumnType type) => Text(
@@ -342,12 +383,12 @@ class _ColumnTypeListState extends ConsumerState<ColumnTypeList> {
   );
 
   /// Opens the units beside the list, rather than below the types: the
-  /// picker is too tall to unfold there.
+  /// picker is too tall to unfold there. The type changes only once a unit is
+  /// picked.
   Widget _quantityItem() {
     final isQuantity = _sharedType == ColumnType.quantity;
     final units = {for (final column in widget.columns) column.quantityUnit};
     return Popover(
-      controller: _quantityUnitPanel,
       width: quantityUnitPanelWidth,
       opensBesideEnclosingPanel: true,
       anchorBuilder: (context, toggle, isOpen) => PanelItem(
@@ -383,16 +424,13 @@ class _ColumnTypeListState extends ConsumerState<ColumnTypeList> {
             ),
           ],
         ),
-        onTap: isQuantity ? toggle : () => _choose(ColumnType.quantity),
+        onTap: toggle,
       ),
       // Picking the unit ends the choice of the type: both panels close.
       panelBuilder: (context, close) => QuantityUnitPanel(
         columns: widget.columns,
-        close: () {
-          close();
-          widget.close();
-          widget.after?.call();
-        },
+        close: close,
+        onPick: (columns, unit) => _chooseQuantityUnit(columns, unit, close),
       ),
     );
   }
@@ -416,6 +454,46 @@ class _ColumnTypeListState extends ConsumerState<ColumnTypeList> {
       if (_sharedType == ColumnType.reference)
         ReferenceConfigEditor(columns: widget.columns),
     ],
+  );
+}
+
+/// Opens the types beside the menu, which stays open, as the constraints do.
+class _ColumnTypeItem extends StatelessWidget {
+  const _ColumnTypeItem({
+    required this.columns,
+    required this.icon,
+    required this.labelPrefix,
+    required this.label,
+    required this.closeMenu,
+  });
+
+  final List<ColumnDef> columns;
+  final AppIconData icon;
+  final String labelPrefix;
+  final String label;
+
+  /// Picking a type ends with the menu: the types close along with it.
+  final VoidCallback closeMenu;
+
+  @override
+  Widget build(BuildContext context) => Popover(
+    width: columnTypePanelWidth,
+    opensBesideEnclosingPanel: true,
+    anchorBuilder: (context, toggle, isOpen) => _Action(
+      key: const Key('column-type'),
+      icon: icon,
+      labelPrefix: labelPrefix,
+      label: label,
+      on: isOpen,
+      trailing: AppIcon(
+        AppIcons.chevronRight,
+        size: 10,
+        color: isOpen ? AppColors.accent : AppColors.textMuted,
+      ),
+      onTap: toggle,
+    ),
+    panelBuilder: (context, _) =>
+        ColumnTypePanel(columns: columns, close: closeMenu),
   );
 }
 

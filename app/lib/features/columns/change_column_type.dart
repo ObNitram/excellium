@@ -6,20 +6,25 @@ import '../../shared/confirm.dart';
 import '../../shared/providers.dart';
 import '../grid/column_type_ui.dart';
 import '../views/view_providers.dart';
+import 'quantity_unit_editor.dart';
 
 /// Asks for confirmation when values of [columns] would not survive the
 /// change, then changes them all in one step. Returns false when the types are
 /// left as they were. [columns] all belong to the same sheet.
+///
+/// With [quantityUnit], they all end up Quantity columns in that unit, those
+/// that already were included (see [WorkbookService.changeColumnsType]).
 Future<bool> changeColumnsTypeAfterConfirmingLostValues(
   BuildContext context,
   List<ColumnDef> columns,
-  ColumnType type,
-) async {
+  ColumnType type, {
+  QuantityUnit? quantityUnit,
+}) async {
   final changing = [
     for (final column in columns)
       if (column.type != type) column,
   ];
-  if (changing.isEmpty) return true;
+  if (changing.isEmpty && quantityUnit == null) return true;
   final container = ProviderScope.containerOf(context, listen: false);
   final service = container.read(workbookServiceProvider);
   // Read from the store rather than from the rows on screen: the sheet of a
@@ -32,30 +37,45 @@ Future<bool> changeColumnsTypeAfterConfirmingLostValues(
   // Over all the columns, those that already have the type included: "3 values
   // out of 6" counts the values that stay too.
   final lostValues = columns
-      .map((column) => _LostValues.byChangingType(rows, column, type))
+      .map(
+        (column) => _LostValues.byChangingType(
+          rows,
+          column,
+          type,
+          quantityUnit: quantityUnit,
+        ),
+      )
       .reduce((total, ofColumn) => total + ofColumn);
 
   if (lostValues.isNotEmpty) {
     if (!context.mounted) return false;
     final several = columns.length > 1;
+    final target = quantityUnit == null
+        ? type.label
+        : quantityTypeLabel(quantityUnit);
     final confirmed = await confirmDelete(
       context,
       title: several
-          ? 'Changer le type des ${columns.length} colonnes en ${type.label} ?'
-          : 'Changer le type de « ${columns.single.label} » en ${type.label} ?',
+          ? 'Changer le type des ${columns.length} colonnes en $target ?'
+          : 'Changer le type de « ${columns.single.label} » en $target ?',
       message:
-          '${lostValues.describe(type, severalColumns: several)} Ctrl+Z annule '
-          'le changement.',
+          '${lostValues.describe(type, target, severalColumns: several)} '
+          'Ctrl+Z annule le changement.',
       action: 'Changer le type',
     );
     if (!confirmed) return false;
   }
-  await service.changeColumnsType(changing, type);
-  final view = container.read(
-    viewSpecProvider(changing.first.sheetId).notifier,
-  );
+  await service.changeColumnsType(columns, type, quantityUnit: quantityUnit);
+  final sheetId = columns.first.sheetId;
+  final view = container.read(viewSpecProvider(sheetId).notifier);
   for (final column in changing) {
     view.keepFilterFitting(column.id, type);
+  }
+  if (quantityUnit != null) {
+    convertQuantityFiltersOfView(container, sheetId, {
+      for (final column in columns)
+        if (column.type == type) column.id: column.quantityUnit,
+    }, quantityUnit);
   }
   return true;
 }
@@ -72,15 +92,17 @@ class _LostValues {
   factory _LostValues.byChangingType(
     List<SheetRow> rows,
     ColumnDef column,
-    ColumnType type,
-  ) {
+    ColumnType type, {
+    QuantityUnit? quantityUnit,
+  }) {
     final sourceUnit = column.type == ColumnType.quantity
         ? column.quantityUnit
         : null;
     final targetUnit = type == ColumnType.quantity
-        ? unitOnBecomingQuantity(column, [
-            for (final row in rows) row[column.id],
-          ])
+        ? quantityUnit ??
+              unitOnBecomingQuantity(column, [
+                for (final row in rows) row[column.id],
+              ])
         : null;
     var filled = 0;
     var erased = 0;
@@ -123,11 +145,16 @@ class _LostValues {
 
   bool get isNotEmpty => erased > 0 || reducedToFirstCategory > 0;
 
-  String describe(ColumnType type, {required bool severalColumns}) => [
+  /// [target] names [type], with its unit if it has one: "Quantité (km)".
+  String describe(
+    ColumnType type,
+    String target, {
+    required bool severalColumns,
+  }) => [
     if (erased > 0)
       type == ColumnType.formula
           ? _erasedByFormula
-          : _erasedBy(type, severalColumns: severalColumns),
+          : _erasedBy(target, severalColumns: severalColumns),
     if (reducedToFirstCategory == 1)
       'Une cellule contient plusieurs catégories : seule la première sera '
           'gardée.'
@@ -143,8 +170,7 @@ class _LostValues {
       : 'Une colonne Formule calcule ses valeurs : les $erased valeurs '
             'saisies seront effacées.';
 
-  String _erasedBy(ColumnType type, {required bool severalColumns}) {
-    final target = type.label;
+  String _erasedBy(String target, {required bool severalColumns}) {
     final ofTheColumns = severalColumns ? 'des colonnes' : 'de la colonne';
     if (erased == filled) {
       return erased == 1

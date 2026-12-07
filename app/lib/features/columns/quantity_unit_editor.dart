@@ -26,7 +26,23 @@ Future<void> chooseQuantityUnit(
   final previousUnits = await container
       .read(workbookServiceProvider)
       .setColumnsQuantityUnit(columns, unit);
-  final view = container.read(viewSpecProvider(columns.first.sheetId).notifier);
+  convertQuantityFiltersOfView(
+    container,
+    columns.first.sheetId,
+    previousUnits,
+    unit,
+  );
+}
+
+/// The filters of the current view follow the columns from their
+/// [previousUnits] to [unit], when those convert to it.
+void convertQuantityFiltersOfView(
+  ProviderContainer container,
+  SheetId sheetId,
+  Map<ColumnId, QuantityUnit?> previousUnits,
+  QuantityUnit unit,
+) {
+  final view = container.read(viewSpecProvider(sheetId).notifier);
   for (final MapEntry(key: columnId, value: previous)
       in previousUnits.entries) {
     if (previous == null || previous == unit || !previous.convertsTo(unit)) {
@@ -36,9 +52,14 @@ Future<void> chooseQuantityUnit(
   }
 }
 
-/// The unit [columns] share, or `null` if they have different ones.
+/// The unit [columns] share, or `null` if they have different ones. A column
+/// that is not a Quantity column yet has none: it may remember the unit it had
+/// the last time it was one.
 QuantityUnit? _sharedUnit(Iterable<ColumnDef> columns) {
-  final units = {for (final column in columns) column.quantityUnit};
+  final units = {
+    for (final column in columns)
+      column.type == ColumnType.quantity ? column.quantityUnit : null,
+  };
   return units.length == 1 ? units.single : null;
 }
 
@@ -72,11 +93,15 @@ class QuantityUnitPanel extends StatelessWidget {
     super.key,
     required this.columns,
     required this.close,
+    this.onPick,
   });
 
   /// The picked unit applies to all of them.
   final List<ColumnDef> columns;
   final VoidCallback close;
+
+  /// See [QuantityUnitPicker.onPick].
+  final void Function(List<ColumnDef> columns, QuantityUnit unit)? onPick;
 
   @override
   Widget build(BuildContext context) => Column(
@@ -86,7 +111,7 @@ class QuantityUnitPanel extends StatelessWidget {
       PanelTitle(
         columns.length > 1 ? 'Unité des colonnes' : 'Unité de la colonne',
       ),
-      QuantityUnitPicker(columns: columns, onPicked: close),
+      QuantityUnitPicker(columns: columns, onPicked: close, onPick: onPick),
     ],
   );
 }
@@ -94,7 +119,12 @@ class QuantityUnitPanel extends StatelessWidget {
 /// One section per dimension, separated by a line: its common units, and
 /// "Autres" to unfold the rest. The current unit is in the accent color.
 class QuantityUnitPicker extends ConsumerStatefulWidget {
-  const QuantityUnitPicker({super.key, required this.columns, this.onPicked});
+  const QuantityUnitPicker({
+    super.key,
+    required this.columns,
+    this.onPicked,
+    this.onPick,
+  });
 
   /// The picked unit applies to all of them. Their shared unit, if they have
   /// one, shows as picked.
@@ -102,6 +132,10 @@ class QuantityUnitPicker extends ConsumerStatefulWidget {
 
   /// Called once a unit is picked, to close the panel.
   final VoidCallback? onPicked;
+
+  /// What picking a unit does, in place of [chooseQuantityUnit] followed by
+  /// [onPicked]; it receives the columns as they are now.
+  final void Function(List<ColumnDef> columns, QuantityUnit unit)? onPick;
 
   @override
   ConsumerState<QuantityUnitPicker> createState() => _QuantityUnitPickerState();
@@ -144,6 +178,7 @@ class _QuantityUnitPickerState extends ConsumerState<QuantityUnitPicker> {
   }
 
   Future<void> _pick(List<ColumnDef> columns, QuantityUnit unit) async {
+    if (widget.onPick case final onPick?) return onPick(columns, unit);
     // The container outlives the panel, which the pick closes.
     final pick = chooseQuantityUnit(context, columns, unit);
     widget.onPicked?.call();

@@ -467,6 +467,45 @@ void main() {
       }
     });
 
+    testWidgets('Type des colonnes : Quantité, quand l\'une l\'est déjà, '
+        'l\'unité choisie vaut pour toutes, et Ctrl+Z annule le tout d\'un '
+        'coup', (tester) async {
+      await book.service.changeColumnType(
+        await book.column('Budget'),
+        ColumnType.quantity,
+      );
+      await book.service.setQuantityUnit(
+        await book.column('Budget'),
+        QuantityUnit.kilometer,
+      );
+      await openTasks(tester);
+      await click(tester, header('Budget'));
+      await ctrlClick(tester, header('Avancement'));
+
+      await rightClick(tester, header('Budget'));
+      await click(tester, typeSection);
+      final quantityItem = find.byKey(const Key('quantity-type-item'));
+      await tester.ensureVisible(quantityItem);
+      await click(tester, quantityItem);
+      final meter = find.byKey(const Key('quantity-unit-meter'));
+      await tester.ensureVisible(meter);
+      await click(tester, meter);
+
+      expect((await book.column('Budget')).quantityUnit, QuantityUnit.meter);
+      expect(await book.cell(0, 'Budget'), const NumberValue(1200000));
+      final progress = await book.column('Avancement');
+      expect(progress.type, ColumnType.quantity);
+      expect(progress.quantityUnit, QuantityUnit.meter);
+
+      await undo(tester);
+      expect(
+        (await book.column('Budget')).quantityUnit,
+        QuantityUnit.kilometer,
+      );
+      expect(await book.cell(0, 'Budget'), const NumberValue(1200));
+      expect((await book.column('Avancement')).type, ColumnType.percent);
+    });
+
     testWidgets('Type des colonnes : Référence, puis une feuille liée et une '
         'relation pour toutes', (tester) async {
       for (final name in ['Lien 1', 'Lien 2']) {

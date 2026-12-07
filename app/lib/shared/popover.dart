@@ -69,6 +69,9 @@ class Popover extends StatefulWidget {
   /// panel when the window has room there: a panel that completes the other
   /// one, both in view (the units of a quantity, next to the types of a
   /// column). Without such a panel, it opens below its button.
+  ///
+  /// Once a panel of the cascade has gone to the left, the next ones go left
+  /// too, as submenus do: on the right, they would land on the panel before.
   final bool opensBesideEnclosingPanel;
 
   @override
@@ -115,6 +118,9 @@ class _PopoverState extends State<Popover> {
 
   /// The panels opened beside this one grow the same way.
   bool _panelIsAboveItsButton = false;
+
+  /// The panels opened beside this one go left too.
+  bool _panelIsLeftOfEnclosingPanel = false;
 
   final _scope = FocusScopeNode(debugLabel: 'Panneau');
 
@@ -293,7 +299,11 @@ class _PopoverState extends State<Popover> {
       0.0,
       _windowMargin - (enclosingRect.left - _gap - _frame - width),
     );
-    final onTheRight = widget.opensBesideEnclosingPanel && fitsOnTheRight;
+    final onTheRight =
+        widget.opensBesideEnclosingPanel &&
+        fitsOnTheRight &&
+        !enclosing._panelIsLeftOfEnclosingPanel;
+    _panelIsLeftOfEnclosingPanel = !onTheRight;
     return Stack(
       children: [
         Positioned(

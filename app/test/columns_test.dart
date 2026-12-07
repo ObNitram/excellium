@@ -889,6 +889,36 @@ void main() {
       expect(tester.widget<AppIcon>(icons).icon, AppIcons.chevronDown);
     });
 
+    testWidgets('le type se choisit dans un panneau à côté du menu, comme les '
+        'contraintes', (tester) async {
+      await openTasks(tester);
+      await openColumnMenu(tester, 'Budget');
+
+      await tester.tap(find.text('Type : Nombre'));
+      await tester.pumpAndSettle();
+
+      final panels = find.byKey(const Key('popover-panel'));
+      final title = find.text('TYPE DE LA COLONNE');
+      expect(panels, findsNWidgets(2));
+      // The menu is an ancestor of the types too.
+      final types = tester.getRect(
+        find.ancestor(of: title, matching: panels).first,
+      );
+      final menu = tester.getRect(
+        find.ancestor(
+          of: find.byKey(const Key('column-type')),
+          matching: panels,
+        ),
+      );
+      expect(types.left, greaterThan(menu.right));
+      expect(types.top, menu.top);
+
+      await tester.tap(find.text('Type : Nombre'));
+      await tester.pumpAndSettle();
+      expect(title, findsNothing);
+      expect(panels, findsOne);
+    });
+
     testWidgets('un clic dans le menu le laisse ouvert', (tester) async {
       await openTasks(tester);
       await openColumnMenu(tester, 'Budget');

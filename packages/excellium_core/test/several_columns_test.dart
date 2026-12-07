@@ -125,6 +125,55 @@ void main() {
     });
   });
 
+  group('passer en Quantité dans une unité choisie', () {
+    test('les textes s\'y convertissent, plutôt que dans l\'unité qu\'ils '
+        'écrivent ; une colonne déjà Quantité y convertit ses nombres ; le '
+        'tout s\'annule d\'un coup', () async {
+      final [text, number, _] = await columns(tasks);
+      await store.rows.setCell(
+        (await rows(tasks))[0].id,
+        text.id,
+        const TextValue('3 km'),
+      );
+      await service.changeColumnType(number, ColumnType.quantity);
+      await service.setQuantityUnit(
+        (await columns(tasks))[1],
+        QuantityUnit.kilometer,
+      );
+      service.history.clear();
+
+      await service.changeColumnsType(
+        [text, (await columns(tasks))[1]],
+        ColumnType.quantity,
+        quantityUnit: QuantityUnit.meter,
+      );
+
+      final [fromText, fromKilometers, _] = await columns(tasks);
+      expect(fromText.type, ColumnType.quantity);
+      expect(fromText.quantityUnit, QuantityUnit.meter);
+      expect(await valuesOf(fromText), [const NumberValue(3000), null]);
+      expect(fromKilometers.quantityUnit, QuantityUnit.meter);
+      expect(await valuesOf(fromKilometers), [
+        const NumberValue(3000),
+        const NumberValue(5000),
+      ]);
+
+      await service.undo();
+      final [text2, kilometers, _] = await columns(tasks);
+      expect(text2.type, ColumnType.text);
+      expect(await valuesOf(text2), [
+        const TextValue('3 km'),
+        const TextValue('Maquette'),
+      ]);
+      expect(kilometers.quantityUnit, QuantityUnit.kilometer);
+      expect(await valuesOf(kilometers), [
+        const NumberValue(3),
+        const NumberValue(5),
+      ]);
+      expect(service.history.canUndo, isFalse);
+    });
+  });
+
   group('choisir l\'unité', () {
     test('chaque colonne convertit ses valeurs depuis son unité, et le tout '
         's\'annule d\'un coup', () async {

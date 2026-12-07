@@ -109,7 +109,8 @@ void main() {
       expect(await valuesOf('Tâche'), tasksAsText);
       expect(canUndo(tester), isFalse);
 
-      expect(panel, findsOne);
+      // The menu, and the types beside it.
+      expect(panel, findsNWidgets(2));
       await clickInPanel(tester, inPanel('Catégorie unique'));
       expect(question, findsNothing);
       expect((await book.column('Tâche')).type, ColumnType.singleCategory);

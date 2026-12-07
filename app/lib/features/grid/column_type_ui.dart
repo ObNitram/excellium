@@ -78,11 +78,14 @@ extension ColumnTypeUi on ColumnType {
 String columnTypeLabel(ColumnDef column, {FormulaUnit? formulaUnit}) =>
     switch (column) {
       ColumnDef(type: ColumnType.quantity, quantityUnit: final unit?) =>
-        '${ColumnType.quantity.label} (${unit.symbol})',
+        quantityTypeLabel(unit),
       ColumnDef(type: ColumnType.formula) when formulaUnit != null =>
         '${ColumnType.formula.label} (${formulaUnitLabel(formulaUnit)})',
       _ => column.type.label,
     };
+
+String quantityTypeLabel(QuantityUnit unit) =>
+    '${ColumnType.quantity.label} (${unit.symbol})';
 
 /// [columnTypeLabel], with what a Formula column gives as its formula is now.
 String watchedColumnTypeLabel(WidgetRef ref, ColumnDef column) =>
