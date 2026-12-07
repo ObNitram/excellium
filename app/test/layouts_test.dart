@@ -816,10 +816,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(backgroundOf(tester, 'Budget : 850'), AppColors.accentTint12);
-      expect(
-        backgroundOf(tester, 'Durée : 4\u00a0h'),
-        Colors.transparent,
-      );
+      expect(backgroundOf(tester, 'Durée : 4\u00a0h'), Colors.transparent);
       expect(backgroundOf(tester, 'Import CSV'), Colors.transparent);
       // The same column on another card is not selected.
       expect(backgroundOf(tester, 'Budget : 600'), Colors.transparent);
