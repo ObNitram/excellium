@@ -36,8 +36,10 @@ class CalendarPeriodState extends Notifier<CalendarPeriod> {
   final SheetId sheetId;
 
   @override
-  CalendarPeriod build() =>
-      (scale: CalendarScale.month, day: DateValue.fromDateTime(DateTime.now()));
+  CalendarPeriod build() => (
+    scale: CalendarScale.month,
+    day: DateValue.fromDateTime(ref.watch(clockProvider)()),
+  );
 
   /// By months or by weeks, according to the scale.
   void shift(int periods) => state = (
@@ -55,11 +57,13 @@ class CalendarPeriodState extends Notifier<CalendarPeriod> {
   void show(DateTime date) =>
       state = (scale: state.scale, day: DateValue.fromDateTime(date));
 
+  void showToday() => show(ref.read(clockProvider)());
+
   /// From a month to a week: the week of today if it is in that month, its
   /// first week otherwise.
   void setScale(CalendarScale scale) {
     if (scale == state.scale) return;
-    final today = DateValue.fromDateTime(DateTime.now());
+    final today = DateValue.fromDateTime(ref.read(clockProvider)());
     final showsMonthOfToday =
         state.day.date.year == today.date.year &&
         state.day.date.month == today.date.month;
@@ -114,6 +118,7 @@ class _CalendarViewState extends ConsumerState<CalendarView> {
       );
     }
     final period = ref.watch(calendarPeriodProvider(sheet.id));
+    final today = DateValue.fromDateTime(ref.watch(clockProvider)());
     final periodState = ref.read(calendarPeriodProvider(sheet.id).notifier);
     final columns = ref.watch(visibleColumnsProvider(sheet.id));
     final selection = ref.watch(selectionProvider);
@@ -273,7 +278,7 @@ class _CalendarViewState extends ConsumerState<CalendarView> {
                       BarButton(
                         label: 'Aujourd\'hui',
                         dropdown: false,
-                        onPressed: () => periodState.show(DateTime.now()),
+                        onPressed: periodState.showToday,
                       ),
                       const SizedBox(width: 12),
                       Segmented<CalendarScale>(
@@ -346,9 +351,14 @@ class _CalendarViewState extends ConsumerState<CalendarView> {
                       period.day.date.month,
                       1,
                     ),
+                    today: today,
                     content: calendar,
                   )
-                : CalendarWeek(monday: mondayOf(period.day), content: calendar),
+                : CalendarWeek(
+                    monday: mondayOf(period.day),
+                    today: today,
+                    content: calendar,
+                  ),
           ),
         ],
       ),

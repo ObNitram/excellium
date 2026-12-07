@@ -21,10 +21,12 @@ class CalendarMonth extends StatelessWidget {
   const CalendarMonth({
     super.key,
     required this.firstOfMonth,
+    required this.today,
     required this.content,
   });
 
   final DateValue firstOfMonth;
+  final DateValue today;
   final CalendarContent content;
 
   /// Lanes of a day at most; fewer if the window is too low.
@@ -39,7 +41,6 @@ class CalendarMonth extends StatelessWidget {
       DateTime.utc(firstOfMonth.date.year, firstOfMonth.date.month + 1, 0),
     );
     final weeks = lastOfMonth.date.difference(firstMonday.date).inDays ~/ 7 + 1;
-    final today = DateValue.fromDateTime(DateTime.now());
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,

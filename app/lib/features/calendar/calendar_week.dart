@@ -20,9 +20,15 @@ import 'calendar_week_row.dart';
 /// A block dropped in the hours starts at the quarter of an hour where its top
 /// lands; a bar dropped there only changes day.
 class CalendarWeek extends StatefulWidget {
-  const CalendarWeek({super.key, required this.monday, required this.content});
+  const CalendarWeek({
+    super.key,
+    required this.monday,
+    required this.today,
+    required this.content,
+  });
 
   final DateValue monday;
+  final DateValue today;
   final CalendarContent content;
 
   /// Lanes of the band at most: beyond, "+ N autres".
@@ -76,7 +82,6 @@ class _CalendarWeekState extends State<CalendarWeek> {
 
   @override
   Widget build(BuildContext context) {
-    final today = DateValue.fromDateTime(DateTime.now());
     final bandBars = weekBars(
       widget.content.items.where((item) => !item.placedAtItsTime),
       widget.monday,
@@ -104,7 +109,7 @@ class _CalendarWeekState extends State<CalendarWeek> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _header(today),
+          _header(widget.today),
           SizedBox(
             height: CalendarWeekRow.heightFor(bandSlots),
             child: Row(

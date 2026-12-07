@@ -32,14 +32,24 @@ void main() {
   CalendarPeriodState period() =>
       container.read(calendarPeriodProvider(book.tasks.id).notifier);
 
+  /// Outside December: going from December to the weeks shows its first week,
+  /// rather than the week of today.
+  DateTime today() => DateTime(2026, 11, 16);
+
   Future<void> openDecember(
     WidgetTester tester, {
     Size? size,
     List<Override> overrides = const [],
   }) async {
     container = size == null
-        ? await pumpApp(tester, book.store, overrides: overrides)
-        : await pumpApp(tester, book.store, size: size, overrides: overrides);
+        ? await pumpApp(tester, book.store, clock: today, overrides: overrides)
+        : await pumpApp(
+            tester,
+            book.store,
+            size: size,
+            clock: today,
+            overrides: overrides,
+          );
     await tester.tap(find.text('Tâches'));
     await tester.pumpAndSettle();
     await tester.tap(find.textContaining('Affichage : '));
