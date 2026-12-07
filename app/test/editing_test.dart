@@ -1110,6 +1110,31 @@ void main() {
       expect(find.byKey(const Key('popover-panel')), findsOneWidget);
     });
 
+    testWidgets('en n–n, après un clic sur une ligne, la saisie va toujours '
+        'dans le champ de recherche', (tester) async {
+      final column = await book.column('Responsable');
+      await book.service.configureReference(
+        column,
+        column.reference!.copyWith(cardinality: Cardinality.many),
+      );
+      await select(tester, 'I1');
+      await tester.tap(find.text('Rechercher dans Équipe'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(inPanel('Hugo Petit'), kind: PointerDeviceKind.mouse);
+      await tester.pumpAndSettle();
+
+      final search = find.descendant(
+        of: find.widgetWithText(TextField, 'Rechercher une ligne'),
+        matching: find.byType(EditableText),
+      );
+      expect(tester.widget<EditableText>(search).focusNode.hasFocus, isTrue);
+      tester.testTextInput.enterText('inès');
+      await tester.pumpAndSettle();
+      expect(inPanel('Camille Martin'), findsNothing);
+      expect(inPanel('Inès Moreau'), findsOne);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
+
     testWidgets('la loupe règle les colonnes de recherche', (tester) async {
       await select(tester, 'I3');
 
