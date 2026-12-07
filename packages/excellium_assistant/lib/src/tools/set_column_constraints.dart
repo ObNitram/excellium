@@ -5,6 +5,7 @@ import '../workbook_tool_context.dart';
 import 'cell_json.dart';
 import 'column_types.dart';
 import 'constraints_json.dart';
+import 'formula_rejection.dart';
 
 AssistantTool setColumnConstraints(
   WorkbookToolContext context,
@@ -21,8 +22,12 @@ AssistantTool setColumnConstraints(
       'that holds other values. unique: no two rows hold the same value '
       '(texts are compared without their capitals); not for boolean columns. '
       'minimum and maximum: for number, percent, quantity (in the unit of '
-      'the column), date and duration columns, written like a cell value. A '
-      'formula column has no constraint. Returns the number of cells of the '
+      'the column), date and duration columns; either a fixed "value", '
+      'written like a cell value, or a "formula" computed for each row, '
+      'written like that of a formula column: another column ("Début"), a '
+      'calculation ("Budget × 1,1") or "Aujourdhui()". A row for which the '
+      'formula gives nothing is not constrained by it. A formula column has '
+      'no constraint. Returns the number of cells of the '
       'sheet that break a constraint.',
   inputSchema: ToolSchema.object(
     properties: {
@@ -38,6 +43,12 @@ AssistantTool setColumnConstraints(
   run: (input) async {
     final column = await context.column(input.string('column_id'));
     final type = column.type;
+    final formulas = SheetFormulas(
+      engine: context.formulaEngine,
+      columns: await context.columns(column.sheetId),
+      rows: await context.rows(column.sheetId),
+      now: context.clock(),
+    );
     if (!type.acceptsConstraints) {
       throw ToolRejection(
         'Column "${column.label}" is ${aColumnOfType(type)}: its values are '
@@ -63,15 +74,31 @@ AssistantTool setColumnConstraints(
       final bound = source is Map
           ? ToolInput(source.cast<String, Object?>())
           : throw ToolRejection(
-              '"$property" must be an object with "value" and "severity".',
+              '"$property" must be an object with "value" or "formula", and '
+              '"severity".',
             );
-      final value = cellValueFromJson(bound['value'], column);
-      if (value == null) {
-        throw ToolRejection('"$property" needs a value.');
-      }
       final severity = _severity(bound, 'severity');
       if (severity == null) {
         throw ToolRejection('"$property" needs a severity.');
+      }
+      if (bound.optionalString('formula') case final formula?) {
+        final trimmed = formula.trim();
+        switch (computedBoundProblem(column, trimmed, formulas)) {
+          case ComputedBoundProblem(:final error?):
+            throw formulaRejection(error);
+          case ComputedBoundProblem(:final unitGiven?):
+            throw ToolRejection(
+              'The formula of "$property" gives ${_kindOf(unitGiven)} values, '
+              'which do not compare with the values of '
+              '${aColumnOfType(type)}.',
+            );
+          case _:
+            return ConstraintBound.computed(trimmed, severity);
+        }
+      }
+      final value = cellValueFromJson(bound['value'], column);
+      if (value == null) {
+        throw ToolRejection('"$property" needs a value or a formula.');
       }
       return ConstraintBound(value, severity);
     }
@@ -108,14 +135,24 @@ Map<String, Object?> _boundProperty(String description) => ToolSchema.object(
       '$description Leave it out to remove it. Its value is written like a '
       'cell of the column.',
   properties: {
-    'value': {'description': 'The bound, like a cell value.'},
+    'value': {'description': 'A fixed bound, like a cell value.'},
+    'formula': ToolSchema.string(
+      'Instead of "value": a formula computed for each row, without a '
+      'leading "=".',
+    ),
     'severity': ToolSchema.string(
       'Severity of this bound.',
       oneOf: [for (final severity in ConstraintSeverity.values) severity.name],
     ),
   },
-  required: ['value', 'severity'],
+  required: ['severity'],
 );
+
+String _kindOf(FormulaUnit unit) => switch (unit) {
+  FormulaUnit.number || FormulaUnit.percent => 'number',
+  FormulaUnit.date => 'date',
+  FormulaUnit.duration => 'duration',
+};
 
 ConstraintSeverity? _severity(ToolInput input, String property) {
   final name = input.optionalString(property);

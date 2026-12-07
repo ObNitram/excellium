@@ -117,13 +117,17 @@ final class SheetFormulas {
         error: FormulaError(FormulaErrorCode.cyclic),
       );
     }
-    final outcome = engine.evaluate(
-      column.formula,
-      _Scope(this, _nonEmptyRows),
-    );
+    final result = evaluateForEachRow(column.formula);
     _resolving.remove(columnId);
+    _cache[columnId] = result;
+    return result;
+  }
 
-    final result = switch (outcome) {
+  /// [source] computed like the formula of a Formula column: one value per
+  /// non-empty row.
+  FormulaColumnValues evaluateForEachRow(String source) {
+    final outcome = engine.evaluate(source, _Scope(this, _nonEmptyRows));
+    return switch (outcome) {
       FormulaEmpty() => const FormulaColumnValues(),
       FormulaFailure(:final error) => FormulaColumnValues(error: error),
       FormulaColumn(:final values, :final unit) => FormulaColumnValues(
@@ -144,8 +148,6 @@ final class SheetFormulas {
         error: FormulaError(FormulaErrorCode.multipleNotCombinable),
       ),
     };
-    _cache[columnId] = result;
-    return result;
   }
 
   /// `null` unless [column] is a Formula column that can be computed.

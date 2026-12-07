@@ -2,12 +2,16 @@ import 'package:excellium_core/excellium_core.dart';
 
 import 'cell_json.dart';
 
-/// `{"not_empty": "error", "minimum": {"value": 0, "severity": "warning"}}`;
-/// empty without any constraint.
+/// `{"not_empty": "error", "minimum": {"value": 0, "severity": "warning"},
+/// "maximum": {"formula": "Budget", "severity": "error"}}`; empty without any
+/// constraint.
 Map<String, Object?> constraintsToJson(ColumnDef column) {
   final constraints = column.constraints;
   Map<String, Object?> bound(ConstraintBound bound) => {
-    'value': cellValueToJson(bound.value, column.type),
+    if (bound.formula case final formula?)
+      'formula': formula
+    else
+      'value': cellValueToJson(bound.value, column.type),
     'severity': bound.severity.name,
   };
   return {
@@ -23,6 +27,10 @@ Map<String, Object?> constraintsToJson(ColumnDef column) {
 String constraintRefusalMessage(ConstraintViolation violation) {
   final column = violation.column;
   final name = '"${column.label}"';
+  final computedBy = switch (violation.boundFormula) {
+    final formula? => ', computed by the formula "$formula" for this row',
+    null => '',
+  };
   Object? bound() => cellValueToJson(violation.bound, column.type);
   return switch (violation.kind) {
     ConstraintKind.notEmpty =>
@@ -33,10 +41,10 @@ String constraintRefusalMessage(ConstraintViolation violation) {
           '${violation.rowWithSameValue!.position + 1} already holds this '
           'value.',
     ConstraintKind.minimum =>
-      'Column $name has an error-level minimum of ${jsonEncodable(bound()!)}: '
-          'smaller values are refused.',
+      'Column $name has an error-level minimum of ${jsonEncodable(bound()!)}'
+          '$computedBy: smaller values are refused.',
     ConstraintKind.maximum =>
-      'Column $name has an error-level maximum of ${jsonEncodable(bound()!)}: '
-          'larger values are refused.',
+      'Column $name has an error-level maximum of ${jsonEncodable(bound()!)}'
+          '$computedBy: larger values are refused.',
   };
 }

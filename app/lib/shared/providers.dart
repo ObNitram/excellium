@@ -24,6 +24,7 @@ final workbookServiceProvider = Provider<WorkbookService>(
   (ref) => WorkbookService(
     ref.watch(storeProvider),
     formulaEngine: ref.watch(formulaEngineProvider),
+    clock: ref.watch(clockProvider),
     history: UndoHistory(
       ref.watch(storeProvider),
       clock: ref.watch(clockProvider),

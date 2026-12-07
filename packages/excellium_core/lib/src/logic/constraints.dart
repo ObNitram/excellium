@@ -6,7 +6,9 @@ import '../model/column.dart';
 import '../model/column_constraints.dart';
 import '../model/ids.dart';
 import '../model/row.dart';
+import '../ports/formula.dart';
 import 'cell_input.dart';
+import 'formulas.dart';
 
 enum ConstraintKind { notEmpty, unique, minimum, maximum }
 
@@ -18,6 +20,7 @@ final class ConstraintViolation {
     required this.kind,
     required this.severity,
     this.bound,
+    this.boundFormula,
     this.rowWithSameValue,
   });
 
@@ -25,8 +28,12 @@ final class ConstraintViolation {
   final ConstraintKind kind;
   final ConstraintSeverity severity;
 
-  /// The minimum or the maximum that is crossed.
+  /// The minimum or the maximum that is crossed; for a computed bound, what
+  /// its formula gives for the row.
   final CellValue? bound;
+
+  /// The formula of a computed bound, without the leading `=`.
+  final String? boundFormula;
 
   /// For [ConstraintKind.unique]: the first other row that holds the value.
   final SheetRow? rowWithSameValue;
@@ -38,6 +45,7 @@ final class ConstraintViolation {
       other.kind == kind &&
       other.severity == severity &&
       other.bound == bound &&
+      other.boundFormula == boundFormula &&
       other.rowWithSameValue?.id == rowWithSameValue?.id &&
       other.rowWithSameValue?.position == rowWithSameValue?.position;
 
@@ -47,6 +55,7 @@ final class ConstraintViolation {
     kind,
     severity,
     bound,
+    boundFormula,
     rowWithSameValue?.id,
     rowWithSameValue?.position,
   );
@@ -145,10 +154,14 @@ ConstraintSeverity? worstSeverity(Iterable<ConstraintViolation> violations) {
 }
 
 /// Every constraint broken in [rows], the rows of the sheet of [columns].
+/// [formulas], over the same rows, computes the bounds written as a formula;
+/// without it, they constrain nothing.
 SheetConstraintViolations sheetConstraintViolations(
   Iterable<ColumnDef> columns,
-  List<SheetRow> rows,
-) {
+  List<SheetRow> rows, {
+  SheetFormulas? formulas,
+}) {
+  final bounds = _BoundValues(formulas);
   final byCell = <(RowId, ColumnId), List<ConstraintViolation>>{};
   for (final column in columns) {
     if (column.constraints.isEmpty || !column.type.acceptsConstraints) {
@@ -163,6 +176,7 @@ SheetConstraintViolations sheetConstraintViolations(
         row,
         row[column.id],
         rowsWithSameValue: (key) => rowsByUniqueKey[key] ?? const [],
+        bounds: bounds,
       );
       if (violations.isNotEmpty) byCell[(row.id, column.id)] = violations;
     }
@@ -174,29 +188,44 @@ SheetConstraintViolations sheetConstraintViolations(
 /// [row], or `null` if it may be written. Warnings never refuse a value.
 ///
 /// [sheetRows] are the rows of the sheet, needed only by a unique constraint
-/// at error level (see [ColumnConstraints.refusesDuplicates]); [row] among
-/// them is ignored.
+/// or a computed bound at error level (see
+/// [ColumnConstraints.needsSheetRowsToRefuse]); [row] among them is replaced
+/// by its new value. [formulasOver] computes the formulas of the sheet over
+/// the rows it is given; without it, a computed bound refuses nothing.
 ConstraintViolation? constraintRefusingValue(
   ColumnDef column,
   SheetRow row,
   CellValue? value, {
   Iterable<SheetRow> sheetRows = const [],
+  SheetFormulas Function(List<SheetRow> rows)? formulasOver,
 }) {
   if (!column.type.acceptsConstraints) return null;
   final constraints = column.constraints;
   if (!constraints.refusesAnything) return null;
+  final filled = row.withCell(column.id, value);
   final otherRows = [
     for (final other in sheetRows)
       if (other.id != row.id) other,
   ];
   final violations = _violationsOfCell(
     column,
-    row.withCell(column.id, value),
+    filled,
     value,
     rowsWithSameValue: (key) => [
       for (final other in otherRows)
         if (_uniqueKey(other[column.id]) == key) other,
     ],
+    // A bound may read the value itself, through the column it cites or a
+    // calculation on the whole column.
+    bounds: _BoundValues(
+      constraints.refusesByComputedBound
+          ? formulasOver?.call([
+              for (final other in sheetRows)
+                other.id == row.id ? filled : other,
+              if (!sheetRows.any((other) => other.id == row.id)) filled,
+            ])
+          : null,
+    ),
   );
   for (final violation in violations) {
     if (violation.severity == ConstraintSeverity.error) return violation;
@@ -213,7 +242,109 @@ extension ErrorLevelConstraints on ColumnConstraints {
   ].contains(ConstraintSeverity.error);
 
   bool get refusesDuplicates => unique == ConstraintSeverity.error;
+
+  bool get refusesByComputedBound => [minimum, maximum].any(
+    (bound) =>
+        bound?.formula != null && bound!.severity == ConstraintSeverity.error,
+  );
+
+  bool get needsSheetRowsToRefuse =>
+      refusesDuplicates || refusesByComputedBound;
+
+  bool get hasComputedBound =>
+      minimum?.formula != null || maximum?.formula != null;
 }
+
+/// Why the formula of a computed bound constrains nothing: it does not read or
+/// cannot be computed ([error]), or it gives values of another kind than the
+/// column ([unitGiven]: a date for a column of numbers).
+final class ComputedBoundProblem {
+  const ComputedBoundProblem.formulaError(FormulaError this.error)
+    : unitGiven = null;
+
+  const ComputedBoundProblem.wrongUnit(FormulaUnit this.unitGiven)
+    : error = null;
+
+  final FormulaError? error;
+  final FormulaUnit? unitGiven;
+}
+
+/// `null` when [formula] gives, row by row, values that a bound of [column]
+/// can be compared with. [formulas] is computed over the rows of its sheet.
+ComputedBoundProblem? computedBoundProblem(
+  ColumnDef column,
+  String formula,
+  SheetFormulas formulas,
+) {
+  if (formula.trim().isEmpty) {
+    return const ComputedBoundProblem.formulaError(
+      FormulaError(FormulaErrorCode.incomplete),
+    );
+  }
+  final computed = formulas.evaluateForEachRow(formula);
+  if (computed.error case final error?) {
+    return ComputedBoundProblem.formulaError(error);
+  }
+  return _unitSuits(computed.unit, column.type)
+      ? null
+      : ComputedBoundProblem.wrongUnit(computed.unit);
+}
+
+bool _unitSuits(FormulaUnit unit, ColumnType type) => switch (type) {
+  ColumnType.number || ColumnType.percent || ColumnType.quantity =>
+    unit == FormulaUnit.number || unit == FormulaUnit.percent,
+  ColumnType.date => unit == FormulaUnit.date,
+  ColumnType.duration => unit == FormulaUnit.duration,
+  _ => false,
+};
+
+/// The values of the bounds of a sheet, each computed bound evaluated once for
+/// all the rows. Values are compared as the formula engine counts them: dates
+/// in days, durations in hours.
+final class _BoundValues {
+  _BoundValues(this._formulas);
+
+  final SheetFormulas? _formulas;
+  final Map<String, FormulaColumnValues?> _computedBySource = {};
+
+  /// `null` when the bound gives nothing for [row].
+  ({double number, CellValue shown})? of(
+    ColumnDef column,
+    ConstraintBound bound,
+    SheetRow row,
+  ) {
+    if (bound.value case final value?) {
+      final number = _asNumber(value);
+      return number == null ? null : (number: number, shown: value);
+    }
+    final computed = _computed(column, bound.formula!);
+    final number = computed?.values[row.id];
+    if (computed == null || number == null) return null;
+    final shown = formulaAsCell(number, computed.unit)?.value;
+    return shown == null ? null : (number: number, shown: shown);
+  }
+
+  FormulaColumnValues? _computed(ColumnDef column, String formula) {
+    final formulas = _formulas;
+    if (formulas == null) return null;
+    return _computedBySource.putIfAbsent(formula, () {
+      final computed = formulas.evaluateForEachRow(formula);
+      return computed.hasError || !_unitSuits(computed.unit, column.type)
+          ? null
+          : computed;
+    });
+  }
+}
+
+/// As the formula engine counts it.
+double? _asNumber(CellValue value) => switch (value) {
+  NumberValue(:final number) => number,
+  DateValue(:final date) =>
+    date.millisecondsSinceEpoch / Duration.millisecondsPerDay,
+  DurationValue(:final duration) =>
+    duration.inMicroseconds / Duration.microsecondsPerHour,
+  _ => null,
+};
 
 /// [rowsWithSameValue] gives, for the unique key of [value], the rows that
 /// hold it, [row] included or not.
@@ -222,6 +353,7 @@ List<ConstraintViolation> _violationsOfCell(
   SheetRow row,
   CellValue? value, {
   required List<SheetRow> Function(Object key) rowsWithSameValue,
+  required _BoundValues bounds,
 }) {
   final constraints = column.constraints;
   final violations = <ConstraintViolation>[];
@@ -257,26 +389,26 @@ List<ConstraintViolation> _violationsOfCell(
       );
     }
   }
-  if (column.type.acceptsBoundConstraints) {
-    final minimum = constraints.minimum;
-    if (minimum != null && (_compare(value, minimum.value) ?? 0) < 0) {
+  final number = _asNumber(value);
+  if (column.type.acceptsBoundConstraints && number != null) {
+    for (final (kind, bound) in [
+      (ConstraintKind.minimum, constraints.minimum),
+      (ConstraintKind.maximum, constraints.maximum),
+    ]) {
+      if (bound == null) continue;
+      final limit = bounds.of(column, bound, row);
+      if (limit == null) continue;
+      final crossed = kind == ConstraintKind.minimum
+          ? number < limit.number
+          : number > limit.number;
+      if (!crossed) continue;
       violations.add(
         ConstraintViolation(
           column: column,
-          kind: ConstraintKind.minimum,
-          severity: minimum.severity,
-          bound: minimum.value,
-        ),
-      );
-    }
-    final maximum = constraints.maximum;
-    if (maximum != null && (_compare(value, maximum.value) ?? 0) > 0) {
-      violations.add(
-        ConstraintViolation(
-          column: column,
-          kind: ConstraintKind.maximum,
-          severity: maximum.severity,
-          bound: maximum.value,
+          kind: kind,
+          severity: bound.severity,
+          bound: limit.shown,
+          boundFormula: bound.formula,
         ),
       );
     }
@@ -302,16 +434,4 @@ Object? _uniqueKey(CellValue? value) => switch (value) {
   null => null,
   TextValue(:final text) => text.trim().toLowerCase(),
   _ => value,
-};
-
-/// Negative when [value] comes before [bound]; `null` when they do not
-/// compare (a value of another type).
-int? _compare(CellValue value, CellValue bound) => switch ((value, bound)) {
-  (NumberValue(number: final a), NumberValue(number: final b)) => a.compareTo(
-    b,
-  ),
-  (DateValue(date: final a), DateValue(date: final b)) => a.compareTo(b),
-  (DurationValue(duration: final a), DurationValue(duration: final b)) =>
-    a.compareTo(b),
-  _ => null,
 };

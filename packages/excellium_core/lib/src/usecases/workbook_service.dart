@@ -21,17 +21,21 @@ import 'workbook_exchange.dart';
 /// the repositories directly for these actions.
 final class WorkbookService {
   /// Without [formulaEngine], renaming a column leaves the formulas that cite
-  /// it as they are.
+  /// it as they are, and the bounds of the constraints written as a formula
+  /// refuse nothing. [clock] is what `Aujourdhui()` reads in those bounds.
   WorkbookService(
     ExcelliumStore store, {
     UndoHistory? history,
     this._formulaEngine,
+    DateTime Function()? clock,
   }) : _store = store,
-       history = history ?? UndoHistory(store);
+       history = history ?? UndoHistory(store),
+       _clock = clock ?? DateTime.now;
 
   final ExcelliumStore _store;
   final UndoHistory history;
   final FormulaEngine? _formulaEngine;
+  final DateTime Function() _clock;
 
   /// An action that calls another one is recorded only once.
   int _nestedChangeDepth = 0;
@@ -374,7 +378,13 @@ final class WorkbookService {
       // Like a cell typed in an empty row: the columns left empty are not
       // refused, they are pointed out.
       for (final MapEntry(key: columnId, :value) in values.entries) {
-        _refuseBrokenConstraint(columns[columnId]!, filled, value, rows);
+        _refuseBrokenConstraint(
+          columns[columnId]!,
+          filled,
+          value,
+          sheetRows: rows,
+          sheetColumns: columns.values.toList(),
+        );
       }
       target ??= await _store.rows.addRow(sheetId);
       for (final MapEntry(key: columnId, :value) in values.entries) {
@@ -520,8 +530,8 @@ final class WorkbookService {
 
   /// An empty name restores the letter. If the name is unchanged, the history
   /// is left untouched.
-  /// The formulas, group calcs and calc cells of the sheet that cite the
-  /// column take its new name.
+  /// The formulas, group calcs, calc cells and computed bounds of the sheet
+  /// that cite the column take its new name.
   Future<void> renameColumn(ColumnDef column, String name) async {
     final trimmed = name.trim();
     if (trimmed == column.name) return;
@@ -548,6 +558,7 @@ final class WorkbookService {
         for (final other in await _store.columns.getColumns(column.sheetId)) {
           final updated = other.copyWith(
             formula: renamed(other.formula),
+            constraints: other.constraints.withFormulasRewritten(renamed),
             groupCalc: renamedCalc(other.groupCalc),
             calcCells: {
               for (final MapEntry(:key, :value) in other.calcCells.entries)
@@ -994,29 +1005,45 @@ final class WorkbookService {
     // The copy of the caller is enough to tell that the column refuses
     // nothing, which is the usual case.
     if (!column.constraints.refusesAnything) return;
-    final stored = await _storedColumn(column);
+    final sheetColumns = await _store.columns.getColumns(column.sheetId);
+    final stored = sheetColumns.firstWhere(
+      (other) => other.id == column.id,
+      orElse: () => column,
+    );
     _refuseBrokenConstraint(
       stored,
       row,
       value,
-      stored.constraints.refusesDuplicates
+      sheetRows: stored.constraints.needsSheetRowsToRefuse
           ? await _store.rows.getRows(stored.sheetId)
           : const [],
+      sheetColumns: sheetColumns,
     );
   }
 
-  /// [sheetRows] are needed only to refuse duplicates.
-  static void _refuseBrokenConstraint(
+  /// [sheetRows] are needed only to refuse duplicates, or a value out of a
+  /// computed bound; [sheetColumns] only for the latter.
+  void _refuseBrokenConstraint(
     ColumnDef column,
     SheetRow row,
-    CellValue? value,
-    List<SheetRow> sheetRows,
-  ) {
+    CellValue? value, {
+    required List<SheetRow> sheetRows,
+    required List<ColumnDef> sheetColumns,
+  }) {
+    final engine = _formulaEngine;
     final violation = constraintRefusingValue(
       column,
       row,
       value,
       sheetRows: sheetRows,
+      formulasOver: engine == null
+          ? null
+          : (rows) => SheetFormulas(
+              engine: engine,
+              columns: sheetColumns,
+              rows: rows,
+              now: _clock(),
+            ),
     );
     if (violation != null) {
       throw ConstraintRefusalException(

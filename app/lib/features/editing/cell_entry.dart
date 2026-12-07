@@ -155,22 +155,11 @@ class CellEntry extends Notifier<CellEntryRefusal?> {
     field.requestFocus();
   }
 
-  /// Judged from the rows on screen, so as not to wait for the store.
-  bool _refusedByConstraint(SelectedCell cell, CellValue? value) {
-    if (value == cell.row[cell.column.id]) return false;
-    final constraints = cell.column.constraints;
-    if (!constraints.refusesAnything) return false;
-    final sheetRows = constraints.refusesDuplicates
-        ? ref.read(rowsProvider(cell.row.sheetId)).value ?? const <SheetRow>[]
-        : const <SheetRow>[];
-    return constraintRefusingValue(
-          cell.column,
-          cell.row,
-          value,
-          sheetRows: sheetRows,
-        ) !=
-        null;
-  }
+  bool _refusedByConstraint(SelectedCell cell, CellValue? value) =>
+      ref.read(pendingSavesProvider.notifier).refusalOf(cell.row, {
+        cell.column: value,
+      }) !=
+      null;
 
   /// Selects the cell next to [from] [towards], among the rows and the columns
   /// that the grid displays, ready for input, and brings it into view. Returns

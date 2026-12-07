@@ -172,7 +172,8 @@ Map<String, Object?> _encodeColumn(ColumnDef column) => {
     'constraints': _encodeConstraints(column.constraints),
 };
 
-/// `{"notEmpty": "error", "minimum": {"value": {…}, "severity": "warning"}}`
+/// `{"notEmpty": "error", "minimum": {"value": {…}, "severity": "warning"},
+/// "maximum": {"formula": "Budget × 1,1", "severity": "error"}}`
 Map<String, Object?> _encodeConstraints(ColumnConstraints constraints) => {
   if (constraints.notEmpty case final severity?) 'notEmpty': severity.name,
   if (constraints.unique case final severity?) 'unique': severity.name,
@@ -180,11 +181,17 @@ Map<String, Object?> _encodeConstraints(ColumnConstraints constraints) => {
   if (constraints.maximum case final bound?) 'maximum': ?_encodeBound(bound),
 };
 
-Map<String, Object?>? _encodeBound(ConstraintBound bound) =>
-    switch (_encodeValue(bound.value)) {
-      final value? => {'value': value, 'severity': bound.severity.name},
-      null => null,
-    };
+Map<String, Object?>? _encodeBound(ConstraintBound bound) => switch (bound) {
+  ConstraintBound(:final formula?) => {
+    'formula': formula,
+    'severity': bound.severity.name,
+  },
+  ConstraintBound(:final value?) => switch (_encodeValue(value)) {
+    final encoded? => {'value': encoded, 'severity': bound.severity.name},
+    null => null,
+  },
+  _ => null,
+};
 
 Map<String, Object?> _encodeRow(SheetRow row, _ByColumn byColumn) {
   final cells = {
@@ -381,11 +388,14 @@ ColumnConstraints _decodeConstraints(Object? source) {
       ConstraintSeverity.values.asNameMap()[name];
   ConstraintBound? bound(Object? source) {
     if (source is! Map<String, Object?>) return null;
-    final value = _decodeValue(source['value']);
     final level = severity(source['severity']);
-    return value == null || level == null
-        ? null
-        : ConstraintBound(value, level);
+    if (level == null) return null;
+    if (source['formula'] case final String formula
+        when formula.trim().isNotEmpty) {
+      return ConstraintBound.computed(formula, level);
+    }
+    final value = _decodeValue(source['value']);
+    return value == null ? null : ConstraintBound(value, level);
   }
 
   return ColumnConstraints(

@@ -8,26 +8,48 @@ import 'quantity_unit.dart';
 /// is entered.
 enum ConstraintSeverity { warning, error }
 
-/// A minimum or a maximum, in the type of its column: a number for a Number,
-/// Percent or Quantity column (in the unit of the column), a date, a duration.
+/// A minimum or a maximum: a fixed value, or a formula computed for each row.
 @immutable
 final class ConstraintBound {
-  const ConstraintBound(this.value, this.severity);
+  /// [value] is in the type of the column: a number for a Number, Percent or
+  /// Quantity column (in the unit of the column), a date, a duration.
+  const ConstraintBound(CellValue this.value, this.severity) : formula = null;
 
-  final CellValue value;
+  /// [formula] is written like that of a Formula column, without the leading
+  /// `=`: another column (`Début`), a calculation (`Budget × 1,1`), or a value
+  /// of the day (`Aujourdhui()`). A row for which it gives nothing (an empty
+  /// cell cited, a formula in error) is not constrained by it.
+  const ConstraintBound.computed(String this.formula, this.severity)
+    : value = null;
+
+  /// `null` for a computed bound.
+  final CellValue? value;
+
+  /// `null` for a fixed bound.
+  final String? formula;
+
   final ConstraintSeverity severity;
+
+  ConstraintBound withSeverity(ConstraintSeverity severity) =>
+      switch (formula) {
+        final formula? => ConstraintBound.computed(formula, severity),
+        null => ConstraintBound(value!, severity),
+      };
 
   @override
   bool operator ==(Object other) =>
       other is ConstraintBound &&
       other.value == value &&
+      other.formula == formula &&
       other.severity == severity;
 
   @override
-  int get hashCode => Object.hash(value, severity);
+  int get hashCode => Object.hash(value, formula, severity);
 
   @override
-  String toString() => 'ConstraintBound($value, ${severity.name})';
+  String toString() =>
+      'ConstraintBound(${formula == null ? value : '=$formula'}, '
+      '${severity.name})';
 }
 
 /// What the values of a column must respect. A `null` constraint is off.
@@ -97,8 +119,10 @@ final class ColumnConstraints {
     maximum: bound,
   );
 
-  /// Bounds that make no sense in [type] (a number in a Date column) are
-  /// dropped; the other constraints stay.
+  /// Fixed bounds that make no sense in [type] (a number in a Date column) are
+  /// dropped, and so are all the bounds of a type that has none; the other
+  /// constraints stay. A computed bound whose result does not suit [type] stays
+  /// written, and constrains nothing.
   ColumnConstraints keptOnBecoming(ColumnType type) => ColumnConstraints(
     notEmpty: notEmpty,
     unique: unique,
@@ -109,11 +133,33 @@ final class ColumnConstraints {
   static ConstraintBound? _boundFitting(
     ConstraintBound? bound,
     ColumnType type,
-  ) => bound != null && type.acceptsBoundConstraints && bound.value.fits(type)
-      ? bound
-      : null;
+  ) => switch (bound) {
+    _ when !type.acceptsBoundConstraints => null,
+    ConstraintBound(formula: _?) => bound,
+    ConstraintBound(value: final value?) when value.fits(type) => bound,
+    _ => null,
+  };
 
-  /// For a Quantity column whose numbers are converted from [from] to [to].
+  /// With the formulas of the computed bounds rewritten by [rewrite]: when a
+  /// column they cite is renamed.
+  ColumnConstraints withFormulasRewritten(
+    String Function(String formula) rewrite,
+  ) {
+    ConstraintBound? rewritten(ConstraintBound? bound) => switch (bound) {
+      ConstraintBound(formula: final formula?, :final severity) =>
+        ConstraintBound.computed(rewrite(formula), severity),
+      _ => bound,
+    };
+    return ColumnConstraints(
+      notEmpty: notEmpty,
+      unique: unique,
+      minimum: rewritten(minimum),
+      maximum: rewritten(maximum),
+    );
+  }
+
+  /// For a Quantity column whose numbers are converted from [from] to [to]. A
+  /// computed bound reads its own columns, and stays as it is.
   ColumnConstraints withBoundsConverted(QuantityUnit from, QuantityUnit to) {
     ConstraintBound? converted(ConstraintBound? bound) => switch (bound) {
       ConstraintBound(value: NumberValue(:final number), :final severity) =>

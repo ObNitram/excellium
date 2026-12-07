@@ -171,7 +171,8 @@ String? encodeColumnConstraints(ColumnConstraints constraints) =>
       });
 
 Map<String, Object?> _encodeBound(ConstraintBound bound) => {
-  'value': encodeCellValue(bound.value),
+  'formula': ?bound.formula,
+  if (bound.value case final value?) 'value': encodeCellValue(value),
   'severity': bound.severity.name,
 };
 
@@ -184,12 +185,14 @@ ColumnConstraints decodeColumnConstraints(String? source) {
       ConstraintSeverity.values.asNameMap()[name];
   ConstraintBound? bound(Object? source) {
     if (source is! Map<String, Object?>) return null;
+    final level = severity(source['severity']);
+    if (level == null) return null;
+    if (source['formula'] case final String formula) {
+      return ConstraintBound.computed(formula, level);
+    }
     final encodedValue = source['value'];
     final value = encodedValue is String ? decodeCellValue(encodedValue) : null;
-    final level = severity(source['severity']);
-    return value == null || level == null
-        ? null
-        : ConstraintBound(value, level);
+    return value == null ? null : ConstraintBound(value, level);
   }
 
   return ColumnConstraints(

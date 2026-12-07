@@ -105,7 +105,7 @@ class PendingSaves extends Notifier<List<PendingSave>> {
       return ref.read(workbookServiceProvider).enterText(row, column, text);
     }
     // Refused before it shows, rather than shown then taken back.
-    if (_refusal(row, {column: input.value}) case final refusal?) {
+    if (refusalOf(row, {column: input.value}) case final refusal?) {
       return RefusedByConstraint(refusal.violation);
     }
     return _showWhileSaving(
@@ -167,7 +167,7 @@ class PendingSaves extends Notifier<List<PendingSave>> {
     Future<void> Function() write,
   ) async {
     final refusals = ref.read(refusedCellWriteProvider.notifier);
-    if (_refusal(row, values) case final refusal?) {
+    if (refusalOf(row, values) case final refusal?) {
       refusals.report(refusal);
       return;
     }
@@ -179,17 +179,15 @@ class PendingSaves extends Notifier<List<PendingSave>> {
     }
   }
 
-  /// What the service would refuse, judged from the rows on screen.
-  ConstraintRefusalException? _refusal(
+  /// What the service would refuse, judged from the rows on screen, so as
+  /// not to wait for the store.
+  ConstraintRefusalException? refusalOf(
     SheetRow row,
     Map<ColumnDef, CellValue?> values,
   ) {
-    final columns = {
-      for (final column
-          in ref.read(columnsProvider(row.sheetId)).value ??
-              const <ColumnDef>[])
-        column.id: column,
-    };
+    final sheetColumns =
+        ref.read(columnsProvider(row.sheetId)).value ?? const <ColumnDef>[];
+    final columns = {for (final column in sheetColumns) column.id: column};
     var filled = row;
     for (final MapEntry(key: column, :value) in values.entries) {
       filled = filled.withCell(column.id, value);
@@ -202,15 +200,35 @@ class PendingSaves extends Notifier<List<PendingSave>> {
         column,
         filled,
         value,
-        sheetRows: column.constraints.refusesDuplicates
-            ? ref.read(rowsProvider(row.sheetId)).value ?? const []
+        sheetRows: column.constraints.needsSheetRowsToRefuse
+            ? _rowsOnScreen(row.sheetId)
             : const [],
+        formulasOver: (rows) => SheetFormulas(
+          engine: ref.read(formulaEngineProvider),
+          columns: sheetColumns,
+          rows: rows,
+          now: ref.read(clockProvider)(),
+        ),
       );
       if (violation != null) {
         return ConstraintRefusalException(filled, violation);
       }
     }
     return null;
+  }
+
+  /// What [rowsProvider] gives, which this provider cannot read: it depends
+  /// on it.
+  List<SheetRow> _rowsOnScreen(SheetId sheetId) {
+    final pending = [
+      for (final save in state)
+        if (save.sheetId == sheetId) save,
+    ];
+    return [
+      for (final row
+          in ref.read(storedRowsProvider(sheetId)).value ?? const <SheetRow>[])
+        _withPendingValues(row, pending),
+    ];
   }
 
   /// [values] are shown in the rows of the sheet of [row] until the store
@@ -295,7 +313,16 @@ final constraintViolationsProvider =
         return SheetConstraintViolations.none;
       }
       final rows = ref.watch(rowsProvider(sheetId)).value ?? const [];
-      return sheetConstraintViolations(columns, rows);
+      final computesBounds = columns.any(
+        (column) => column.constraints.hasComputedBound,
+      );
+      return sheetConstraintViolations(
+        columns,
+        rows,
+        formulas: computesBounds
+            ? ref.watch(sheetFormulasProvider(sheetId))
+            : null,
+      );
     });
 
 /// For displaying a row where it is referenced.

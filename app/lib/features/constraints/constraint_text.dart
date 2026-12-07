@@ -12,20 +12,15 @@ String severityLabel(ConstraintSeverity severity) => switch (severity) {
 String constraintRefusalText(ConstraintViolation violation) {
   final column = '« ${columnTitle(violation.column)} »';
   final noun = _valueNoun(violation.column.type);
-  final bound = _bound(violation);
-  final isDate = violation.column.type == ColumnType.date;
   return switch (violation.kind) {
     ConstraintKind.notEmpty =>
       'La colonne $column est obligatoire : la cellule ne peut pas être vidée.',
     ConstraintKind.unique =>
       'La colonne $column n\'accepte pas de doublon : la ligne '
           '${_rowNumber(violation)} contient déjà cette valeur.',
-    ConstraintKind.minimum =>
-      'La colonne $column n\'accepte pas de $noun '
-          '${isDate ? 'antérieure au' : 'inférieure à'} $bound.',
-    ConstraintKind.maximum =>
-      'La colonne $column n\'accepte pas de $noun '
-          '${isDate ? 'postérieure au' : 'supérieure à'} $bound.',
+    ConstraintKind.minimum || ConstraintKind.maximum =>
+      'La colonne $column n\'accepte pas de $noun ${_comparison(violation)} '
+          '${_boundText(violation)}.',
   };
 }
 
@@ -38,16 +33,15 @@ String cellViolationsText(List<ConstraintViolation> violations) => [
 
 String _problem(ConstraintViolation violation) {
   final noun = _valueNoun(violation.column.type);
-  final bound = _bound(violation);
-  final isDate = violation.column.type == ColumnType.date;
+  final adjective = _adjective(violation);
   return switch (violation.kind) {
     ConstraintKind.notEmpty => 'cellule obligatoire, à remplir.',
     ConstraintKind.unique =>
       'doublon, la ligne ${_rowNumber(violation)} contient la même valeur.',
     ConstraintKind.minimum =>
-      '$noun ${isDate ? 'antérieure' : 'inférieure'} au minimum, $bound.',
+      '$noun $adjective au minimum, ${_boundText(violation)}.',
     ConstraintKind.maximum =>
-      '$noun ${isDate ? 'postérieure' : 'supérieure'} au maximum, $bound.',
+      '$noun $adjective au maximum, ${_boundText(violation)}.',
   };
 }
 
@@ -57,11 +51,38 @@ String _valueNoun(ColumnType type) => switch (type) {
   _ => 'valeur',
 };
 
+String _adjective(ConstraintViolation violation) => switch ((
+  violation.column.type == ColumnType.date,
+  violation.kind == ConstraintKind.minimum,
+)) {
+  (true, true) => 'antérieure',
+  (true, false) => 'postérieure',
+  (false, true) => 'inférieure',
+  (false, false) => 'supérieure',
+};
+
+/// "inférieure à", "postérieure au" before a fixed date, "antérieure à" before
+/// a computed one.
+String _comparison(ConstraintViolation violation) {
+  final beforeFixedDate =
+      violation.column.type == ColumnType.date &&
+      violation.boundFormula == null;
+  return '${_adjective(violation)} ${beforeFixedDate ? 'au' : 'à'}';
+}
+
+/// "0", "01/01/2026", "=Budget × 1,1, ici 1 320", "=Début, ici le
+/// 04/12/2026".
+String _boundText(ConstraintViolation violation) {
+  final value = formatCell(
+    violation.bound,
+    violation.column.type,
+    quantityUnit: violation.column.quantityUnit,
+  );
+  final formula = violation.boundFormula;
+  if (formula == null) return value;
+  final article = violation.column.type == ColumnType.date ? 'le ' : '';
+  return '$calcPrefix$formula, ici $article$value';
+}
+
 int _rowNumber(ConstraintViolation violation) =>
     (violation.rowWithSameValue?.position ?? 0) + 1;
-
-String _bound(ConstraintViolation violation) => formatCell(
-  violation.bound,
-  violation.column.type,
-  quantityUnit: violation.column.quantityUnit,
-);
