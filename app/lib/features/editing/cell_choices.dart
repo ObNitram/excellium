@@ -1,183 +1,571 @@
+import 'dart:math' as math;
+
 import 'package:excellium_core/excellium_core.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show ProviderListenable;
 import 'package:material_ui/material_ui.dart';
 
+import '../../app/theme.dart';
 import '../../shared/app_icons.dart';
-import '../../shared/popover.dart';
+import '../../shared/app_ink_well.dart';
+import '../../shared/panel_below.dart';
+import '../../shared/workbook_fields.dart';
 import '../grid/column_type_ui.dart';
 import '../grid/grid_providers.dart';
-import 'reference_picker.dart';
+import 'cell_entry.dart';
 
-/// Whether the arrow of the cells of [type] opens a [CellChoices] panel.
+/// Whether the cells of [type] are searched in, and have the arrow that lists
+/// their choices.
 bool hasCellChoices(ColumnType type) =>
     type.isCategory || type == ColumnType.reference;
 
-/// Opens below a cell, from its arrow: the categories of the column, or the
-/// search of the rows of the linked sheet.
-class CellChoices extends StatelessWidget {
-  const CellChoices({
+/// The cell whose arrow was clicked before it was selected: its
+/// [CellChoiceField] opens its choices as soon as it is on screen.
+final cellChoicesToOpenProvider =
+    NotifierProvider<CellChoicesToOpen, (RowId, ColumnId)?>(
+      CellChoicesToOpen.new,
+    );
+
+class CellChoicesToOpen extends Notifier<(RowId, ColumnId)?> {
+  @override
+  (RowId, ColumnId)? build() => null;
+
+  void request(RowId rowId, ColumnId columnId) => state = (rowId, columnId);
+
+  void clear() => state = null;
+}
+
+/// The selected category or reference cell is a search field, as in a
+/// spreadsheet: it shows its pills until something is typed. The first
+/// character opens, below the cell, the categories or the rows of the linked
+/// sheet that match what is typed; the arrow opens them all.
+///
+/// The focus stays in the cell: the arrows move through the choices, Enter
+/// picks the highlighted one, Escape gives up. A click on a choice picks it
+/// too. In a single-choice column, picking closes the list; otherwise it stays
+/// open for the next choice. A category that the column does not have is
+/// offered to be added.
+class CellChoiceField extends ConsumerStatefulWidget {
+  const CellChoiceField({
     super.key,
-    required this.row,
-    required this.column,
-    required this.close,
+    required this.cell,
+    required this.textStyle,
+    required this.value,
+    required this.cellBuilder,
   });
 
-  final SheetRow row;
-  final ColumnDef column;
-  final VoidCallback close;
+  final SelectedCell cell;
 
-  /// The panel is at least this wide, and as wide as its cell beyond.
-  static double minimumWidth(ColumnType type) =>
-      type == ColumnType.reference ? 320 : 260;
+  /// That of the text of the cell.
+  final TextStyle textStyle;
 
-  @override
-  Widget build(BuildContext context) {
-    if (column.type.isCategory) {
-      return _CategoryChoices(row: row, column: column, close: close);
-    }
-    if (column.reference?.targetSheetId == null) {
-      return const PanelNote(
-        'Aucune feuille liée pour cette colonne : paramétrez la relation '
-        'depuis la barre d\'édition.',
-      );
-    }
-    return ReferenceSearch(row: row, column: column, close: close);
-  }
-}
+  /// The pills of the value of the cell.
+  final Widget value;
 
-/// A click on a category gives it to the cell, or takes it away from it; in a
-/// single-category column, it also closes the panel. The field filters the
-/// categories, case and accents ignored, and adds the one typed when the
-/// column does not have it.
-class _CategoryChoices extends ConsumerStatefulWidget {
-  const _CategoryChoices({
-    required this.row,
-    required this.column,
-    required this.close,
-  });
+  /// The cell around [content]: the choices open below it.
+  final Widget Function(Widget content) cellBuilder;
 
-  final SheetRow row;
-  final ColumnDef column;
-  final VoidCallback close;
+  /// The choices are at least this wide, and as wide as their cell beyond.
+  static const double minimumWidth = 240;
 
   @override
-  ConsumerState<_CategoryChoices> createState() => _CategoryChoicesState();
+  ConsumerState<CellChoiceField> createState() => _CellChoiceFieldState();
 }
 
-class _CategoryChoicesState extends ConsumerState<_CategoryChoices> {
+/// `ref.watch` while building, `ref.read` outside.
+typedef _ProviderReader = T Function<T>(ProviderListenable<T> provider);
+
+typedef _Choice = ({
+  String label,
+  bool checked,
+  bool addsCategory,
+  Future<void> Function() save,
+});
+
+class _CellChoiceFieldState extends ConsumerState<CellChoiceField> {
   final _query = TextEditingController();
+  late final _focus = FocusNode(onKeyEvent: _steer);
+  final _choicesPanel = OverlayPortalController();
+  late final CellEntry _entry;
+
+  int _highlighted = 0;
+  final _highlightedKey = GlobalKey();
+
+  /// As displayed: what the keys act on.
+  List<_Choice> _shownChoices = const [];
+
+  SheetRow get _row => widget.cell.row;
+  ColumnDef get _column => widget.cell.column;
+
+  bool get _multiple => switch (_column.type) {
+    ColumnType.multiCategory => true,
+    ColumnType.reference => _column.reference?.cardinality == Cardinality.many,
+    _ => false,
+  };
+
+  @override
+  void initState() {
+    super.initState();
+    // The edit bar gives this field the focus when the cell is clicked.
+    _entry = ref.read(cellEntryProvider.notifier);
+    _entry.cellField = _focus;
+    // Ctrl+Z undoes the workbook, unless a search is being typed.
+    WorkbookFields.register(_focus, pending: () => _query.text.isNotEmpty);
+    _focus.addListener(_closeWithoutFocus);
+    if (ref.read(cellChoicesToOpenProvider) == (_row.id, _column.id)) {
+      _choicesPanel.show();
+      // Not while the grid is being built.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        _focus.requestFocus();
+        ref.read(cellChoicesToOpenProvider.notifier).clear();
+      });
+    }
+  }
 
   @override
   void dispose() {
+    // The next cell may have registered its field already.
+    if (identical(_entry.cellField, _focus)) _entry.cellField = null;
+    WorkbookFields.unregister(_focus);
+    _focus.dispose();
     _query.dispose();
     super.dispose();
   }
 
+  void _open() {
+    if (_choicesPanel.isShowing) return;
+    setState(() {
+      _highlighted = 0;
+      _choicesPanel.show();
+    });
+  }
+
+  /// What was typed is given up: the cell shows its pills again.
+  void _close() {
+    if (!mounted) return;
+    setState(() {
+      _choicesPanel.hide();
+      _query.clear();
+    });
+  }
+
+  void _closeWithoutFocus() {
+    if (!_focus.hasFocus && _choicesPanel.isShowing) _close();
+  }
+
+  void _toggleFromArrow() {
+    if (_choicesPanel.isShowing) {
+      _close();
+    } else {
+      _open();
+      _focus.requestFocus();
+    }
+  }
+
+  void _onTyped(String text) {
+    setState(() {
+      _highlighted = 0;
+      if (text.isNotEmpty) _choicesPanel.show();
+    });
+  }
+
+  KeyEventResult _steer(FocusNode node, KeyEvent event) {
+    if (event is KeyUpEvent) return KeyEventResult.ignored;
+    final keyboard = HardwareKeyboard.instance;
+    if (keyboard.isControlPressed ||
+        keyboard.isAltPressed ||
+        keyboard.isMetaPressed) {
+      return KeyEventResult.ignored;
+    }
+    switch (event.logicalKey) {
+      case LogicalKeyboardKey.arrowDown when !_choicesPanel.isShowing:
+        _open();
+      case LogicalKeyboardKey.arrowDown:
+        _moveHighlight(1);
+      case LogicalKeyboardKey.arrowUp when _choicesPanel.isShowing:
+        _moveHighlight(-1);
+      case LogicalKeyboardKey.escape when _choicesPanel.isShowing:
+        _close();
+      default:
+        return KeyEventResult.ignored;
+    }
+    return KeyEventResult.handled;
+  }
+
+  void _moveHighlight(int step) {
+    final count = _shownChoices.length;
+    if (count == 0) return;
+    final current = _highlighted.clamp(0, count - 1);
+    final next = (current + step + count) % count;
+    final policy = next > current
+        ? ScrollPositionAlignmentPolicy.keepVisibleAtEnd
+        : ScrollPositionAlignmentPolicy.keepVisibleAtStart;
+    setState(() => _highlighted = next);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final highlighted = _highlightedKey.currentContext;
+      if (highlighted == null || !highlighted.mounted) return;
+      Scrollable.ensureVisible(highlighted, alignmentPolicy: policy);
+    });
+  }
+
+  /// Enter opens the choices, then picks the highlighted one.
+  void _submit() {
+    if (!_choicesPanel.isShowing) {
+      _open();
+      return;
+    }
+    // Enter can come before the frame that lists what was just typed.
+    final (choices, _) = _choicesMatchingQuery(ref.read);
+    if (choices.isEmpty) return;
+    _choose(choices[_highlighted.clamp(0, choices.length - 1)]);
+  }
+
+  void _choose(_Choice choice) {
+    choice.save();
+    if (_multiple) {
+      _query.clear();
+      setState(() => _highlighted = 0);
+      _focus.requestFocus();
+    } else {
+      _close();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
-    final sheetId = widget.column.sheetId;
-    // Read again on every build: the choices made while the panel is open,
-    // and the categories added from it.
-    final column =
-        (ref.watch(columnsProvider(sheetId)).value ?? const <ColumnDef>[])
-            .where((column) => column.id == widget.column.id)
-            .firstOrNull ??
-        widget.column;
-    final row =
-        (ref.watch(rowsProvider(sheetId)).value ?? const <SheetRow>[])
-            .where((row) => row.id == widget.row.id)
-            .firstOrNull ??
-        widget.row;
-    final value = row[column.id];
+    final (choices, note) = _choicesMatchingQuery(ref.watch);
+    _shownChoices = choices;
+    final typing = _query.text.isNotEmpty;
+
+    return OverlayPortal.overlayChildLayoutBuilder(
+      controller: _choicesPanel,
+      overlayChildBuilder: (context, layout) {
+        final cell = MatrixUtils.transformRect(
+          layout.childPaintTransform,
+          Offset.zero & layout.childSize,
+        );
+        return CustomSingleChildLayout(
+          delegate: PanelBelowLayout(cell),
+          // The list is part of the field: clicking it with the mouse does not
+          // take its focus away.
+          child: TextFieldTapRegion(
+            child: _ChoicesPanel(
+              width: math.max(cell.width, CellChoiceField.minimumWidth),
+              choices: choices,
+              note: note,
+              highlighted: choices.isEmpty
+                  ? -1
+                  : _highlighted.clamp(0, choices.length - 1),
+              highlightedKey: _highlightedKey,
+              onChoose: _choose,
+            ),
+          ),
+        );
+      },
+      child: widget.cellBuilder(
+        // A click on the pills or on the arrow leaves the focus in the field.
+        TextFieldTapRegion(
+          child: Row(
+            children: [
+              Expanded(
+                child: Stack(
+                  alignment: Alignment.centerLeft,
+                  children: [
+                    if (!typing) widget.value,
+                    Padding(
+                      // Where the text of the other cells starts.
+                      padding: const EdgeInsets.only(left: 3),
+                      child: TextField(
+                        controller: _query,
+                        focusNode: _focus,
+                        onChanged: _onTyped,
+                        style: widget.textStyle,
+                        strutStyle: StrutStyle.disabled,
+                        // Not over the pills, until something is typed.
+                        showCursor: typing,
+                        cursorWidth: 2,
+                        maxLines: 1,
+                        autocorrect: false,
+                        enableSuggestions: false,
+                        textInputAction: TextInputAction.done,
+                        decoration: null,
+                        scrollPadding: EdgeInsets.zero,
+                        // Enter keeps the focus in the cell.
+                        onEditingComplete: () {},
+                        onSubmitted: (_) => _submit(),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              CellChoicesArrow(
+                onTap: _toggleFromArrow,
+                open: _choicesPanel.isShowing,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// The note is shown when there is no choice.
+  (List<_Choice>, String) _choicesMatchingQuery(_ProviderReader read) =>
+      _column.type == ColumnType.reference
+      ? _referenceChoices(read)
+      : _categoryChoices();
+
+  (List<_Choice>, String) _categoryChoices() {
+    final pendingSaves = ref.read(pendingSavesProvider.notifier);
+    final value = _row[_column.id];
     final current = value is CategoryValue
         ? value.categories
         : const <String>[];
-    final multiple = column.type == ColumnType.multiCategory;
-
     final typed = _query.text.trim();
     final searched = normalizeFormulaName(typed);
-    final found = [
-      for (final category in column.options)
-        if (normalizeFormulaName(category).contains(searched)) category,
-    ];
     final canAdd =
         typed.isNotEmpty &&
-        !column.options.any(
+        !_column.options.any(
           (category) => normalizeFormulaName(category) == searched,
         );
+    final choices = <_Choice>[
+      for (final category in _column.options)
+        if (normalizeFormulaName(category).contains(searched))
+          (
+            label: category,
+            checked: current.contains(category),
+            addsCategory: false,
+            save: () =>
+                pendingSaves.toggleCellCategory(_row, _column, category),
+          ),
+      if (canAdd)
+        (
+          label: 'Ajouter « $typed »',
+          checked: false,
+          addsCategory: true,
+          save: () => pendingSaves.toggleCellCategory(_row, _column, typed),
+        ),
+    ];
+    return (
+      choices,
+      'Aucune catégorie dans cette colonne pour l\'instant : tapez un nom pour '
+          'l\'ajouter.',
+    );
+  }
 
-    void choose(String category) {
-      ref
-          .read(pendingSavesProvider.notifier)
-          .toggleCellCategory(row, column, category);
-      if (multiple) {
-        _query.clear();
-        setState(() {});
-      } else {
-        widget.close();
-      }
+  (List<_Choice>, String) _referenceChoices(_ProviderReader read) {
+    final config = _column.reference ?? const ReferenceConfig();
+    final target = config.targetSheetId;
+    if (target == null) {
+      return (
+        const <_Choice>[],
+        'Aucune feuille liée pour cette colonne : paramétrez la relation '
+            'depuis la barre d\'édition.',
+      );
     }
+    final targetColumns = read(columnsProvider(target)).value ?? const [];
+    final targetRows = read(rowsProvider(target)).value ?? const [];
+    final value = _row[_column.id];
+    final current = value is ReferenceValue ? value.rowIds : const <RowId>[];
+    final query = _query.text.trim();
+    final pendingSaves = ref.read(pendingSavesProvider.notifier);
+    final choices = <_Choice>[
+      for (final candidate in searchRows(
+        targetRows,
+        targetColumns,
+        searchColumnIds: config.searchColumnIds,
+        query: query,
+        // The list scrolls.
+        limit: 100,
+      ))
+        (
+          label: rowLabel(candidate, targetColumns),
+          checked: current.contains(candidate.id),
+          addsCategory: false,
+          save: () => pendingSaves.save(_row, {
+            _column: toggleReference(
+              value,
+              candidate.id,
+              cardinality: config.cardinality,
+            ),
+          }),
+        ),
+    ];
+    return (
+      choices,
+      query.isEmpty
+          ? 'Aucune ligne à référencer dans la feuille liée pour l\'instant.'
+          : 'Aucun résultat pour « $query ».',
+    );
+  }
+}
 
-    // A click on a category leaves the focus in the field, where the next
-    // one is typed.
-    return TextFieldTapRegion(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Padding(
-            padding: const EdgeInsets.only(bottom: 4),
-            child: SizedBox(
-              height: 32,
-              child: TextField(
-                controller: _query,
-                autofocus: true,
-                onChanged: (_) => setState(() {}),
-                onSubmitted: (_) {
-                  if (found.isNotEmpty) {
-                    choose(found.first);
-                  } else if (canAdd) {
-                    choose(typed);
-                  }
-                },
-                style: const TextStyle(fontSize: 13),
-                textAlignVertical: TextAlignVertical.center,
-                decoration: const InputDecoration(
-                  // Without loose constraints, the decorator stretches the icon
-                  // to its minimum width.
-                  prefixIcon: Padding(
-                    padding: EdgeInsets.only(left: 10, right: 2),
-                    child: AppIcon(AppIcons.search, size: 14),
-                  ),
-                  prefixIconConstraints: BoxConstraints(),
-                  hintText: 'Rechercher ou ajouter',
-                  contentPadding: EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 6,
-                  ),
-                ),
-              ),
+/// The small arrow on the right of the pills.
+class CellChoicesArrow extends StatelessWidget {
+  const CellChoicesArrow({super.key, required this.onTap, required this.open});
+
+  final VoidCallback onTap;
+
+  /// Drawn in blue while the choices are shown.
+  final bool open;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    // A button of its own, rather than a part of the label of the cell.
+    container: true,
+    button: true,
+    label: 'Ouvrir la liste',
+    excludeSemantics: true,
+    // Without this Material, the hover would be painted under the background
+    // of the cell.
+    child: Material(
+      type: MaterialType.transparency,
+      child: AppInkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(4),
+        child: SizedBox(
+          width: 18,
+          height: 20,
+          child: Center(
+            child: AppIcon(
+              AppIcons.chevronDown,
+              size: 10,
+              color: open ? AppColors.accent : AppColors.fieldBorder,
             ),
           ),
-          if (column.options.isEmpty && !canAdd)
-            const PanelNote(
-              'Aucune catégorie dans cette colonne pour l\'instant : tapez un '
-              'nom pour l\'ajouter.',
+        ),
+      ),
+    ),
+  );
+}
+
+class _ChoicesPanel extends StatelessWidget {
+  const _ChoicesPanel({
+    required this.width,
+    required this.choices,
+    required this.note,
+    required this.highlighted,
+    required this.highlightedKey,
+    required this.onChoose,
+  });
+
+  final double width;
+  final List<_Choice> choices;
+
+  /// Shown when there is no choice.
+  final String note;
+
+  /// -1 when there is no choice.
+  final int highlighted;
+  final GlobalKey highlightedKey;
+  final ValueChanged<_Choice> onChoose;
+
+  static const double _largestListHeight = 300;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    key: const Key('cell-choices'),
+    width: width,
+    decoration: BoxDecoration(
+      color: AppColors.surface,
+      borderRadius: BorderRadius.circular(8),
+      border: Border.all(color: AppColors.headerLine),
+      boxShadow: AppShadows.panel,
+    ),
+    clipBehavior: Clip.antiAlias,
+    child: Material(
+      type: MaterialType.transparency,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxHeight: _largestListHeight),
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(6),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (choices.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 8,
+                  ),
+                  child: Text(note, style: AppText.help),
+                ),
+              for (final (index, choice) in choices.indexed)
+                _ChoiceItem(
+                  key: index == highlighted ? highlightedKey : null,
+                  choice: choice,
+                  highlighted: index == highlighted,
+                  onTap: () => onChoose(choice),
+                ),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+/// Like the item of a panel, with the highlight of the arrows.
+class _ChoiceItem extends StatelessWidget {
+  const _ChoiceItem({
+    super.key,
+    required this.choice,
+    required this.highlighted,
+    required this.onTap,
+  });
+
+  final _Choice choice;
+  final bool highlighted;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final checked = choice.checked;
+    final color = checked ? AppColors.accent : AppColors.text;
+    return Semantics(
+      button: true,
+      selected: checked,
+      child: Material(
+        color: highlighted
+            ? AppColors.hover
+            : (checked ? AppColors.accentTint : Colors.transparent),
+        borderRadius: BorderRadius.circular(6),
+        child: AppInkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(6),
+          child: Container(
+            height: 32,
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            child: Row(
+              children: [
+                if (choice.addsCategory) ...[
+                  const AppIcon(
+                    AppIcons.plus,
+                    size: 14,
+                    color: AppColors.textMuted,
+                  ),
+                  const SizedBox(width: 8),
+                ],
+                Expanded(
+                  child: Text(
+                    choice.label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: color,
+                      fontWeight: checked ? FontWeight.w600 : FontWeight.w400,
+                    ),
+                  ),
+                ),
+                if (checked) AppIcon(AppIcons.check, color: color),
+              ],
             ),
-          for (final category in found)
-            PanelItem(
-              label: category,
-              selected: current.contains(category),
-              onTap: () => choose(category),
-            ),
-          if (canAdd)
-            PanelItem(
-              icon: AppIcons.plus,
-              iconSize: 14,
-              label: 'Ajouter « $typed »',
-              onTap: () => choose(typed),
-            ),
-        ],
+          ),
+        ),
       ),
     );
   }

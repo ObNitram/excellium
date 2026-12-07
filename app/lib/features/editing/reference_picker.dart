@@ -144,7 +144,7 @@ class ReferencePicker extends ConsumerWidget {
                           ),
                         ),
                       ),
-                      panelBuilder: (context, close) => ReferenceSearch(
+                      panelBuilder: (context, close) => _ReferenceSearch(
                         row: row,
                         column: column,
                         close: close,
@@ -239,14 +239,10 @@ class _SearchColumns extends ConsumerWidget {
   }
 }
 
-/// The search of the rows of the linked sheet, and the rows found: in the panel
-/// of the edit bar, and in the one that opens below a cell of the grid. A
-/// column of single references closes it once a row is picked.
-///
-/// The column must have a linked sheet.
-class ReferenceSearch extends ConsumerStatefulWidget {
-  const ReferenceSearch({
-    super.key,
+/// The search of the rows of the linked sheet, and the rows found. A column of
+/// single references closes the panel once a row is picked.
+class _ReferenceSearch extends ConsumerStatefulWidget {
+  const _ReferenceSearch({
     required this.row,
     required this.column,
     required this.close,
@@ -257,10 +253,10 @@ class ReferenceSearch extends ConsumerStatefulWidget {
   final VoidCallback close;
 
   @override
-  ConsumerState<ReferenceSearch> createState() => _ReferenceSearchState();
+  ConsumerState<_ReferenceSearch> createState() => _ReferenceSearchState();
 }
 
-class _ReferenceSearchState extends ConsumerState<ReferenceSearch> {
+class _ReferenceSearchState extends ConsumerState<_ReferenceSearch> {
   String _query = '';
 
   @override

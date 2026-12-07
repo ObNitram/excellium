@@ -471,19 +471,3 @@ class _KeyCap extends StatelessWidget {
     ),
   );
 }
-
-/// Under [field], aligned on its left edge; above it when the window has no
-/// room below. Both in the coordinates of the window.
-Offset formulaSuggestionPanelPosition({
-  required Rect field,
-  required Size window,
-  required Size panel,
-}) {
-  const gap = 4.0;
-  const windowMargin = 8.0;
-  final fitsBelow =
-      field.bottom + gap + panel.height + windowMargin <= window.height;
-  final top = fitsBelow ? field.bottom + gap : field.top - gap - panel.height;
-  final left = math.min(field.left, window.width - windowMargin - panel.width);
-  return Offset(math.max(windowMargin, left), math.max(windowMargin, top));
-}

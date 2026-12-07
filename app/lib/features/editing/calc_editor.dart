@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../app/theme.dart';
 import '../../shared/app_icons.dart';
 import '../../shared/providers.dart';
+import '../../shared/panel_below.dart';
 import '../../shared/workbook_fields.dart';
 import '../formulas/formula_text.dart';
 import '../grid/grid_providers.dart';
@@ -365,7 +366,7 @@ class _FormulaFieldState extends State<_FormulaField> {
         Offset.zero & layout.childSize,
       );
       return CustomSingleChildLayout(
-        delegate: _SuggestionPanelLayout(field),
+        delegate: PanelBelowLayout(field),
         // The panel is part of the field: clicking it with the mouse does not
         // take its focus away.
         child: TextFieldTapRegion(
@@ -379,28 +380,6 @@ class _FormulaFieldState extends State<_FormulaField> {
       );
     },
   );
-}
-
-class _SuggestionPanelLayout extends SingleChildLayoutDelegate {
-  _SuggestionPanelLayout(this.field);
-
-  /// In the coordinates of the window.
-  final Rect field;
-
-  @override
-  BoxConstraints getConstraintsForChild(BoxConstraints constraints) =>
-      constraints.loosen();
-
-  @override
-  Offset getPositionForChild(Size window, Size panel) =>
-      formulaSuggestionPanelPosition(
-        field: field,
-        window: window,
-        panel: panel,
-      );
-
-  @override
-  bool shouldRelayout(_SuggestionPanelLayout old) => field != old.field;
 }
 
 /// The formula applies to all the rows: it is reached by selecting a cell or

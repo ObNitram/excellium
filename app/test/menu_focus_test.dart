@@ -255,19 +255,13 @@ void main() {
     testWidgets('le champ « Nouvelle catégorie » aussi', (tester) async {
       final letter = (await book.column('Statut')).letter;
       await open(tester, select: '${letter}1');
+      // The selected cell takes the typing, to search its categories.
+      await click(tester, barField());
       await typeAt(tester, 'Bloqué', 3);
       await click(tester, find.byTooltip('Zoom'));
       await press(tester, LogicalKeyboardKey.escape);
 
-      expectCaret(
-        tester,
-        find.descendant(
-          of: find.byType(EditBar),
-          matching: find.byType(TextField),
-        ),
-        'Bloqué',
-        3,
-      );
+      expectCaret(tester, barField(), 'Bloqué', 3);
     }, variant: linux);
 
     testWidgets('une formule n\'est pas sélectionnée en entier : une touche '

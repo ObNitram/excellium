@@ -1,21 +1,18 @@
-import 'dart:math' as math;
-
 import 'package:excellium_core/excellium_core.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/theme.dart';
-import '../../shared/app_icons.dart';
 import '../../shared/app_ink_well.dart';
 import '../../shared/controls.dart';
 import '../../shared/linked_text.dart';
 import '../../shared/pixel_lines.dart';
-import '../../shared/popover.dart';
 import '../editing/cell_choices.dart';
 import '../editing/cell_entry.dart';
 import '../formulas/formula_text.dart';
 import 'cell_field.dart';
 import 'cell_format.dart';
+import 'column_type_ui.dart';
 import 'grid_providers.dart';
 
 class CellView extends ConsumerWidget {
@@ -46,7 +43,10 @@ class CellView extends ConsumerWidget {
     final editing = selected && typedInCell(column.type);
     final refused = editing && ref.watch(cellEntryProvider) != null;
 
-    Widget cellBox({VoidCallback? openChoices, bool choicesOpen = false}) =>
+    // The selected cell of a category or reference column is searched in.
+    final choosing = selected && hasCellChoices(column.type);
+
+    Widget cellBox(Widget content) =>
         // Sharp one-pixel lines (see Lined). The frame of the selected cell
         // and the chosen borders are drawn on top, like the inner shadow of
         // the mockup, so that the text does not move.
@@ -80,19 +80,7 @@ class CellView extends ConsumerWidget {
               TextAlignment.center => Alignment.center,
               TextAlignment.right => Alignment.centerRight,
             },
-            child: editing
-                ? CellField(
-                    cell: (row: row, column: column),
-                    style: _textStyle(style),
-                    textAlign: _textAlign(style),
-                    wrap: style.wrap,
-                  )
-                : _content(
-                    ref,
-                    style,
-                    openChoices: openChoices,
-                    choicesOpen: choicesOpen,
-                  ),
+            child: content,
           ),
         );
 
@@ -107,25 +95,23 @@ class CellView extends ConsumerWidget {
         onTap: () => ref
             .read(selectionProvider.notifier)
             .select(row.id, column.id, edit: true),
-        // The panel of the arrow opens below the whole cell, at least as wide.
-        child: hasCellChoices(column.type)
-            ? Popover(
-                width: math.max(width, CellChoices.minimumWidth(column.type)),
-                anchorBuilder: (context, toggle, isOpen) => cellBox(
-                  openChoices: () {
-                    if (!isOpen) {
-                      ref
-                          .read(selectionProvider.notifier)
-                          .select(row.id, column.id);
-                    }
-                    toggle();
-                  },
-                  choicesOpen: isOpen,
+        child: editing
+            ? cellBox(
+                CellField(
+                  cell: (row: row, column: column),
+                  style: _textStyle(style),
+                  textAlign: _textAlign(style),
+                  wrap: style.wrap,
                 ),
-                panelBuilder: (context, close) =>
-                    CellChoices(row: row, column: column, close: close),
               )
-            : cellBox(),
+            : choosing
+            ? CellChoiceField(
+                cell: (row: row, column: column),
+                textStyle: _textStyle(style),
+                value: _pills(_choiceLabels(ref), style),
+                cellBuilder: cellBox,
+              )
+            : cellBox(_content(ref, style)),
       ),
     );
   }
@@ -204,13 +190,7 @@ class CellView extends ConsumerWidget {
         quantityUnit: column.quantityUnit,
       );
 
-  /// [openChoices] opens the panel of the arrow of the pills.
-  Widget _content(
-    WidgetRef ref,
-    ResolvedStyle style, {
-    VoidCallback? openChoices,
-    bool choicesOpen = false,
-  }) {
+  Widget _content(WidgetRef ref, ResolvedStyle style) {
     final value = row[column.id];
     switch (column.type) {
       case ColumnType.boolean:
@@ -262,35 +242,8 @@ class CellView extends ConsumerWidget {
 
       case ColumnType.singleCategory:
       case ColumnType.multiCategory:
-        return _chips(
-          value is CategoryValue ? value.categories : const [],
-          style,
-          openChoices: openChoices,
-          choicesOpen: choicesOpen,
-        );
-
       case ColumnType.reference:
-        if (value is! ReferenceValue) {
-          return _chips(
-            const [],
-            style,
-            openChoices: openChoices,
-            choicesOpen: choicesOpen,
-          );
-        }
-        final target = column.reference?.targetSheetId;
-        final labels = target == null
-            ? const <RowId, String>{}
-            : ref.watch(rowLabelsProvider(target));
-        final ids = column.reference?.cardinality == Cardinality.many
-            ? value.rowIds
-            : value.rowIds.take(1);
-        return _chips(
-          [for (final id in ids) labels[id] ?? 'Ligne supprimée'],
-          style,
-          openChoices: openChoices,
-          choicesOpen: choicesOpen,
-        );
+        return _chips(ref, _choiceLabels(ref), style);
 
       case ColumnType.formula:
         // An empty row has no computed value.
@@ -326,61 +279,83 @@ class CellView extends ConsumerWidget {
     }
   }
 
+  /// The categories of the cell, or the labels of the rows it references.
+  List<String> _choiceLabels(WidgetRef ref) {
+    final value = row[column.id];
+    if (column.type.isCategory) {
+      return value is CategoryValue ? value.categories : const [];
+    }
+    if (value is! ReferenceValue) return const [];
+    final target = column.reference?.targetSheetId;
+    final labels = target == null
+        ? const <RowId, String>{}
+        : ref.watch(rowLabelsProvider(target));
+    final ids = column.reference?.cardinality == Cardinality.many
+        ? value.rowIds
+        : value.rowIds.take(1);
+    return [for (final id in ids) labels[id] ?? 'Ligne supprimée'];
+  }
+
   /// The pills are followed by the small arrow of the cells with choices, as in
-  /// the mockup, which opens their panel. Those that exceed the width of the
-  /// cell are clipped, without any layout error.
-  Widget _chips(
-    Iterable<String> labels,
-    ResolvedStyle style, {
-    required VoidCallback? openChoices,
-    required bool choicesOpen,
-  }) => Row(
+  /// the mockup: it selects the cell and opens its choices.
+  Widget _chips(WidgetRef ref, List<String> labels, ResolvedStyle style) => Row(
     children: [
-      Expanded(
-        // With wrapping, pills wrap; what exceeds the height of the row is
-        // clipped.
-        child: style.wrap
-            ? ClipRect(
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: Wrap(
-                    spacing: 3,
-                    runSpacing: 3,
-                    alignment: switch (style.align) {
-                      TextAlignment.left => WrapAlignment.start,
-                      TextAlignment.center => WrapAlignment.center,
-                      TextAlignment.right => WrapAlignment.end,
-                    },
-                    children: [for (final label in labels) CategoryChip(label)],
-                  ),
-                ),
-              )
-            : ClipRect(
-                child: Align(
-                  alignment: switch (style.align) {
-                    TextAlignment.left => Alignment.centerLeft,
-                    TextAlignment.center => Alignment.center,
-                    TextAlignment.right => Alignment.centerRight,
-                  },
-                  child: SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    physics: const NeverScrollableScrollPhysics(),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        for (final (index, label) in labels.indexed) ...[
-                          if (index > 0) const SizedBox(width: 3),
-                          CategoryChip(label),
-                        ],
-                      ],
-                    ),
-                  ),
-                ),
-              ),
+      Expanded(child: _pills(labels, style)),
+      CellChoicesArrow(
+        open: false,
+        onTap: () {
+          ref
+              .read(cellChoicesToOpenProvider.notifier)
+              .request(row.id, column.id);
+          ref
+              .read(selectionProvider.notifier)
+              .select(row.id, column.id, edit: true);
+        },
       ),
-      _ChoicesArrow(onTap: openChoices, open: choicesOpen),
     ],
   );
+
+  /// Those that exceed the width of the cell are clipped, without any layout
+  /// error. With wrapping, pills wrap; what exceeds the height of the row is
+  /// clipped.
+  Widget _pills(List<String> labels, ResolvedStyle style) => style.wrap
+      ? ClipRect(
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: Wrap(
+              spacing: 3,
+              runSpacing: 3,
+              alignment: switch (style.align) {
+                TextAlignment.left => WrapAlignment.start,
+                TextAlignment.center => WrapAlignment.center,
+                TextAlignment.right => WrapAlignment.end,
+              },
+              children: [for (final label in labels) CategoryChip(label)],
+            ),
+          ),
+        )
+      : ClipRect(
+          child: Align(
+            alignment: switch (style.align) {
+              TextAlignment.left => Alignment.centerLeft,
+              TextAlignment.center => Alignment.center,
+              TextAlignment.right => Alignment.centerRight,
+            },
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              physics: const NeverScrollableScrollPhysics(),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  for (final (index, label) in labels.indexed) ...[
+                    if (index > 0) const SizedBox(width: 3),
+                    CategoryChip(label),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        );
 
   Widget _boolean(WidgetRef ref, ResolvedStyle style, bool checked) {
     void toggle(bool next) {
@@ -410,41 +385,3 @@ class CellView extends ConsumerWidget {
 
 /// Also used for referenced rows.
 typedef CategoryChip = CategoryPill;
-
-/// Opens, below the cell, its categories or the search of the rows to
-/// reference.
-class _ChoicesArrow extends StatelessWidget {
-  const _ChoicesArrow({required this.onTap, required this.open});
-
-  final VoidCallback? onTap;
-  final bool open;
-
-  @override
-  Widget build(BuildContext context) => Semantics(
-    // A button of its own, rather than a part of the label of the cell.
-    container: true,
-    button: true,
-    label: 'Ouvrir la liste',
-    excludeSemantics: true,
-    // Without this Material, the hover would be painted under the background
-    // of the cell.
-    child: Material(
-      type: MaterialType.transparency,
-      child: AppInkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(4),
-        child: SizedBox(
-          width: 18,
-          height: 20,
-          child: Center(
-            child: AppIcon(
-              AppIcons.chevronDown,
-              size: 10,
-              color: open ? AppColors.accent : AppColors.fieldBorder,
-            ),
-          ),
-        ),
-      ),
-    ),
-  );
-}

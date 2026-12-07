@@ -393,33 +393,47 @@ void main() {
       );
     }, variant: desktop);
 
-    testWidgets('catégorie : le clic ouvre le champ « Nouvelle catégorie »', (
-      tester,
-    ) async {
+    testWidgets('catégorie ou référence : le clic donne la saisie à la case, '
+        'où l\'on cherche', (tester) async {
       await open(tester);
       // Coming from a Text cell, whose field has just disappeared.
       await click(tester, cell('A1'));
       await click(tester, cell('C2'));
 
       expect(focusedField(tester)?.controller.text, '');
+      expect(
+        find.descendant(of: cell('C2'), matching: find.byType(EditableText)),
+        findsOneWidget,
+      );
       tester.testTextInput.enterText('Bloqué');
       await tester.testTextInput.receiveAction(TextInputAction.done);
       await tester.pumpAndSettle();
       expect(await book.cell(1, 'Statut'), CategoryValue.single('Bloqué'));
+
+      await click(tester, cell('I2'));
+      expect(editReference('Responsable:2'), findsOneWidget);
+      expect(focusedField(tester)?.controller.text, '');
+      expect(
+        find.descendant(of: cell('I2'), matching: find.byType(EditableText)),
+        findsOneWidget,
+      );
     }, variant: desktop);
 
-    testWidgets(
-      'booléen ou référence : pas de champ, rien ne prend la saisie',
-      (tester) async {
-        await open(tester);
-        await click(tester, cell('A1'));
+    testWidgets('booléen : pas de champ, rien ne prend la saisie', (
+      tester,
+    ) async {
+      await open(tester);
+      await click(tester, cell('A1'));
 
-        await click(tester, cell('I2'));
-        expect(editReference('Responsable:2'), findsOneWidget);
-        expect(focusedField(tester), isNull);
-      },
-      variant: desktop,
-    );
+      // Beside the checkbox, which a click would tick.
+      await tester.tapAt(
+        tester.getRect(cell('E2')).centerLeft + const Offset(6, 0),
+        kind: PointerDeviceKind.mouse,
+      );
+      await tester.pumpAndSettle();
+      expect(editReference('Validé:2'), findsOneWidget);
+      expect(focusedField(tester), isNull);
+    }, variant: desktop);
   });
 
   group('la case montre sa nouvelle valeur sans attendre que la base la '

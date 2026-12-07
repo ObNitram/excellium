@@ -327,14 +327,15 @@ void main() {
       expect(canUndo(tester), isFalse);
     }, variant: linux);
 
-    testWidgets('vers une catégorie, c\'est « Nouvelle catégorie » qui prend '
-        'la saisie', (tester) async {
+    testWidgets('vers une catégorie, c\'est la case qui prend la saisie, pour '
+        'y chercher', (tester) async {
       await open(tester, select: 'A1');
       await click(tester, typeButton);
       await click(tester, inPanel('Catégorie unique'));
 
-      final typing = find.descendant(of: bar, matching: find.byType(TextField));
-      expect(editable(tester, typing).focusNode.hasFocus, isTrue);
+      final typing = editable(tester, cellField('A1'));
+      expect(typing.focusNode.hasFocus, isTrue);
+      expect(typing.controller.text, isEmpty);
       expect(await book.cell(0, 'Tâche'), CategoryValue.single('Maquette'));
     }, variant: linux);
 
