@@ -4,7 +4,6 @@ import 'package:excellium_core/excellium_core.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../../shared/providers.dart';
 import '../grid/grid_providers.dart';
 import '../views/view_providers.dart';
 
@@ -66,11 +65,17 @@ class CellEntry extends Notifier<CellInputError?> {
         previous?.column.id != next?.column.id;
     if (moved && previous != null && pending && _isStillInItsSheet(previous)) {
       // A rejected input is given up: the cell keeps its value.
-      unawaited(
-        ref
-            .read(workbookServiceProvider)
-            .enterText(previous.row, previous.column, controller.text),
-      );
+      final typed = controller.text;
+      // Once the providers have followed the selection: the value shown while
+      // it is saved changes the rows they are computing.
+      scheduleMicrotask(() {
+        if (!ref.mounted) return;
+        unawaited(
+          ref
+              .read(pendingSavesProvider.notifier)
+              .enterText(previous.row, previous.column, typed),
+        );
+      });
     }
     // Same cell, same value: only something else has changed (its style,
     // another cell). What is being typed stays.
@@ -124,7 +129,7 @@ class CellEntry extends Notifier<CellInputError?> {
       return;
     }
     final error = await ref
-        .read(workbookServiceProvider)
+        .read(pendingSavesProvider.notifier)
         .enterText(cell.row, cell.column, text);
     if (!ref.mounted) return;
     if (error != null) {

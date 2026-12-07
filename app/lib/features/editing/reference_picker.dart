@@ -325,17 +325,13 @@ class _ResultsState extends ConsumerState<_Results> {
             label: rowLabel(candidate, targetColumns),
             selected: current.contains(candidate.id),
             onTap: () async {
-              await ref
-                  .read(workbookServiceProvider)
-                  .setValue(
-                    row,
-                    column,
-                    toggleReference(
-                      value,
-                      candidate.id,
-                      cardinality: config.cardinality,
-                    ),
-                  );
+              await ref.read(pendingSavesProvider.notifier).save(row, {
+                column: toggleReference(
+                  value,
+                  candidate.id,
+                  cardinality: config.cardinality,
+                ),
+              });
               if (!many) widget.close();
             },
           ),

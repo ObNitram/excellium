@@ -8,7 +8,6 @@ import '../../shared/app_ink_well.dart';
 import '../../shared/controls.dart';
 import '../../shared/linked_text.dart';
 import '../../shared/pixel_lines.dart';
-import '../../shared/providers.dart';
 import '../editing/cell_entry.dart';
 import '../formulas/formula_text.dart';
 import 'cell_field.dart';
@@ -338,7 +337,9 @@ class CellView extends ConsumerWidget {
   Widget _boolean(WidgetRef ref, ResolvedStyle style, bool checked) {
     void toggle(bool next) {
       ref.read(selectionProvider.notifier).select(row.id, column.id);
-      ref.read(workbookServiceProvider).setValue(row, column, BoolValue(next));
+      ref.read(pendingSavesProvider.notifier).save(row, {
+        column: BoolValue(next),
+      });
     }
 
     switch (style.boolDisplay) {

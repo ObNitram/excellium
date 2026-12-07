@@ -5,6 +5,7 @@ import 'package:excellium_app/features/grid/grid_providers.dart';
 import 'package:excellium_app/features/styling/style_bar.dart';
 import 'package:excellium_app/features/views/view_providers.dart';
 import 'package:excellium_app/shared/app_icons.dart';
+import 'package:excellium_app/shared/controls.dart';
 import 'package:excellium_app/shared/name_field.dart';
 import 'package:excellium_app/shared/popover.dart';
 import 'package:excellium_app/shared/providers.dart';
@@ -419,6 +420,102 @@ void main() {
       },
       variant: desktop,
     );
+  });
+
+  group('la case montre sa nouvelle valeur sans attendre que la base la '
+      'renvoie', () {
+    final desktop = TargetPlatformVariant.only(TargetPlatform.linux);
+
+    Future<void> open(WidgetTester tester) async {
+      await pumpApp(
+        tester,
+        book.store,
+        overrides: [rowsReadAgainLater(book.store)],
+      );
+      await tester.tap(find.text('Tâches'));
+      await tester.pumpAndSettle();
+    }
+
+    Finder inCell(String reference, String text) =>
+        find.descendant(of: cell(reference), matching: find.text(text));
+
+    /// A frame, then most of the time the base takes to send the rows back.
+    Future<void> beforeTheBaseSendsTheRowsBack(WidgetTester tester) async {
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 60));
+    }
+
+    Future<void> onceTheBaseSendsTheRowsBack(WidgetTester tester) async {
+      await tester.pump(const Duration(milliseconds: 150));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('une saisie validée par Entrée', (tester) async {
+      await open(tester);
+      await tester.tap(cell('A2'), kind: PointerDeviceKind.mouse);
+      await tester.pumpAndSettle();
+
+      tester.testTextInput.enterText('Export');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await beforeTheBaseSendsTheRowsBack(tester);
+
+      expect(inCell('A2', 'Export'), findsOne);
+      expect(inCell('A2', 'Import CSV'), findsNothing);
+      await onceTheBaseSendsTheRowsBack(tester);
+      expect(inCell('A2', 'Export'), findsOne);
+      expect(await book.cell(1, 'Tâche'), const TextValue('Export'));
+    }, variant: desktop);
+
+    testWidgets('une case cochée dans la grille', (tester) async {
+      await open(tester);
+      final checkbox = find.descendant(
+        of: cell('E2'),
+        matching: find.byType(AppCheckbox),
+      );
+      bool checked() => tester.widget<AppCheckbox>(checkbox).value;
+      final before = checked();
+
+      await tester.tap(checkbox);
+      await beforeTheBaseSendsTheRowsBack(tester);
+
+      expect(checked(), !before);
+      await onceTheBaseSendsTheRowsBack(tester);
+      expect(checked(), !before);
+      expect(await book.cell(1, 'Validé'), BoolValue(!before));
+    });
+
+    testWidgets('une catégorie choisie dans la barre d\'édition', (
+      tester,
+    ) async {
+      await open(tester);
+      await tester.tap(cell('C2'));
+      await tester.pumpAndSettle();
+      expect(inCell('C2', 'À faire'), findsOne);
+
+      await tester.tap(find.byKey(const Key('category-Terminé')));
+      await beforeTheBaseSendsTheRowsBack(tester);
+
+      expect(inCell('C2', 'Terminé'), findsOne);
+      expect(inCell('C2', 'À faire'), findsNothing);
+      await onceTheBaseSendsTheRowsBack(tester);
+      expect(inCell('C2', 'Terminé'), findsOne);
+      expect(await book.cell(1, 'Statut'), CategoryValue.single('Terminé'));
+    });
+
+    testWidgets('« + » cliqué deux fois de suite compte deux fois', (
+      tester,
+    ) async {
+      await open(tester);
+      await tester.tap(cell('B1'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byTooltip('Augmenter de 1'));
+      await beforeTheBaseSendsTheRowsBack(tester);
+      await tester.tap(find.byTooltip('Augmenter de 1'));
+      await onceTheBaseSendsTheRowsBack(tester);
+
+      expect(await book.cell(0, 'Budget'), const NumberValue(1202));
+    });
   });
 
   testWidgets('nombre : les boutons − et + changent la valeur de 1', (

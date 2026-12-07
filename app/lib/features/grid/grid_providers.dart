@@ -66,8 +66,10 @@ final class PendingSave {
 }
 
 /// The store shows the values saved a little after the save: without them, a
-/// row moved in a calendar, a kanban or a timeline would go back to its old
-/// place for a moment.
+/// cell would show its old value for a moment, and a row moved in a calendar, a
+/// kanban or a timeline would go back to its old place.
+///
+/// Every change of the values of a row made on screen goes through here.
 final pendingSavesProvider = NotifierProvider<PendingSaves, List<PendingSave>>(
   PendingSaves.new,
 );
@@ -77,11 +79,64 @@ class PendingSaves extends Notifier<List<PendingSave>> {
   List<PendingSave> build() => const [];
 
   /// Like [WorkbookService.setValues], shown in the rows at once.
-  Future<void> save(SheetRow row, Map<ColumnDef, CellValue?> values) async {
-    final pending = PendingSave._(row.sheetId, row.id, {
-      for (final MapEntry(key: column, :value) in values.entries)
-        column.id: value,
-    });
+  Future<void> save(SheetRow row, Map<ColumnDef, CellValue?> values) =>
+      _showWhileSaving(row, {
+        for (final MapEntry(key: column, :value) in values.entries)
+          column.id: value,
+      }, (service) => service.setValues(row, values));
+
+  /// Like [WorkbookService.enterText]: an accepted text is shown in the rows at
+  /// once.
+  Future<CellInputError?> enterText(
+    SheetRow row,
+    ColumnDef column,
+    String text,
+  ) {
+    final input = parseCellInput(
+      column.type,
+      text,
+      quantityUnit: column.quantityUnit,
+    );
+    if (input is! CellInputOk) {
+      return ref.read(workbookServiceProvider).enterText(row, column, text);
+    }
+    return _showWhileSaving(
+      row,
+      {column.id: input.value},
+      (service) => service.enterText(row, column, text),
+      // The service reads the column as it is stored, which may have just
+      // changed type.
+      savedNothing: (error) => error != null,
+    );
+  }
+
+  /// Like [WorkbookService.toggleCellCategory], shown in the rows at once.
+  Future<void> toggleCellCategory(
+    SheetRow row,
+    ColumnDef column,
+    String category,
+  ) {
+    final name = category.trim();
+    if (name.isEmpty) return Future.value();
+    return _showWhileSaving(row, {
+      column.id: toggleCategory(
+        row[column.id],
+        name,
+        multiple: column.type == ColumnType.multiCategory,
+      ),
+    }, (service) => service.toggleCellCategory(row, column, name));
+  }
+
+  /// [values] are shown in the rows of the sheet of [row] until the store
+  /// shows them, or until [write] fails or, according to [savedNothing],
+  /// changes nothing.
+  Future<T> _showWhileSaving<T>(
+    SheetRow row,
+    Map<ColumnId, CellValue?> values,
+    Future<T> Function(WorkbookService service) write, {
+    bool Function(T result)? savedNothing,
+  }) async {
+    final pending = PendingSave._(row.sheetId, row.id, values);
     pending._storedRowsSubscription = ref.listen(
       storedRowsProvider(row.sheetId),
       (_, next) {
@@ -93,19 +148,23 @@ class PendingSaves extends Notifier<List<PendingSave>> {
       },
     );
     state = [...state, pending];
+    final T result;
     try {
-      await ref.read(workbookServiceProvider).setValues(row, values);
+      result = await write(ref.read(workbookServiceProvider));
     } catch (_) {
       _forget(pending);
       rethrow;
     }
-    if (!ref.mounted) return;
+    if (!ref.mounted) return result;
     final rows = ref.read(storedRowsProvider(row.sheetId)).value;
-    if (rows == null || pending._isShownBy(rows)) {
+    if (rows == null ||
+        pending._isShownBy(rows) ||
+        (savedNothing?.call(result) ?? false)) {
       _forget(pending);
     } else {
       pending._saveFinished = true;
     }
+    return result;
   }
 
   void _forget(PendingSave pending) {

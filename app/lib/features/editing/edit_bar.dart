@@ -195,8 +195,8 @@ class _EditBarState extends ConsumerState<EditBar> {
                       tooltip: 'Vider la cellule',
                       icon: AppIcons.close,
                       onPressed: () => ref
-                          .read(workbookServiceProvider)
-                          .setValue(cell.row, cell.column, null),
+                          .read(pendingSavesProvider.notifier)
+                          .save(cell.row, {cell.column: null}),
                     ),
               child: _editor(cell, error),
             ),
@@ -250,12 +250,12 @@ class _EditBarState extends ConsumerState<EditBar> {
     final typed = _entry.controller.text;
     _entry.cancel();
     await ref
-        .read(workbookServiceProvider)
+        .read(pendingSavesProvider.notifier)
         .enterText(cell.row, cell.column, typed);
   }
 
   Widget _editor(SelectedCell cell, CellInputError? error) {
-    final service = ref.read(workbookServiceProvider);
+    final pendingSaves = ref.read(pendingSavesProvider.notifier);
     final value = cell.row[cell.column.id];
     switch (cell.column.type) {
       case ColumnType.formula:
@@ -267,7 +267,7 @@ class _EditBarState extends ConsumerState<EditBar> {
           child: Segmented<bool>(
             selected: value is BoolValue && value.value,
             onSelected: (next) =>
-                service.setValue(cell.row, cell.column, BoolValue(next)),
+                pendingSaves.save(cell.row, {cell.column: BoolValue(next)}),
             padding: 14,
             minSegmentWidth: 64,
             options: const [
@@ -295,11 +295,9 @@ class _EditBarState extends ConsumerState<EditBar> {
               icon: AppIcons.minus,
               iconSize: 14,
               bordered: true,
-              onPressed: () => service.setValue(
-                cell.row,
-                cell.column,
-                NumberValue(number - 1),
-              ),
+              onPressed: () => pendingSaves.save(cell.row, {
+                cell.column: NumberValue(number - 1),
+              }),
             ),
             const SizedBox(width: 4),
             SizedBox(width: 180, child: _textField(cell, error)),
@@ -327,11 +325,9 @@ class _EditBarState extends ConsumerState<EditBar> {
               icon: AppIcons.plus,
               iconSize: 14,
               bordered: true,
-              onPressed: () => service.setValue(
-                cell.row,
-                cell.column,
-                NumberValue(number + 1),
-              ),
+              onPressed: () => pendingSaves.save(cell.row, {
+                cell.column: NumberValue(number + 1),
+              }),
             ),
           ],
         );
@@ -368,11 +364,9 @@ class _EditBarState extends ConsumerState<EditBar> {
               style: TextButton.styleFrom(
                 minimumSize: const Size(0, _editorHeight),
               ),
-              onPressed: () => service.setValue(
-                cell.row,
-                cell.column,
-                DateValue.fromDateTime(ref.read(clockProvider)()),
-              ),
+              onPressed: () => pendingSaves.save(cell.row, {
+                cell.column: DateValue.fromDateTime(ref.read(clockProvider)()),
+              }),
               child: const Text('Aujourd\'hui'),
             ),
           ],
@@ -433,9 +427,9 @@ class _EditBarState extends ConsumerState<EditBar> {
   /// A value picked in a panel replaces what was being typed.
   Future<void> _setPickedValue(SelectedCell cell, CellValue? value) {
     _entry.cancel();
-    return ref
-        .read(workbookServiceProvider)
-        .setValue(cell.row, cell.column, value);
+    return ref.read(pendingSavesProvider.notifier).save(cell.row, {
+      cell.column: value,
+    });
   }
 
   Widget _textField(
@@ -502,7 +496,9 @@ class _EditBarState extends ConsumerState<EditBar> {
       if (name.isEmpty) return;
       _categoryController.clear();
       if (current.contains(name)) return;
-      await service.toggleCellCategory(cell.row, column, name);
+      await ref
+          .read(pendingSavesProvider.notifier)
+          .toggleCellCategory(cell.row, column, name);
     }
 
     void move(String category, int index) {
@@ -528,7 +524,9 @@ class _EditBarState extends ConsumerState<EditBar> {
             label: category,
             categories: all,
             selected: current.contains(category),
-            onTap: () => service.toggleCellCategory(cell.row, column, category),
+            onTap: () => ref
+                .read(pendingSavesProvider.notifier)
+                .toggleCellCategory(cell.row, column, category),
             onRename: (name) => renameCategory(context, column, category, name),
             onMove: move,
             onDelete: () => deleteCategory(context, column, category),

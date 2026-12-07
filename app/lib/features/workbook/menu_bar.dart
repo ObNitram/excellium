@@ -224,7 +224,9 @@ List<Widget> _edit(
       close: close,
       onTap: cell == null || cell.column.type == ColumnType.formula
           ? null
-          : () => service.setValue(cell.row, cell.column, null),
+          : () => act.read(pendingSavesProvider.notifier).save(cell.row, {
+              cell.column: null,
+            }),
     ),
     _item(
       label: switch (rowsToDelete) {
