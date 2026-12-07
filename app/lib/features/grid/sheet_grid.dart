@@ -90,17 +90,21 @@ class _SheetGridState extends ConsumerState<SheetGrid> {
     super.dispose();
   }
 
-  /// Scrolls just enough for the row that lies [top] below the first one, and
-  /// is [height] tall, to be in view.
-  void _bringRowIntoView(double top, double height) {
-    if (!_rowsScroll.hasClients) return;
-    final position = _rowsScroll.position;
-    final bottom = top + height;
+  /// Scrolls [scroll] just enough for what lies [start] after the beginning of
+  /// its content, and is [extent] long, to be in view.
+  static void _bringIntoView(
+    ScrollController scroll,
+    double start,
+    double extent,
+  ) {
+    if (!scroll.hasClients) return;
+    final position = scroll.position;
+    final end = start + extent;
     final double target;
-    if (top < position.pixels) {
-      target = top;
-    } else if (bottom > position.pixels + position.viewportDimension) {
-      target = bottom - position.viewportDimension;
+    if (start < position.pixels) {
+      target = start;
+    } else if (end > position.pixels + position.viewportDimension) {
+      target = end - position.viewportDimension;
     } else {
       return;
     }
@@ -215,7 +219,21 @@ class _SheetGridState extends ConsumerState<SheetGrid> {
       _GroupAddItem() => snap(GroupAddRow.height),
     };
 
-    if (ref.watch(rowToRevealProvider) case final rowId?) {
+    /// The row numbers scroll with the table: the first column brings them
+    /// back into view with it.
+    void bringColumnIntoView(ColumnId columnId) {
+      var left = snap(AppSizes.rowHeaderWidth);
+      for (final column in columns) {
+        if (column.id == columnId) {
+          final start = column == columns.first ? 0.0 : left;
+          _bringIntoView(_gridScroll, start, left + widthOf(column) - start);
+          return;
+        }
+        left += widthOf(column);
+      }
+    }
+
+    if (ref.watch(rowToRevealProvider) case (:final rowId, :final columnId)?) {
       var top = 0.0;
       double? height;
       for (final item in items) {
@@ -249,7 +267,8 @@ class _SheetGridState extends ConsumerState<SheetGrid> {
         ref.read(rowToRevealProvider.notifier).done();
         final rowHeight = height;
         if (rowHeight == null) return;
-        _bringRowIntoView(top, rowHeight);
+        _bringIntoView(_rowsScroll, top, rowHeight);
+        if (columnId != null) bringColumnIntoView(columnId);
       });
     }
 

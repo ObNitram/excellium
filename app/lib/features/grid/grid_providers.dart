@@ -187,17 +187,20 @@ final rowLabelsProvider = Provider.family<Map<RowId, String>, SheetId>((
   return {for (final row in rows) row.id: rowLabel(row, columns)};
 });
 
-/// The row the grid must bring into view once it shows it: that of a kanban
-/// card the user asked to see in the grid, for example. `null` once done.
-final rowToRevealProvider = NotifierProvider<RowToReveal, RowId?>(
-  RowToReveal.new,
-);
+/// The row the grid must bring into view once it shows it, and the column too
+/// when there is one: the row of a kanban card the user asked to see in the
+/// grid, or the cell reached with the keyboard. `null` once done.
+final rowToRevealProvider =
+    NotifierProvider<RowToReveal, ({RowId rowId, ColumnId? columnId})?>(
+      RowToReveal.new,
+    );
 
-class RowToReveal extends Notifier<RowId?> {
+class RowToReveal extends Notifier<({RowId rowId, ColumnId? columnId})?> {
   @override
-  RowId? build() => null;
+  ({RowId rowId, ColumnId? columnId})? build() => null;
 
-  void reveal(RowId rowId) => state = rowId;
+  void reveal(RowId rowId, {ColumnId? columnId}) =>
+      state = (rowId: rowId, columnId: columnId);
 
   void done() => state = null;
 }

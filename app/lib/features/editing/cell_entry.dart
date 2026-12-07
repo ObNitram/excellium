@@ -35,11 +35,14 @@ final cellEntryProvider = NotifierProvider<CellEntry, CellInputError?>(
 /// The typed text is shared by the field displayed in the cell and the one of
 /// the edit bar: what is typed in one shows in the other.
 ///
-/// Enter confirms the input and moves to the next row. Selecting something else
-/// confirms it too, as in a spreadsheet; Escape gives it up.
+/// Enter confirms the input and moves to the next row, Tab to the next column.
+/// Selecting something else confirms it too, as in a spreadsheet; Escape gives
+/// it up.
 class CellEntry extends Notifier<CellInputError?> {
   final controller = TextEditingController();
 
+  /// What takes the keys in the selected cell: its input field, its search, or
+  /// for the other types the focus that Enter, Tab and the arrows move from.
   /// `null` when the selected cell is not on screen.
   FocusNode? cellField;
 
@@ -107,27 +110,24 @@ class CellEntry extends Notifier<CellInputError?> {
         columns.any((column) => column.id == cell.column.id);
   }
 
-  /// If the input is accepted, the selection moves to the next displayed row,
-  /// ready to be replaced, so that inputs can be chained. If it is rejected,
-  /// the text stays for correction.
-  Future<void> submit(SelectedCell cell, FocusNode field) async {
+  /// If the input is accepted, the selection moves to the next displayed cell
+  /// [towards], ready to be replaced, so that inputs can be chained. If it is
+  /// rejected, the text stays for correction.
+  Future<void> submit(
+    SelectedCell cell,
+    FocusNode field, {
+    AxisDirection towards = AxisDirection.down,
+  }) async {
     final text = controller.text;
     final accepted = parseCellInput(
       cell.column.type,
       text,
       quantityUnit: cell.column.quantityUnit,
     ) is CellInputOk;
-    final rows = ref.read(displayedRowsProvider(cell.row.sheetId));
-    final index = rows.indexWhere((row) => row.id == cell.row.id);
-    if (accepted && index >= 0 && index + 1 < rows.length) {
-      // Without waiting for the save, which takes long on a large sheet: the
-      // keys typed meanwhile go to the next row. Leaving the cell saves the
-      // input, as a click on another cell does.
-      ref
-          .read(selectionProvider.notifier)
-          .select(rows[index + 1].id, cell.column.id, edit: true);
-      return;
-    }
+    // Without waiting for the save, which takes long on a large sheet: the
+    // keys typed meanwhile go to the next cell. Leaving the cell saves the
+    // input, as a click on another cell does.
+    if (accepted && selectNeighbour(cell, towards)) return;
     final error = await ref
         .read(pendingSavesProvider.notifier)
         .enterText(cell.row, cell.column, text);
@@ -140,6 +140,51 @@ class CellEntry extends Notifier<CellInputError?> {
       _loadedText = text;
     }
     field.requestFocus();
+  }
+
+  /// Selects the cell next to [from] [towards], among the rows and the columns
+  /// that the grid displays, ready for input, and brings it into view. Returns
+  /// false at the edge of the grid, where the selection stays.
+  bool selectNeighbour(SelectedCell from, AxisDirection towards) {
+    final sheetId = from.row.sheetId;
+    final rows = ref.read(displayedRowsProvider(sheetId));
+    final columns = ref.read(visibleColumnsProvider(sheetId));
+    var rowIndex = rows.indexWhere((row) => row.id == from.row.id);
+    var columnIndex = columns.indexWhere(
+      (column) => column.id == from.column.id,
+    );
+    if (rowIndex < 0 || columnIndex < 0) return false;
+    switch (towards) {
+      case AxisDirection.up:
+        rowIndex--;
+      case AxisDirection.down:
+        rowIndex++;
+      case AxisDirection.left:
+        columnIndex--;
+      case AxisDirection.right:
+        columnIndex++;
+    }
+    if (rowIndex < 0 ||
+        rowIndex >= rows.length ||
+        columnIndex < 0 ||
+        columnIndex >= columns.length) {
+      return false;
+    }
+    final rowId = rows[rowIndex].id;
+    final column = columns[columnIndex];
+    // A click on a formula cell gives the input to the formula of its column,
+    // in the edit bar. The keyboard stays in the grid instead, to move on.
+    final keyboardStaysInGrid = column.type == ColumnType.formula;
+    ref
+        .read(selectionProvider.notifier)
+        .select(rowId, column.id, edit: !keyboardStaysInGrid);
+    if (keyboardStaysInGrid) {
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => cellField?.requestFocus(),
+      );
+    }
+    ref.read(rowToRevealProvider.notifier).reveal(rowId, columnId: column.id);
+    return true;
   }
 
   void cancel() {

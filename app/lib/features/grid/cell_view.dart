@@ -12,6 +12,7 @@ import '../editing/cell_entry.dart';
 import '../formulas/formula_text.dart';
 import 'cell_field.dart';
 import 'cell_format.dart';
+import 'cell_keys.dart';
 import 'column_type_ui.dart';
 import 'grid_providers.dart';
 
@@ -110,6 +111,11 @@ class CellView extends ConsumerWidget {
                 textStyle: _textStyle(style),
                 value: _pills(_choiceLabels(ref), style),
                 cellBuilder: cellBox,
+              )
+            : selected
+            ? CellKeyboardFocus(
+                cell: (row: row, column: column),
+                child: cellBox(_content(ref, style)),
               )
             : cellBox(_content(ref, style)),
       ),
@@ -359,7 +365,10 @@ class CellView extends ConsumerWidget {
 
   Widget _boolean(WidgetRef ref, ResolvedStyle style, bool checked) {
     void toggle(bool next) {
-      ref.read(selectionProvider.notifier).select(row.id, column.id);
+      // The keyboard follows, to move on from the cell.
+      ref
+          .read(selectionProvider.notifier)
+          .select(row.id, column.id, edit: true);
       ref.read(pendingSavesProvider.notifier).save(row, {
         column: BoolValue(next),
       });

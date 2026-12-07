@@ -69,9 +69,10 @@ class _EditBarState extends ConsumerState<EditBar> {
   /// is not on screen. The whole text is selected, so that typing replaces the
   /// value, as in a spreadsheet. A category or reference cell is searched in.
   ///
-  /// A boolean has no input field, nor a reference out of sight: nothing
-  /// happens. Formulas and calc cells have their own field, which follows
-  /// [editRequestProvider] on its own.
+  /// A boolean has no input field: the cell keeps the keyboard, to move on from
+  /// it. A category or reference cell out of sight: nothing happens. Formulas
+  /// and calc cells have their own field, which follows [editRequestProvider]
+  /// on its own.
   void _startEditing() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
@@ -91,8 +92,8 @@ class _EditBarState extends ConsumerState<EditBar> {
         case ColumnType.multiCategory:
           (_entry.cellField ?? _categoryFocus).requestFocus();
         case ColumnType.reference:
-          _entry.cellField?.requestFocus();
         case ColumnType.boolean:
+          _entry.cellField?.requestFocus();
         case ColumnType.formula:
         case null:
           break;

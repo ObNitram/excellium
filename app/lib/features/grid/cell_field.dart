@@ -1,9 +1,12 @@
-import 'package:flutter/services.dart' show LogicalKeyboardKey;
+import 'dart:async';
+
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../shared/workbook_fields.dart';
 import '../editing/cell_entry.dart';
+import 'cell_keys.dart';
 import 'grid_providers.dart';
 
 /// Takes the place of the text of the selected cell, as in the mockup: the user
@@ -12,6 +15,10 @@ import 'grid_providers.dart';
 /// It has the font, the size and the alignment of the text it replaces, which
 /// therefore does not move when the cell turns into an input field. Its content
 /// is that of [CellEntry], shared with the edit bar.
+///
+/// As in a spreadsheet, the arrows confirm the input and move to the neighbour
+/// cell, until a click in the selected cell or F2 starts editing its text: they
+/// then move the cursor.
 class CellField extends ConsumerStatefulWidget {
   const CellField({
     super.key,
@@ -38,8 +45,9 @@ class CellField extends ConsumerStatefulWidget {
 }
 
 class _CellFieldState extends ConsumerState<CellField> {
-  final _focus = FocusNode();
+  late final _focus = FocusNode(onKeyEvent: _moveFromCell);
   late final CellEntry _entry;
+  bool _arrowsMoveTheCursor = false;
 
   @override
   void initState() {
@@ -57,6 +65,29 @@ class _CellFieldState extends ConsumerState<CellField> {
     _focus.dispose();
     super.dispose();
   }
+
+  KeyEventResult _moveFromCell(FocusNode node, KeyEvent event) {
+    if (event is KeyDownEvent && event.logicalKey == LogicalKeyboardKey.f2) {
+      _editText();
+      _entry.controller.selection = TextSelection.collapsed(
+        offset: _entry.controller.text.length,
+      );
+      return KeyEventResult.handled;
+    }
+    final move = cellMoveOf(event);
+    switch (move) {
+      case null:
+      // Enter alone is the action of the field: see onSubmitted.
+      case (key: CellMoveKey.enter, direction: AxisDirection.down):
+      case (key: CellMoveKey.arrow, direction: _) when _arrowsMoveTheCursor:
+        return KeyEventResult.ignored;
+      case (key: _, :final direction):
+        unawaited(_entry.submit(widget.cell, _focus, towards: direction));
+        return KeyEventResult.handled;
+    }
+  }
+
+  void _editText() => _arrowsMoveTheCursor = true;
 
   @override
   Widget build(BuildContext context) {
@@ -91,6 +122,9 @@ class _CellFieldState extends ConsumerState<CellField> {
         // nothing typed in between is lost.
         onEditingComplete: () {},
         onSubmitted: (_) => _entry.submit(widget.cell, _focus),
+        // The first click selects the cell; a click in the selected cell
+        // places the cursor in its text.
+        onTap: _editText,
       ),
     );
   }

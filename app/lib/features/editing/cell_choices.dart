@@ -11,6 +11,7 @@ import '../../shared/app_icons.dart';
 import '../../shared/app_ink_well.dart';
 import '../../shared/panel_below.dart';
 import '../../shared/workbook_fields.dart';
+import '../grid/cell_keys.dart';
 import '../grid/column_type_ui.dart';
 import '../grid/grid_providers.dart';
 import 'cell_entry.dart';
@@ -41,11 +42,15 @@ class CellChoicesToOpen extends Notifier<(RowId, ColumnId)?> {
 /// character opens, below the cell, the categories or the rows of the linked
 /// sheet that match what is typed; the arrow opens them all.
 ///
-/// The focus stays in the cell: the arrows move through the choices, Enter
-/// picks the highlighted one, Escape gives up. A click on a choice picks it
-/// too. In a single-choice column, picking closes the list; otherwise it stays
-/// open for the next choice. A category that the column does not have is
-/// offered to be added.
+/// The focus stays in the cell: ↑ and ↓ move through the choices, Enter picks
+/// the highlighted one, Escape gives up. A click on a choice picks it too. In a
+/// single-choice column, picking closes the list, and with Enter moves to the
+/// cell below; otherwise the list stays open for the next choice. A category
+/// that the column does not have is offered to be added.
+///
+/// As in the other cells, Enter, Tab and the arrows move to the neighbour cell
+/// when nothing is being chosen; Tab, Shift+Tab and Shift+Enter pick what is
+/// searched first. Alt+↓ opens the whole list.
 class CellChoiceField extends ConsumerStatefulWidget {
   const CellChoiceField({
     super.key,
@@ -173,23 +178,39 @@ class _CellChoiceFieldState extends ConsumerState<CellChoiceField> {
 
   KeyEventResult _steer(FocusNode node, KeyEvent event) {
     if (event is KeyUpEvent) return KeyEventResult.ignored;
+    final listShown = _choicesPanel.isShowing;
+    final searching = _query.text.isNotEmpty;
     final keyboard = HardwareKeyboard.instance;
-    if (keyboard.isControlPressed ||
+    final modified =
+        keyboard.isControlPressed ||
         keyboard.isAltPressed ||
-        keyboard.isMetaPressed) {
-      return KeyEventResult.ignored;
-    }
+        keyboard.isMetaPressed;
     switch (event.logicalKey) {
-      case LogicalKeyboardKey.arrowDown when !_choicesPanel.isShowing:
+      case LogicalKeyboardKey.arrowDown when keyboard.isAltPressed:
         _open();
-      case LogicalKeyboardKey.arrowDown:
+        return KeyEventResult.handled;
+      case LogicalKeyboardKey.arrowDown when listShown && !modified:
         _moveHighlight(1);
-      case LogicalKeyboardKey.arrowUp when _choicesPanel.isShowing:
+        return KeyEventResult.handled;
+      case LogicalKeyboardKey.arrowUp when listShown && !modified:
         _moveHighlight(-1);
-      case LogicalKeyboardKey.escape when _choicesPanel.isShowing:
+        return KeyEventResult.handled;
+      case LogicalKeyboardKey.escape when listShown:
         _close();
-      default:
+        return KeyEventResult.handled;
+    }
+    switch (cellMoveOf(event)) {
+      case null:
+      // Enter alone is the action of the field: see onSubmitted.
+      case (key: CellMoveKey.enter, direction: AxisDirection.down):
+      // ← and → move the cursor in what is searched.
+      case (key: CellMoveKey.arrow, direction: _) when searching:
         return KeyEventResult.ignored;
+      case (key: CellMoveKey.arrow, :final direction):
+        _entry.selectNeighbour(widget.cell, direction);
+      case (key: _, :final direction):
+        if (searching) _chooseHighlighted();
+        _entry.selectNeighbour(widget.cell, direction);
     }
     return KeyEventResult.handled;
   }
@@ -210,16 +231,25 @@ class _CellChoiceFieldState extends ConsumerState<CellChoiceField> {
     });
   }
 
-  /// Enter opens the choices, then picks the highlighted one.
+  /// Enter picks the highlighted choice; with the list closed, it moves to the
+  /// cell below.
   void _submit() {
     if (!_choicesPanel.isShowing) {
-      _open();
+      _entry.selectNeighbour(widget.cell, AxisDirection.down);
       return;
     }
-    // Enter can come before the frame that lists what was just typed.
+    if (_chooseHighlighted() && !_multiple) {
+      _entry.selectNeighbour(widget.cell, AxisDirection.down);
+    }
+  }
+
+  /// Returns false when there is nothing to choose.
+  bool _chooseHighlighted() {
+    // The key can come before the frame that lists what was just typed.
     final (choices, _) = _choicesMatchingQuery(ref.read);
-    if (choices.isEmpty) return;
+    if (choices.isEmpty) return false;
     _choose(choices[_highlighted.clamp(0, choices.length - 1)]);
+    return true;
   }
 
   void _choose(_Choice choice) {
