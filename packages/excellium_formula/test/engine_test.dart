@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:excellium_core/excellium_core.dart';
 import 'package:excellium_formula/excellium_formula.dart';
 import 'package:test/test.dart';
@@ -348,16 +350,16 @@ void main() {
   group('extension', () {
     test('une fonction ajoutée au moteur est utilisable et annoncée', () {
       final extended = ExcelliumFormulaEngine(
-        functions: [...standardFunctions, const _Median(), const _Double()],
+        functions: [...standardFunctions, const _Range(), const _Double()],
       );
 
       expect(
-        (extended.evaluate('Médiane(Budget)', scope) as FormulaScalar).value,
-        725,
+        (extended.evaluate('Étendue(Budget)', scope) as FormulaScalar).value,
+        900,
       );
       expect(
-        (extended.evaluate('mediane(Budget)', scope) as FormulaScalar).value,
-        725,
+        (extended.evaluate('etendue(Budget)', scope) as FormulaScalar).value,
+        900,
       );
       expect(
         (extended.evaluate('Double(Quantite)', scope) as FormulaColumn).values,
@@ -365,21 +367,40 @@ void main() {
       );
       expect(
         extended.functions.map((f) => f.name),
-        containsAll(['Médiane', 'Double']),
+        containsAll(['Étendue', 'Double']),
       );
       // The stock engine does not know this function.
-      expect(error('Médiane(Budget)').code, FormulaErrorCode.unknownFunction);
+      expect(error('Étendue(Budget)').code, FormulaErrorCode.unknownFunction);
     });
 
     test('les fonctions d\'origine sont annoncées dans l\'ordre', () {
       expect(engine.functions.map((f) => f.name), [
         'Somme',
         'Moyenne',
+        'Médiane',
         'Min',
         'Max',
         'Nombre',
+        'Mode',
+        'Produit',
+        'Écartype',
+        'Var',
         'Arrondi',
+        'Arrondi.Sup',
+        'Arrondi.Inf',
+        'Plafond',
+        'Plancher',
+        'Ent',
+        'Tronque',
         'Abs',
+        'Signe',
+        'Mod',
+        'Puissance',
+        'Racine',
+        'Exp',
+        'Ln',
+        'Log',
+        'Log10',
       ]);
     });
 
@@ -397,27 +418,24 @@ void main() {
   });
 }
 
-final class _Median extends ColumnFunction {
-  const _Median();
+final class _Range extends ColumnFunction {
+  const _Range();
 
   @override
-  String get name => 'Médiane';
+  String get name => 'Étendue';
 
   @override
-  String get example => 'Médiane(Budget)';
+  String get example => 'Étendue(Budget)';
 
   @override
-  String get description => 'Donne la valeur du milieu.';
+  String get description =>
+      'Donne l\'écart entre la plus grande valeur et '
+      'la plus petite.';
 
   @override
-  double? compute(ColumnInput input) {
-    if (input.numbers.isEmpty) return null;
-    final sorted = [...input.numbers]..sort();
-    final middle = sorted.length ~/ 2;
-    return sorted.length.isOdd
-        ? sorted[middle]
-        : (sorted[middle - 1] + sorted[middle]) / 2;
-  }
+  double? compute(ColumnInput input) => input.numbers.isEmpty
+      ? null
+      : input.numbers.reduce(math.max) - input.numbers.reduce(math.min);
 }
 
 final class _Double extends RowFunction {

@@ -229,7 +229,8 @@ final class _Evaluation {
       case _NonNumericColumn(:final name, :final filledCount):
         if (function.needsNumbers) fail(FormulaErrorCode.notNumeric, name);
         return _SingleValue(
-          function.compute(
+          _computeFinite(
+            function,
             ColumnInput(numbers: const [], filledCount: filledCount),
           ),
           function.unitFor(FormulaUnit.number),
@@ -239,7 +240,8 @@ final class _Evaluation {
         _checkDates(function, unit);
         final numbers = [?number];
         return _SingleValue(
-          function.compute(
+          _computeFinite(
+            function,
             ColumnInput(numbers: numbers, filledCount: numbers.length),
           ),
           function.unitFor(unit),
@@ -249,7 +251,8 @@ final class _Evaluation {
         _checkDates(function, unit);
         final numbers = values.nonNulls.toList();
         return _SingleValue(
-          function.compute(
+          _computeFinite(
+            function,
             ColumnInput(
               numbers: numbers,
               filledCount: filled == null
@@ -261,6 +264,10 @@ final class _Evaluation {
         );
     }
   }
+
+  /// An overflow gives nothing to show, like a division by zero.
+  double? _computeFinite(ColumnFunction function, ColumnInput input) =>
+      _finiteOrNull(function.compute(input));
 
   void _checkDates(ColumnFunction function, FormulaUnit unit) {
     if (unit == FormulaUnit.date &&
@@ -287,16 +294,16 @@ final class _Evaluation {
       parameters.add(parameter.value!);
     }
     double? apply(double? x) =>
-        x == null ? null : function.compute(x, parameters);
+        x == null ? null : _finiteOrNull(function.compute(x, parameters));
 
     return switch (subject) {
       _SingleValue(:final value, :final unit) => _SingleValue(
         apply(value),
-        unit,
+        function.unitFor(unit),
       ),
       _ValuePerRow(:final values, :final unit) => _ValuePerRow([
         for (final value in values) apply(value),
-      ], unit),
+      ], function.unitFor(unit)),
       _ => subject,
     };
   }
@@ -312,3 +319,6 @@ final class _Evaluation {
     return _source.substring(argument.start, argument.end).trim();
   }
 }
+
+double? _finiteOrNull(double? value) =>
+    value != null && value.isFinite ? value : null;

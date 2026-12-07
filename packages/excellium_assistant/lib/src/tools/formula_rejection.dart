@@ -18,7 +18,7 @@ ToolRejection formulaRejection(FormulaError error) {
       'no column of the sheet is called "$detail"',
     FormulaErrorCode.unknownFunction => 'there is no function "$detail"',
     FormulaErrorCode.wrongArgumentCount =>
-      'function $detail does not take that many arguments',
+      'function $detail takes a different number of arguments',
     FormulaErrorCode.notNumeric =>
       'column "$detail" is not numeric: it can only be counted, with '
           'Nombre($detail)',

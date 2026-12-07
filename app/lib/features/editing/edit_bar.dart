@@ -209,18 +209,28 @@ class _EditBarState extends ConsumerState<EditBar> {
               child: Semantics(
                 liveRegion: true,
                 child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const AppIcon(
-                      AppIcons.error,
-                      size: 14,
-                      color: AppColors.danger,
+                    const Padding(
+                      // Centred on the first line, 15.6 px high.
+                      padding: EdgeInsets.only(top: 1),
+                      child: AppIcon(
+                        AppIcons.error,
+                        size: 14,
+                        color: AppColors.danger,
+                      ),
                     ),
                     const SizedBox(width: 6),
-                    Text(
-                      _message(error, cell.column.quantityUnit),
-                      style: const TextStyle(
-                        fontSize: 12,
-                        color: AppColors.danger,
+                    Flexible(
+                      child: Text(
+                        _message(error, cell.column.quantityUnit),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          height: 1.3,
+                          color: AppColors.danger,
+                        ),
                       ),
                     ),
                   ],

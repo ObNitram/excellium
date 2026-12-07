@@ -245,9 +245,10 @@ class _FormulaFieldState extends State<_FormulaField> {
         width: error == null ? 1 : 2,
       ),
     );
-    // The error message is on the same line as the field: the bar keeps its
-    // height, and the grid does not jump on every character during input, where
-    // almost all the intermediate states are errors.
+    // The error message is on the same line as the field, on at most two lines
+    // no taller than it: the bar keeps its height, and the grid does not jump
+    // on every character during input, where almost all the intermediate
+    // states are errors.
     return Row(
       children: [
         ?widget.leading,
@@ -317,21 +318,28 @@ class _FormulaFieldState extends State<_FormulaField> {
                 message: formulaErrorMessage(error),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const AppIcon(
-                      AppIcons.error,
-                      size: 14,
-                      color: AppColors.danger,
+                    const Padding(
+                      // Centred on the first line, 15.6 px high.
+                      padding: EdgeInsets.only(top: 1),
+                      child: AppIcon(
+                        AppIcons.error,
+                        size: 14,
+                        color: AppColors.danger,
+                      ),
                     ),
                     const SizedBox(width: 6),
                     Flexible(
                       child: Text(
                         formulaErrorMessage(error),
-                        maxLines: 1,
+                        maxLines: 2,
                         overflow: TextOverflow.ellipsis,
+                        // Two lines of 12 × 1.3 px fit in the 32 px of the
+                        // field.
                         style: const TextStyle(
                           fontSize: 12,
-                          height: 1.4,
+                          height: 1.3,
                           color: AppColors.danger,
                         ),
                       ),

@@ -9,6 +9,7 @@ import '../../shared/app_ink_well.dart';
 import '../../shared/popover.dart';
 import '../formulas/formula_text.dart';
 import '../grid/column_type_ui.dart';
+import 'formula_signature.dart';
 
 sealed class FormulaSuggestion {
   const FormulaSuggestion();
@@ -45,7 +46,8 @@ typedef NameBeingTyped = ({
   bool inBrackets,
 });
 
-final _nameCharacter = RegExp(r'[\p{L}\p{N}_]', unicode: true);
+/// The dot belongs to function names such as `Arrondi.Sup`.
+final _nameCharacter = RegExp(r'[\p{L}\p{N}_.]', unicode: true);
 final _nameFirstCharacter = RegExp(r'[\p{L}_]', unicode: true);
 final _wordSeparator = RegExp(r'[^\p{L}\p{N}_]+', unicode: true);
 
@@ -328,7 +330,7 @@ class _SuggestionItem extends StatelessWidget {
 
   final FormulaSuggestion suggestion;
 
-  /// Only the highlighted function shows its description and its example.
+  /// Only the highlighted function shows its description and its signature.
   final bool highlighted;
   final VoidCallback onTap;
 
@@ -345,10 +347,7 @@ class _SuggestionItem extends StatelessWidget {
     final function = suggestion is FunctionSuggestion
         ? suggestion.function
         : null;
-    final showsDetail =
-        highlighted &&
-        function != null &&
-        (function.description.isNotEmpty || function.example.isNotEmpty);
+    final showsDetail = highlighted && function != null;
 
     return Semantics(
       button: true,
@@ -402,17 +401,11 @@ class _SuggestionItem extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        if (function.description.isNotEmpty)
+                        if (function.description.isNotEmpty) ...[
                           Text(function.description, style: AppText.help),
-                        if (function.example.isNotEmpty) ...[
                           const SizedBox(height: 4),
-                          Text(
-                            function.example,
-                            style: AppText.mono.copyWith(
-                              color: AppColors.textMuted,
-                            ),
-                          ),
                         ],
+                        Text.rich(_signatureSpan(function)),
                       ],
                     ),
                   ),
@@ -423,6 +416,19 @@ class _SuggestionItem extends StatelessWidget {
       ),
     );
   }
+}
+
+/// `Arrondi(valeur : Numérique; [décimales : Entier])`, as in the list of
+/// every function.
+TextSpan _signatureSpan(FormulaFunctionInfo function) {
+  final style = AppText.mono.copyWith(color: AppColors.text);
+  return TextSpan(
+    style: style,
+    children: [
+      TextSpan(text: function.name),
+      formulaParametersSpan(function, style: style),
+    ],
+  );
 }
 
 class _KeyboardHelp extends StatelessWidget {

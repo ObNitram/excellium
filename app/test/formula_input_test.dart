@@ -114,7 +114,13 @@ void main() {
         ),
         findsOneWidget,
       );
-      expect(suggested('Arrondi(Prix; 2)'), findsOneWidget);
+      expect(
+        suggested(
+          'Arrondi(valeur\u00a0:\u00a0Numérique; '
+          '[décimales\u00a0:\u00a0Entier])',
+        ),
+        findsOneWidget,
+      );
       expect(
         suggested('Retire le signe de chaque valeur : -3 devient 3.'),
         findsNothing,
@@ -126,8 +132,10 @@ void main() {
       await openCalcCell(tester);
 
       await type(tester, '=M');
-      await press(tester, LogicalKeyboardKey.arrowDown);
-      await press(tester, LogicalKeyboardKey.arrowDown);
+      // Moyenne, Médiane, Min, Max.
+      for (var step = 0; step < 3; step++) {
+        await press(tester, LogicalKeyboardKey.arrowDown);
+      }
       expect(
         suggested('Donne la plus grande valeur de la colonne, nombre ou date.'),
         findsOneWidget,
@@ -265,7 +273,9 @@ void main() {
         'Arrondi',
         'Abs',
         'Additionne les nombres de la colonne.',
-        'Somme(Budget)',
+        // The parameters of Nombre, after its name, without a line break
+        // inside a parameter.
+        '(colonne\u00a0:\u00a0Tout\u00a0type;\u00a0…)',
       ]) {
         expect(inPanel(text), findsOneWidget, reason: text);
       }
@@ -320,6 +330,9 @@ void main() {
       await openFormulaColumn(tester, formula: 'Budget');
       await click(tester, find.byTooltip('Toutes les fonctions'));
 
+      // Below the functions that summarize a column.
+      await tester.ensureVisible(inPanel('Arrondi'));
+      await tester.pumpAndSettle();
       await click(tester, inPanel('Arrondi'));
 
       expect(focusedText(tester), 'Budget Arrondi(|');

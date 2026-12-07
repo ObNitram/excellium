@@ -7,10 +7,11 @@ import 'package:excellium_core/excellium_core.dart';
 sealed class FormulaFunction {
   const FormulaFunction();
 
-  /// As written in a formula, for example `Somme`. Case and accents are ignored
-  /// on input.
+  /// As written in a formula, for example `Somme` or `Arrondi.Sup`. Case and
+  /// accents are ignored on input.
   String get name;
 
+  /// Other accepted names, such as the English name in Excel (`SUM`).
   List<String> get aliases => const [];
 
   /// Shown in the help, for example `Somme(Budget)`.
@@ -22,11 +23,15 @@ sealed class FormulaFunction {
 
   FormulaFunctionKind get kind;
 
+  /// Shown in the help: `Arrondi(valeur : Numérique; [décimales : Entier])`.
+  List<FormulaParameterInfo> get signature;
+
   FormulaFunctionInfo get info => FormulaFunctionInfo(
     name: name,
     kind: kind,
     example: example,
     description: description,
+    signature: signature,
   );
 }
 
@@ -55,6 +60,19 @@ abstract base class ColumnFunction extends FormulaFunction {
   /// True if the function makes sense on dates (a minimum, a maximum).
   bool get acceptsDates => false;
 
+  @override
+  List<FormulaParameterInfo> get signature => [
+    FormulaParameterInfo(
+      'colonne',
+      !needsNumbers
+          ? FormulaParameterType.anyType
+          : acceptsDates
+          ? FormulaParameterType.numericOrDate
+          : FormulaParameterType.numeric,
+      repeatable: true,
+    ),
+  ];
+
   FormulaUnit unitFor(FormulaUnit unit) => unit;
 
   /// Returns `null` if there is nothing to compute.
@@ -71,9 +89,25 @@ abstract base class RowFunction extends FormulaFunction {
   @override
   FormulaFunctionKind get kind => FormulaFunctionKind.row;
 
-  /// The value itself does not count as a parameter.
-  int get minParameters => 0;
-  int get maxParameters => 0;
+  /// The parameters after the value, plain numbers; the optional ones come
+  /// last.
+  List<FormulaParameterInfo> get parametersAfterValue => const [];
 
+  int get minParameters =>
+      parametersAfterValue.where((parameter) => !parameter.optional).length;
+  int get maxParameters => parametersAfterValue.length;
+
+  @override
+  List<FormulaParameterInfo> get signature => [
+    const FormulaParameterInfo('valeur', FormulaParameterType.numeric),
+    ...parametersAfterValue,
+  ];
+
+  /// A rounding keeps the unit of the value (a duration stays a duration); a
+  /// square root or a logarithm gives a plain number.
+  FormulaUnit unitFor(FormulaUnit unit) => unit;
+
+  /// Returns `null` when the value has no result, such as the square root of a
+  /// negative number.
   double? compute(double value, List<double> parameters);
 }

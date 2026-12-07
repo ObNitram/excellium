@@ -100,7 +100,7 @@ Aucun écran, provider ou cas d'usage n'est à modifier. Le test `app/test/archi
 
 ## Formules
 
-Le langage : nombres (virgule décimale), noms de colonne (entre crochets s'ils contiennent des espaces, ou lettre de la colonne), `+ - × /`, parenthèses et fonctions. Il sert à trois endroits :
+Le langage : nombres (virgule décimale), noms de colonne (entre crochets s'ils contiennent des espaces ou une ponctuation, ou lettre de la colonne), `+ - × /`, parenthèses et fonctions, dont le nom peut contenir un point (`Arrondi.Sup`). Il sert à trois endroits :
 
 - **colonne Formule** : une formule par colonne, calculée pour chaque ligne (`Quantité × Prix`) ;
 - **cases de calcul** sous la table : un texte, ou un calcul qui commence par `=` (`=Somme(Budget)`), sur toute la table ;
@@ -108,35 +108,39 @@ Le langage : nombres (virgule décimale), noms de colonne (entre crochets s'ils 
 
 Renommer une colonne réécrit sous son nouveau nom les formules, les calculs de groupe et les cases de calcul de la feuille qui la citent.
 
-Fonctions fournies : `Somme`, `Moyenne`, `Min`, `Max`, `Nombre` (sur une colonne entière ; avec plusieurs colonnes, un résultat par colonne), `Arrondi` et `Abs` (ligne à ligne).
+Fonctions fournies, sous leur nom dans l'Excel français ; leur nom dans l'Excel anglais est aussi accepté (`SUM`, `ROUNDUP`…) :
+
+- sur une colonne entière (avec plusieurs colonnes, un résultat par colonne) : `Somme`, `Moyenne`, `Médiane`, `Min`, `Max`, `Nombre`, `Mode`, `Produit`, `Écartype`, `Var` ;
+- ligne à ligne : `Arrondi`, `Arrondi.Sup`, `Arrondi.Inf`, `Plafond`, `Plancher`, `Ent`, `Tronque`, `Abs`, `Signe`, `Mod`, `Puissance`, `Racine`, `Exp`, `Ln`, `Log`, `Log10`.
+
+Une valeur sans résultat (racine d'un nombre négatif, `Mod` par zéro, dépassement de capacité) laisse la case vide. Comme Excel, les arrondis comptent sur 15 chiffres significatifs, pour que les imprécisions des nombres à virgule ne les faussent pas : `Arrondi(2,675; 2)` donne 2,68 et non 2,67.
 
 ### Ajouter une fonction
 
 Dans `packages/excellium_formula`, écrire une classe et l'ajouter à la liste `standardFunctions` (`lib/src/standard_functions.dart`). Rien d'autre n'est à modifier : l'analyse, les erreurs et les boutons de la barre d'édition s'appuient sur cette description.
 
 ```dart
-final class MedianFunction extends ColumnFunction {
-  const MedianFunction();
+final class RangeFunction extends ColumnFunction {
+  const RangeFunction();
 
   @override
-  String get name => 'Médiane';
+  String get name => 'Étendue';
 
   @override
-  String get example => 'Médiane(Budget)';
+  String get example => 'Étendue(Budget)';
 
   @override
-  double? compute(ColumnInput input) {
-    if (input.numbers.isEmpty) return null;
-    final sorted = [...input.numbers]..sort();
-    final middle = sorted.length ~/ 2;
-    return sorted.length.isOdd
-        ? sorted[middle]
-        : (sorted[middle - 1] + sorted[middle]) / 2;
-  }
+  String get description =>
+      'Donne l\'écart entre la plus grande valeur de la colonne et la plus petite.';
+
+  @override
+  double? compute(ColumnInput input) => input.numbers.isEmpty
+      ? null
+      : input.numbers.reduce(math.max) - input.numbers.reduce(math.min);
 }
 ```
 
-Une fonction ligne à ligne étend `RowFunction` de la même façon. On peut aussi passer sa propre liste au moteur, sans toucher au paquet : `ExcelliumFormulaEngine(functions: [...standardFunctions, const MedianFunction()])` dans `app/lib/bootstrap/formulas.dart`.
+Une fonction ligne à ligne étend `RowFunction` de la même façon. Ses paramètres après la valeur, des nombres fixes, sont décrits par `parametersAfterValue` : leur nom, leur type et s'ils sont facultatifs. Le moteur en déduit combien d'arguments la fonction accepte, et l'aide affiche sa signature, `Arrondi(valeur : Numérique; [décimales : Entier])`. `unitFor` dit si son résultat garde l'unité de la valeur (un arrondi de durée reste une durée) ou devient un simple nombre (une racine carrée). On peut aussi passer sa propre liste au moteur, sans toucher au paquet : `ExcelliumFormulaEngine(functions: [...standardFunctions, const RangeFunction()])` dans `app/lib/bootstrap/formulas.dart`.
 
 ### Changer de moteur de formules
 

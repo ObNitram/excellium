@@ -9,6 +9,7 @@ import '../../shared/controls.dart';
 import '../../shared/popover.dart';
 import '../formulas/formula_text.dart';
 import '../grid/column_type_ui.dart';
+import 'formula_signature.dart';
 
 /// Next to the formula field: opens the list of every function, grouped by
 /// kind, searchable by name or description.
@@ -29,7 +30,8 @@ class FormulaFunctionsButton extends StatelessWidget {
     return _BrowserButton<FormulaFunctionInfo>(
       tooltip: 'Toutes les fonctions',
       icon: AppIcons.formula,
-      panelWidth: 440,
+      // The longest signatures fit on one line.
+      panelWidth: 500,
       searchHint: 'Rechercher une fonction',
       emptyText: 'Aucune fonction disponible.',
       noMatchText: (query) => 'Aucune fonction ne correspond à « $query ».',
@@ -43,7 +45,10 @@ class FormulaFunctionsButton extends StatelessWidget {
                 value: function,
                 icon: AppIcons.formula,
                 name: function.name,
-                example: function.example,
+                parameters: formulaParametersSpan(
+                  function,
+                  style: _entryNameStyle,
+                ),
                 description: function.description,
                 group: switch (kind) {
                   FormulaFunctionKind.column => 'Résumer une colonne',
@@ -100,7 +105,7 @@ final class _BrowserEntry<T> {
     required this.icon,
     required this.name,
     required this.searchedTexts,
-    this.example = '',
+    this.parameters,
     this.typeLabel = '',
     this.description = '',
     this.group,
@@ -115,8 +120,8 @@ final class _BrowserEntry<T> {
   /// Matched by the search, case and accents ignored.
   final List<String> searchedTexts;
 
-  /// Written in a formula, on the right of [name].
-  final String example;
+  /// Right after [name], those of a function: `(valeur : Numérique)`.
+  final TextSpan? parameters;
 
   /// In plain text, on the right of [name].
   final String typeLabel;
@@ -347,7 +352,7 @@ class _BrowserItem extends StatelessWidget {
       button: true,
       selected: highlighted,
       label: [
-        entry.name,
+        entry.name + (entry.parameters?.toPlainText() ?? ''),
         if (entry.typeLabel.isNotEmpty) entry.typeLabel,
         if (hasDescription) entry.description,
       ].join(', '),
@@ -378,37 +383,38 @@ class _BrowserItem extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              entry.name,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: AppText.mono.copyWith(
-                                fontSize: 13,
-                                color: AppColors.text,
+                      if (entry.parameters case final parameters?)
+                        // Parameters too long for the line continue under
+                        // the opening parenthesis.
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(entry.name, style: _entryNameStyle),
+                            Expanded(child: Text.rich(parameters)),
+                          ],
+                        )
+                      else
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                entry.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: _entryNameStyle,
                               ),
                             ),
-                          ),
-                          const SizedBox(width: 10),
-                          if (entry.example.isNotEmpty)
-                            Text(
-                              entry.example,
-                              style: AppText.mono.copyWith(
-                                color: AppColors.textMuted,
+                            const SizedBox(width: 10),
+                            if (entry.typeLabel.isNotEmpty)
+                              Text(
+                                entry.typeLabel,
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  color: AppColors.textMuted,
+                                ),
                               ),
-                            ),
-                          if (entry.typeLabel.isNotEmpty)
-                            Text(
-                              entry.typeLabel,
-                              style: const TextStyle(
-                                fontSize: 12,
-                                color: AppColors.textMuted,
-                              ),
-                            ),
-                        ],
-                      ),
+                          ],
+                        ),
                       if (hasDescription) ...[
                         const SizedBox(height: 3),
                         Text(entry.description, style: AppText.help),
@@ -424,3 +430,8 @@ class _BrowserItem extends StatelessWidget {
     );
   }
 }
+
+final _entryNameStyle = AppText.mono.copyWith(
+  fontSize: 13,
+  color: AppColors.text,
+);

@@ -15,21 +15,19 @@ void main() {
 
       final functions = (output['functions']! as List)
           .cast<Map<String, Object?>>();
-      expect(functions.map((function) => function['name']), [
-        'Somme',
-        'Moyenne',
-        'Min',
-        'Max',
-        'Nombre',
-        'Arrondi',
-        'Abs',
-      ]);
+      expect(
+        functions.map((function) => function['name']),
+        containsAllInOrder(['Somme', 'Moyenne', 'Arrondi', 'Arrondi.Sup']),
+      );
       expect(functions.first, {
         'name': 'Somme',
         'applies_to': 'a whole column, to one value',
         'example': 'Somme(Budget)',
       });
-      expect(functions[5]['applies_to'], 'each row');
+      expect(
+        functions.firstWhere((function) => function['name'] == 'Arrondi'),
+        containsPair('applies_to', 'each row'),
+      );
     });
 
     test('explique la syntaxe : crochets, point-virgule, signe égal des '
@@ -141,7 +139,7 @@ void main() {
 
       expect(
         await rejectionOf('Arrondi(Budget; 1; 2)'),
-        contains('function Arrondi does not take that many arguments'),
+        contains('function Arrondi takes a different number of arguments'),
       );
       expect(
         await rejectionOf('Arrondi(Budget; Avancement)'),

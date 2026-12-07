@@ -226,6 +226,55 @@ enum FormulaFunctionKind {
   row,
 }
 
+/// What a parameter accepts, shown in the input help.
+enum FormulaParameterType {
+  /// A column or a calculation whose values are numbers: number, percentage,
+  /// quantity, duration or checkbox.
+  numeric,
+
+  /// [numeric], or a date.
+  numericOrDate,
+
+  /// A column of any type, whose filled cells are counted.
+  anyType,
+
+  /// A number written in the formula, the same for every row: `2`, not a
+  /// column.
+  number,
+
+  /// A whole [number].
+  integer,
+}
+
+@immutable
+final class FormulaParameterInfo {
+  const FormulaParameterInfo(
+    this.name,
+    this.type, {
+    this.optional = false,
+    this.repeatable = false,
+  });
+
+  /// Its role, in French: `décimales`.
+  final String name;
+  final FormulaParameterType type;
+  final bool optional;
+
+  /// Can be given again, for one result each: `Somme(Budget; Durée)`.
+  final bool repeatable;
+
+  @override
+  bool operator ==(Object other) =>
+      other is FormulaParameterInfo &&
+      other.name == name &&
+      other.type == type &&
+      other.optional == optional &&
+      other.repeatable == repeatable;
+
+  @override
+  int get hashCode => Object.hash(name, type, optional, repeatable);
+}
+
 /// Meant for the input help.
 @immutable
 final class FormulaFunctionInfo {
@@ -234,6 +283,7 @@ final class FormulaFunctionInfo {
     required this.kind,
     this.example = '',
     this.description = '',
+    this.signature = const [],
   });
 
   final String name;
@@ -245,16 +295,24 @@ final class FormulaFunctionInfo {
   /// One sentence, shown when the function is suggested during input.
   final String description;
 
+  /// Its parameters in order, the column or the value first.
+  final List<FormulaParameterInfo> signature;
+
   @override
   bool operator ==(Object other) =>
       other is FormulaFunctionInfo &&
       other.name == name &&
       other.kind == kind &&
       other.example == example &&
-      other.description == description;
+      other.description == description &&
+      const ListEquality<FormulaParameterInfo>().equals(
+        other.signature,
+        signature,
+      );
 
   @override
-  int get hashCode => Object.hash(name, kind, example, description);
+  int get hashCode =>
+      Object.hash(name, kind, example, description, Object.hashAll(signature));
 }
 
 abstract interface class FormulaEngine {

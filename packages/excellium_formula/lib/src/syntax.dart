@@ -92,6 +92,14 @@ final class CallNode extends Node {
 final _number = RegExp(r'\d+(?:[.,]\d+)?');
 final _name = RegExp(r'[\p{L}_][\p{L}\p{N}_]*', unicode: true);
 
+/// Only a function name, followed by its parenthesis, contains dots, as in
+/// Excel (`Arrondi.Sup(`). A column name with a dot is written in brackets,
+/// like any other punctuation.
+final _dottedFunctionName = RegExp(
+  r'[\p{L}_][\p{L}\p{N}_]*(?:\.[\p{L}_][\p{L}\p{N}_]*)+(?=\s*\()',
+  unicode: true,
+);
+
 /// [name] as a formula cites it: bare when it reads as a single name,
 /// otherwise between brackets.
 String writtenName(String name) =>
@@ -155,7 +163,9 @@ List<Token> tokenize(String source) {
       index++;
       continue;
     }
-    final name = _name.matchAsPrefix(source, index);
+    final name =
+        _dottedFunctionName.matchAsPrefix(source, index) ??
+        _name.matchAsPrefix(source, index);
     if (name != null) {
       tokens.add(Token(TokenKind.name, index, name.end, text: name[0]!));
       index = name.end;
