@@ -171,17 +171,17 @@ TextEditingValue acceptFormulaSuggestion(
 
 final _endsWithName = RegExp(r'[\p{L}\p{N}_\])]$', unicode: true);
 
-/// Writes `Name(` at the caret, or in place of the selection, separated by a
-/// space from a name written just before. An empty calc cell also receives
-/// its `=`.
-TextEditingValue insertFormulaFunction(
+/// Writes [inserted] at the caret, or in place of the selection, separated by a
+/// space from a name written just before. An empty calc cell also receives its
+/// `=`.
+TextEditingValue insertIntoFormula(
   TextEditingValue value,
-  FormulaFunctionInfo function, {
+  String inserted, {
   required bool inCalcCell,
 }) {
   final text = value.text;
   if (inCalcCell && text.trim().isEmpty) {
-    final calculation = '$calcPrefix${function.name}(';
+    final calculation = '$calcPrefix$inserted';
     return TextEditingValue(
       text: calculation,
       selection: TextSelection.collapsed(offset: calculation.length),
@@ -191,12 +191,11 @@ TextEditingValue insertFormulaFunction(
       ? value.selection
       : TextSelection.collapsed(offset: text.length);
   final before = text.substring(0, selection.start);
-  final inserted =
-      '${_endsWithName.hasMatch(before) ? ' ' : ''}${function.name}(';
+  final separated = '${_endsWithName.hasMatch(before) ? ' ' : ''}$inserted';
   return TextEditingValue(
-    text: text.replaceRange(selection.start, selection.end, inserted),
+    text: text.replaceRange(selection.start, selection.end, separated),
     selection: TextSelection.collapsed(
-      offset: selection.start + inserted.length,
+      offset: selection.start + separated.length,
     ),
   );
 }

@@ -9,7 +9,7 @@ import '../../shared/providers.dart';
 import '../../shared/workbook_fields.dart';
 import '../formulas/formula_text.dart';
 import '../grid/grid_providers.dart';
-import 'formula_function_browser.dart';
+import 'formula_browsers.dart';
 import 'formula_suggestions.dart';
 
 /// The text is saved on every keystroke. The field is the source of truth: it
@@ -18,8 +18,8 @@ import 'formula_suggestions.dart';
 /// (an undo, for example), so as never to overwrite what is being typed.
 ///
 /// While a name is being typed, a panel under the field suggests the functions
-/// and the columns that start with it. The button on its right lists every
-/// function.
+/// and the columns that start with it. The buttons on its right list every
+/// function and every column.
 class _FormulaField extends StatefulWidget {
   const _FormulaField({
     super.key,
@@ -156,10 +156,10 @@ class _FormulaFieldState extends State<_FormulaField> {
     _focus.requestFocus();
   }
 
-  void _insertFunction(FormulaFunctionInfo function) {
-    final next = insertFormulaFunction(
+  void _insert(String text) {
+    final next = insertIntoFormula(
       _controller.value,
-      function,
+      text,
       inCalcCell: widget.isCalcCell,
     );
     _controller.value = next;
@@ -299,7 +299,12 @@ class _FormulaFieldState extends State<_FormulaField> {
         const SizedBox(width: 6),
         FormulaFunctionsButton(
           functions: widget.functions,
-          onChosen: _insertFunction,
+          onChosen: (function) => _insert('${function.name}('),
+        ),
+        const SizedBox(width: 4),
+        FormulaColumnsButton(
+          columns: widget.columns,
+          onChosen: (column) => _insert(formulaReference(column)),
         ),
         if (error != null) ...[
           const SizedBox(width: 12),
