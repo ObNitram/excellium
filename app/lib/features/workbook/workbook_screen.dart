@@ -22,6 +22,7 @@ import '../constraints/constraint_violations_button.dart';
 import '../timeline/timeline_view.dart';
 import '../editing/edit_bar.dart';
 import '../grid/grid_providers.dart';
+import '../grid/grid_shimmer.dart';
 import '../grid/sheet_grid.dart';
 import '../kanban/kanban_board.dart';
 import '../schema/schema_diagram.dart';
@@ -119,9 +120,7 @@ class _WorkbookScreenState extends ConsumerState<WorkbookScreen> {
                             ),
                           Expanded(
                             child: sheets.when(
-                              loading: () => const Center(
-                                child: CircularProgressIndicator(),
-                              ),
+                              loading: () => const GridShimmer(),
                               error: (error, _) => Center(
                                 child: Text(
                                   'Le classeur n\'a pas pu être chargé : '

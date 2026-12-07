@@ -17,6 +17,7 @@ import '../views/view_providers.dart';
 import 'calc_pane.dart';
 import 'cell_view.dart';
 import 'grid_providers.dart';
+import 'grid_shimmer.dart';
 import 'grid_scrollbar.dart';
 import 'group_rows.dart';
 import 'header_click.dart';
@@ -128,7 +129,7 @@ class _SheetGridState extends ConsumerState<SheetGrid> {
     final allColumns = ref.watch(columnsProvider(sheet.id)).value;
     final allRows = ref.watch(rowsProvider(sheet.id)).value;
     if (allColumns == null || allRows == null) {
-      return const Center(child: CircularProgressIndicator());
+      return const GridShimmer();
     }
     final columns = ref.watch(visibleColumnsProvider(sheet.id));
     final rows = ref.watch(visibleRowsProvider(sheet.id));
