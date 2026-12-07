@@ -23,6 +23,20 @@ String formulaErrorMessage(FormulaError error) {
       'La fonction $detail n\'a pas le bon nombre d\'éléments.',
     FormulaErrorCode.notNumeric =>
       '« $detail » n\'est pas une colonne numérique. Essayez Nombre($detail).',
+    FormulaErrorCode.textNotComputable =>
+      'Le texte $detail ne sert qu\'à une comparaison, par exemple Statut = '
+          '$detail.',
+    FormulaErrorCode.missingQuote =>
+      'Il manque le guillemet qui ferme le texte.',
+    FormulaErrorCode.notComparable =>
+      'Ces deux valeurs ne se comparent pas : un texte se compare à un texte, '
+          'une date à une date, un nombre à un nombre ou à une durée.',
+    FormulaErrorCode.conditionExpected =>
+      'La fonction $detail attend une condition, par exemple Statut = "Fait" '
+          'ou une colonne Booléen.',
+    FormulaErrorCode.mixedResults =>
+      'La fonction $detail choisit entre des valeurs de natures différentes : '
+          'donnez-lui des nombres, des dates ou des durées, sans les mélanger.',
     FormulaErrorCode.datesNotComputable =>
       'Ce calcul n\'a pas de sens sur des dates : une date reçoit ou perd des '
           'jours, ou se soustrait d\'une autre date.',

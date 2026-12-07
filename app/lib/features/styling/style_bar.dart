@@ -168,8 +168,14 @@ class _Controls {
 
   List<Widget> groups(BuildContext context, WidgetRef ref) {
     final service = ref.read(workbookServiceProvider);
-    final style = resolveStyle(column, row);
     final type = column.type;
+    final formulaUnit = type == ColumnType.formula
+        ? ref
+              .watch(sheetFormulasProvider(column.sheetId))
+              .column(column.id)
+              .unit
+        : null;
+    final style = resolveStyle(column, row, formulaUnit);
     void apply(CellStyle patch) {
       final target = row;
       if (target == null) {
@@ -181,13 +187,9 @@ class _Controls {
 
     final isNumber = type == ColumnType.number;
     final showsDurations =
-        type == ColumnType.duration ||
-        (type == ColumnType.formula &&
-            ref
-                    .watch(sheetFormulasProvider(column.sheetId))
-                    .column(column.id)
-                    .unit ==
-                FormulaUnit.duration);
+        type == ColumnType.duration || formulaUnit == FormulaUnit.duration;
+    final showsBooleans =
+        type == ColumnType.boolean || formulaUnit == FormulaUnit.boolean;
     final hasDecimals =
         isNumber || type == ColumnType.percent || type == ColumnType.quantity;
     final hasText =
@@ -220,7 +222,7 @@ class _Controls {
             ],
           ),
         ),
-      if (type == ColumnType.boolean)
+      if (showsBooleans)
         _Labelled(
           label: 'Affichage',
           child: Segmented<BoolDisplay>(

@@ -50,6 +50,25 @@ typedef NameBeingTyped = ({
 final _nameCharacter = RegExp(r'[\p{L}\p{N}_.]', unicode: true);
 final _nameFirstCharacter = RegExp(r'[\p{L}_]', unicode: true);
 final _wordSeparator = RegExp(r'[^\p{L}\p{N}_]+', unicode: true);
+
+/// The closing quote of each opening one, as the formulas read texts.
+const _closingQuotes = {'"': '"', '“': '”', '«': '»'};
+
+/// Whether [caret] is in a text between quotes (`Statut = "Fa`), where a word
+/// is not a name.
+bool _insideText(String text, int formulaStart, int caret) {
+  String? closingQuote;
+  for (var index = formulaStart; index < caret; index++) {
+    final char = text[index];
+    if (closingQuote == null) {
+      closingQuote = _closingQuotes[char];
+    } else if (char == closingQuote) {
+      closingQuote = null;
+    }
+  }
+  return closingQuote != null;
+}
+
 final _space = RegExp(r'\s');
 final _digit = RegExp(r'\d');
 
@@ -71,6 +90,7 @@ NameBeingTyped? nameBeingTyped(
     formulaStart = leadingSpaces + calcPrefix.length;
   }
   if (caret < formulaStart || caret > text.length) return null;
+  if (_insideText(text, formulaStart, caret)) return null;
 
   // A column name with spaces is written in brackets: everything after the
   // opening one is part of the name.

@@ -22,11 +22,26 @@ ToolRejection formulaRejection(FormulaError error) {
     FormulaErrorCode.notNumeric =>
       'column "$detail" is not numeric: it can only be counted, with '
           'Nombre($detail)',
+    FormulaErrorCode.textNotComputable =>
+      'the text $detail can only be compared, as in Statut = $detail; a '
+          'formula does not give text',
+    FormulaErrorCode.missingQuote => 'a closing quote is missing',
+    FormulaErrorCode.notComparable =>
+      'two values of different natures are compared: a text compares with a '
+          'text, a date with a date, a number with a number, a duration, a '
+          'percentage or a checkbox',
+    FormulaErrorCode.conditionExpected =>
+      'function $detail expects a condition: a comparison such as '
+          'Statut = "Fait", a Boolean column, or a number (true when it is '
+          'not zero)',
+    FormulaErrorCode.mixedResults =>
+      'function $detail chooses among values of different natures (dates, '
+          'durations, numbers): give it values of a single nature',
     FormulaErrorCode.datesNotComputable =>
       'a date only accepts adding or subtracting a number of days or a '
-          'duration, and subtracting another date, which gives a number of '
-          'days; among the functions that summarize a column, only Min, Max '
-          'and Nombre accept dates',
+          'duration, and subtracting another date, which gives a duration; '
+          'among the functions that summarize a column, only Min, Max and '
+          'Nombre accept dates',
     FormulaErrorCode.dateExpected =>
       'function $detail expects a date: a Date column, a calculation that '
           'gives dates, or Aujourdhui()',

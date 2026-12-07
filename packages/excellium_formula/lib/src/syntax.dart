@@ -15,6 +15,9 @@ enum TokenKind {
 
   /// [Token.number] is a number of hours.
   duration,
+
+  /// [Token.text] is the text, without its quotes.
+  text,
   name,
   plus,
   minus,
@@ -23,7 +26,22 @@ enum TokenKind {
   open,
   close,
   separator,
+  equal,
+  notEqual,
+  less,
+  lessOrEqual,
+  greater,
+  greaterOrEqual,
 }
+
+const Set<TokenKind> comparisonOperators = {
+  TokenKind.equal,
+  TokenKind.notEqual,
+  TokenKind.less,
+  TokenKind.lessOrEqual,
+  TokenKind.greater,
+  TokenKind.greaterOrEqual,
+};
 
 final class Token {
   const Token(
@@ -41,7 +59,8 @@ final class Token {
   final int end;
   final double number;
 
-  /// Column or function name, without its brackets.
+  /// Column or function name, without its brackets; or a text, without its
+  /// quotes.
   final String text;
 }
 
@@ -66,6 +85,13 @@ final class NumberNode extends Node {
   final FormulaUnit unit;
 }
 
+/// `"Fait"`: only compared.
+final class TextNode extends Node {
+  const TextNode(this.text, super.start, super.end);
+
+  final String text;
+}
+
 final class NameNode extends Node {
   const NameNode(this.name, super.start, super.end);
 
@@ -78,6 +104,7 @@ final class NegateNode extends Node {
   final Node operand;
 }
 
+/// An arithmetic operation, or a comparison (see [comparisonOperators]).
 final class BinaryNode extends Node {
   const BinaryNode(
     this.operator,
@@ -116,6 +143,23 @@ final _dottedFunctionName = RegExp(
 String writtenName(String name) =>
     _name.matchAsPrefix(name)?.end == name.length ? name : '[$name]';
 final _space = RegExp(r'\s');
+
+/// The two-character ones first: `<=` is not `<` followed by `=`.
+const _comparisonSymbols = {
+  '<=': TokenKind.lessOrEqual,
+  '>=': TokenKind.greaterOrEqual,
+  '<>': TokenKind.notEqual,
+  '!=': TokenKind.notEqual,
+  '=': TokenKind.equal,
+  '<': TokenKind.less,
+  '>': TokenKind.greater,
+  '≠': TokenKind.notEqual,
+  '≤': TokenKind.lessOrEqual,
+  '≥': TokenKind.greaterOrEqual,
+};
+
+/// The closing quote of each opening one.
+const _closingQuotes = {'"': '"', '“': '”', '«': '»'};
 
 const _symbols = {
   '+': TokenKind.plus,
@@ -181,6 +225,21 @@ List<Token> tokenize(String source) {
       index = close + 1;
       continue;
     }
+    if (_closingQuotes[char] case final closingQuote?) {
+      final (:text, :end) = _textAt(source, index, closingQuote);
+      tokens.add(Token(TokenKind.text, index, end, text: text));
+      index = end;
+      continue;
+    }
+    final comparison = _comparisonSymbols.entries
+        .where((entry) => source.startsWith(entry.key, index))
+        .firstOrNull;
+    if (comparison != null) {
+      final end = index + comparison.key.length;
+      tokens.add(Token(comparison.value, index, end));
+      index = end;
+      continue;
+    }
     final symbol = _symbols[char];
     if (symbol != null) {
       tokens.add(Token(symbol, index, index + 1));
@@ -200,12 +259,48 @@ List<Token> tokenize(String source) {
   return tokens;
 }
 
+/// The text opened by the quote at [start], and the index after its closing
+/// quote. Between straight quotes, a doubled quote stands for one, as in
+/// Excel: `"Dit ""oui"""`. Between French quotes, the spaces inside do not
+/// count: `« Fait »` is `Fait`.
+({String text, int end}) _textAt(
+  String source,
+  int start,
+  String closingQuote,
+) {
+  final text = StringBuffer();
+  var index = start + 1;
+  while (true) {
+    if (index >= source.length) fail(FormulaErrorCode.missingQuote);
+    final char = source[index];
+    if (char == closingQuote) {
+      final doubled =
+          closingQuote == '"' &&
+          index + 1 < source.length &&
+          source[index + 1] == '"';
+      if (!doubled) break;
+      index++;
+    }
+    text.write(char);
+    index++;
+  }
+  return (
+    text: closingQuote == '»' ? text.toString().trim() : text.toString(),
+    end: index + 1,
+  );
+}
+
+/// A comparison is not chained: `A < B < C` is refused, `(A < B) = Vrai()` is
+/// not.
+///
 /// ```
+/// formula    := comparison
+/// comparison := expression (('=' | '<>' | '<' | '<=' | '>' | '>=') expression)?
 /// expression := term (('+' | '-') term)*
 /// term       := factor (('×' | '/') factor)*
-/// factor     := '-' factor | number | duration | name
-///             | name '(' arguments? ')' | '(' expression ')'
-/// arguments  := expression (';' expression)*
+/// factor     := '-' factor | number | duration | text | name
+///             | name '(' arguments? ')' | '(' comparison ')'
+/// arguments  := comparison (';' comparison)*
 /// ```
 final class Parser {
   Parser(this._source, this._tokens);
@@ -219,7 +314,7 @@ final class Parser {
   bool _at(TokenKind kind) => _current?.kind == kind;
 
   Node parse() {
-    final node = _expression();
+    final node = _comparison();
     final rest = _current;
     if (rest != null) {
       if (rest.kind == TokenKind.separator) {
@@ -231,6 +326,15 @@ final class Parser {
       );
     }
     return node;
+  }
+
+  Node _comparison() {
+    final left = _expression();
+    final operator = _current?.kind;
+    if (!comparisonOperators.contains(operator)) return left;
+    _position++;
+    final right = _expression();
+    return BinaryNode(operator!, left, right, left.start, right.end);
   }
 
   Node _expression() {
@@ -275,9 +379,13 @@ final class Parser {
           unit: FormulaUnit.duration,
         );
 
+      case TokenKind.text:
+        _position++;
+        return TextNode(token.text, token.start, token.end);
+
       case TokenKind.open:
         _position++;
-        final inner = _expression();
+        final inner = _comparison();
         _closing();
         return inner;
 
@@ -289,10 +397,10 @@ final class Parser {
         _position++;
         final arguments = <Node>[];
         if (!_at(TokenKind.close)) {
-          arguments.add(_expression());
+          arguments.add(_comparison());
           while (_at(TokenKind.separator)) {
             _position++;
-            arguments.add(_expression());
+            arguments.add(_comparison());
           }
         }
         final end = _closing();
@@ -303,6 +411,12 @@ final class Parser {
       case TokenKind.divide:
       case TokenKind.close:
       case TokenKind.separator:
+      case TokenKind.equal:
+      case TokenKind.notEqual:
+      case TokenKind.less:
+      case TokenKind.lessOrEqual:
+      case TokenKind.greater:
+      case TokenKind.greaterOrEqual:
         fail(
           FormulaErrorCode.unexpectedToken,
           _source.substring(token.start, token.end),

@@ -270,12 +270,23 @@ final class SheetFormulas {
         ];
         return FormulaSeries(
           [for (final value in checked) value ? 1.0 : 0.0],
+          unit: FormulaUnit.boolean,
           filled: checked,
           name: column.label,
         );
 
       case ColumnType.text:
       case ColumnType.singleCategory:
+        return FormulaTexts([
+          for (final row in rows)
+            switch (row[id]) {
+              TextValue(:final text) when text.isNotEmpty => text,
+              CategoryValue(:final categories) when categories.isNotEmpty =>
+                categories.first,
+              _ => null,
+            },
+        ], name: column.label);
+
       case ColumnType.multiCategory:
       case ColumnType.reference:
         return FormulaLabels([
@@ -290,9 +301,14 @@ final class SheetFormulas {
             cyclic: computed.error!.code == FormulaErrorCode.cyclic,
           );
         }
+        final values = [for (final row in rows) computed.values[row.id]];
         return FormulaSeries(
-          [for (final row in rows) computed.values[row.id]],
+          values,
           unit: computed.unit,
+          // As a Boolean column, a true result counts, a false one does not.
+          filled: computed.unit == FormulaUnit.boolean
+              ? [for (final value in values) value != null && value != 0]
+              : null,
           name: column.label,
         );
     }
@@ -310,6 +326,9 @@ final class _Scope implements FormulaScope {
 
   @override
   DateTime get now => _owner.now;
+
+  @override
+  int get rowCount => _nonEmptyRows.length;
 }
 
 /// [moment] is a UTC wall-clock time, as the cells store it.
@@ -317,7 +336,8 @@ double _inDays(DateTime moment) =>
     moment.millisecondsSinceEpoch / Duration.millisecondsPerDay;
 
 /// Lets a formula result be displayed with the same rules as entered cells.
-/// Numbers are rounded to two decimals, durations to the second.
+/// Numbers are rounded to two decimals, durations to the second; a boolean is
+/// a checkbox.
 ({CellValue value, ColumnType type})? formulaAsCell(
   double? value,
   FormulaUnit unit,
@@ -346,5 +366,7 @@ double _inDays(DateTime moment) =>
         isUtc: true,
       );
       return (value: DateValue.fromDateTime(day), type: ColumnType.date);
+    case FormulaUnit.boolean:
+      return (value: BoolValue(value != 0), type: ColumnType.boolean);
   }
 }

@@ -4,10 +4,10 @@ import 'functions.dart';
 import 'standard_functions.dart';
 import 'syntax.dart';
 
-/// Language: numbers (decimal comma), column names (in brackets if they contain
-/// spaces), `+ - × /`, parentheses and functions. The functions are those of
-/// [functions]: passing others to the constructor is enough to extend the
-/// language.
+/// Language: numbers (decimal comma), durations, texts in quotes, column names
+/// (in brackets if they contain spaces), `+ - × /`, comparisons, parentheses
+/// and functions. The functions are those of [functions]: passing others to the
+/// constructor is enough to extend the language.
 final class ExcelliumFormulaEngine implements FormulaEngine {
   ExcelliumFormulaEngine({List<FormulaFunction> functions = standardFunctions})
     : _functions = List.unmodifiable(functions),
@@ -65,8 +65,14 @@ final class ExcelliumFormulaEngine implements FormulaEngine {
         _SingleValue(:final value, :final unit) => FormulaScalar(value, unit),
         _ValuePerRow(:final values, :final unit) => FormulaColumn(values, unit),
         _NamedResults(:final parts) => FormulaMultiple(parts),
-        _NonNumericColumn(:final name) || _PeriodPerRow(:final name) =>
-          FormulaFailure(FormulaError(FormulaErrorCode.notNumeric, name)),
+        _NonNumericColumn(:final name) ||
+        _PeriodPerRow(:final name) ||
+        _TextPerRow(
+          :final name,
+        ) => FormulaFailure(FormulaError(FormulaErrorCode.notNumeric, name)),
+        _SingleText(:final written) => FormulaFailure(
+          FormulaError(FormulaErrorCode.textNotComputable, written),
+        ),
       };
     } on FormulaException catch (exception) {
       return FormulaFailure(exception.error);
@@ -95,10 +101,30 @@ final class _ValuePerRow extends _Value {
 }
 
 final class _NonNumericColumn extends _Value {
-  const _NonNumericColumn(this.name, this.filledCount);
+  const _NonNumericColumn(this.name, this.filled);
 
   final String name;
-  final int filledCount;
+  final List<bool> filled;
+}
+
+/// A Text or Category column: only compared, tested or counted.
+final class _TextPerRow extends _Value {
+  const _TextPerRow(this.texts, this.name);
+
+  /// `null` when the cell is empty.
+  final List<String?> texts;
+  final String name;
+}
+
+/// A text written in the formula: only compared.
+final class _SingleText extends _Value {
+  const _SingleText(this.text, this.written);
+
+  /// `null` for `""`, which equals an empty cell.
+  final String? text;
+
+  /// With its quotes, as in the formula.
+  final String written;
 }
 
 final class _NamedResults extends _Value {
@@ -125,12 +151,19 @@ final class _Evaluation {
 
   _Value value(Node node) => switch (node) {
     NumberNode(:final value, :final unit) => _SingleValue(value, unit),
+    TextNode(:final text, :final start, :final end) => _SingleText(
+      text.isEmpty ? null : text,
+      _source.substring(start, end),
+    ),
     NameNode(:final name) => _column(name),
     NegateNode(:final operand) => _arithmetic(
       TokenKind.minus,
       const _SingleValue(0),
       value(operand),
     ),
+    BinaryNode(:final operator, :final left, :final right)
+        when comparisonOperators.contains(operator) =>
+      _compare(operator, value(left), value(right)),
     BinaryNode(:final operator, :final left, :final right) => _arithmetic(
       operator,
       value(left),
@@ -146,9 +179,10 @@ final class _Evaluation {
       unit,
       filled: filled,
     ),
-    FormulaLabels(:final name, :final filledCount) => _NonNumericColumn(
+    FormulaTexts(:final texts, :final name) => _TextPerRow(texts, name),
+    FormulaLabels(:final name, :final filled) => _NonNumericColumn(
       name,
-      filledCount,
+      filled,
     ),
     FormulaPeriods(:final periods, :final name) => _PeriodPerRow(periods, name),
     FormulaBroken(:final name, :final cyclic) => fail(
@@ -161,7 +195,12 @@ final class _Evaluation {
   _Value _computable(_Value value) => switch (value) {
     _NamedResults() => fail(FormulaErrorCode.multipleNotCombinable),
     _NonNumericColumn(:final name) ||
-    _PeriodPerRow(:final name) => fail(FormulaErrorCode.notNumeric, name),
+    _PeriodPerRow(:final name) ||
+    _TextPerRow(:final name) => fail(FormulaErrorCode.notNumeric, name),
+    _SingleText(:final written) => fail(
+      FormulaErrorCode.textNotComputable,
+      written,
+    ),
     _SingleValue() || _ValuePerRow() => value,
   };
 
@@ -185,8 +224,8 @@ final class _Evaluation {
   _Value _arithmetic(TokenKind operator, _Value left, _Value right) {
     final a = _computable(left);
     final b = _computable(right);
-    final unitOfLeft = _unitOf(a);
-    final unitOfRight = _unitOf(b);
+    final unitOfLeft = _numberIfBoolean(_unitOf(a));
+    final unitOfRight = _numberIfBoolean(_unitOf(b));
     if (unitOfLeft == FormulaUnit.date &&
         unitOfRight == FormulaUnit.date &&
         operator == TokenKind.minus) {
@@ -267,6 +306,122 @@ final class _Evaluation {
     );
   }
 
+  /// True or false on every row, never empty: an empty value only equals
+  /// another empty value, and is neither below nor above anything. Texts are
+  /// compared without regard to case, numbers to 15 significant digits.
+  _Value _compare(TokenKind operator, _Value left, _Value right) {
+    if (left is _TextPerRow ||
+        left is _SingleText ||
+        right is _TextPerRow ||
+        right is _SingleText) {
+      final leftTexts = _texts(left);
+      final rightTexts = _texts(right);
+      return _truthPerRow([left, right], (row) {
+        final a = _textAt(leftTexts, row);
+        final b = _textAt(rightTexts, row);
+        if (a == null || b == null) {
+          return _comparedWithEmpty(operator, bothEmpty: a == b);
+        }
+        return _holds(operator, a.toLowerCase().compareTo(b.toLowerCase()));
+      });
+    }
+    final a = _computable(left);
+    final b = _computable(right);
+    _checkComparable(_unitOf(a), _unitOf(b));
+    return _truthPerRow([a, b], (row) {
+      final x = _numberAt(a, row);
+      final y = _numberAt(b, row);
+      if (x == null || y == null) {
+        return _comparedWithEmpty(operator, bothEmpty: x == y);
+      }
+      final roundedX = withFifteenSignificantDigits(x);
+      final roundedY = withFifteenSignificantDigits(y);
+      return _holds(
+        operator,
+        roundedX == roundedY ? 0 : (roundedX < roundedY ? -1 : 1),
+      );
+    });
+  }
+
+  /// A text compares only with a text.
+  _Value _texts(_Value value) => switch (value) {
+    _TextPerRow() || _SingleText() => value,
+    _NamedResults() => fail(FormulaErrorCode.multipleNotCombinable),
+    _ => fail(FormulaErrorCode.notComparable),
+  };
+
+  /// A number written alone compares with a duration, a percentage or a
+  /// checkbox, in its unit; a date only with a date.
+  void _checkComparable(FormulaUnit left, FormulaUnit right) {
+    final a = _numberIfBoolean(left);
+    final b = _numberIfBoolean(right);
+    final comparable =
+        a == b ||
+        (a == FormulaUnit.number && b != FormulaUnit.date) ||
+        (b == FormulaUnit.number && a != FormulaUnit.date);
+    if (!comparable) fail(FormulaErrorCode.notComparable);
+  }
+
+  bool _comparedWithEmpty(TokenKind operator, {required bool bothEmpty}) =>
+      switch (operator) {
+        TokenKind.equal => bothEmpty,
+        TokenKind.notEqual => !bothEmpty,
+        _ => false,
+      };
+
+  /// [order] is negative, zero or positive, as `compareTo` gives it.
+  bool _holds(TokenKind operator, int order) => switch (operator) {
+    TokenKind.equal => order == 0,
+    TokenKind.notEqual => order != 0,
+    TokenKind.less => order < 0,
+    TokenKind.lessOrEqual => order <= 0,
+    TokenKind.greater => order > 0,
+    _ => order >= 0,
+  };
+
+  /// 1 or 0 on each row, single when every operand is.
+  _Value _truthPerRow(List<_Value> operands, bool Function(int row) holds) {
+    final rowCount = _rowCountOf(operands);
+    if (rowCount == null) {
+      return _SingleValue(holds(0) ? 1 : 0, FormulaUnit.boolean);
+    }
+    return _ValuePerRow([
+      for (var row = 0; row < rowCount; row++) holds(row) ? 1 : 0,
+    ], FormulaUnit.boolean);
+  }
+
+  /// The number of rows of the first operand that has one value per row;
+  /// `null` when each is a single value.
+  int? _rowCountOf(List<_Value> operands) {
+    for (final operand in operands) {
+      switch (operand) {
+        case _ValuePerRow(:final values):
+          return values.length;
+        case _TextPerRow(:final texts):
+          return texts.length;
+        case _PeriodPerRow(:final periods):
+          return periods.length;
+        case _NonNumericColumn(:final filled):
+          return filled.length;
+        case _SingleValue() || _SingleText() || _NamedResults():
+          break;
+      }
+    }
+    return null;
+  }
+
+  double? _numberAt(_Value value, int row) => switch (value) {
+    _ValuePerRow(:final values) => values[row],
+    _SingleValue(:final value) => value,
+    _ => null,
+  };
+
+  String? _textAt(_Value value, int row) => switch (value) {
+    _TextPerRow(:final texts) => texts[row],
+    _SingleText(:final text) => text,
+    _ => null,
+  };
+
   /// [compute] applied to the values of [operands] row by row, with a single
   /// value repeated on every row; `null` on a row where one of them is empty.
   /// A single value when all of [operands] are.
@@ -298,17 +453,44 @@ final class _Evaluation {
     ], unit);
   }
 
+  /// Like [_rowByRow], but [compute] also receives the empty values, as
+  /// `null`.
+  _Value _rowByRowWithEmpty(
+    List<_Value> operands,
+    double? Function(List<double?> values) compute,
+    FormulaUnit unit,
+  ) {
+    final rowCount = _rowCountOf(operands);
+    if (rowCount == null) {
+      return _SingleValue(
+        compute([for (final operand in operands) _numberAt(operand, 0)]),
+        unit,
+      );
+    }
+    return _ValuePerRow([
+      for (var row = 0; row < rowCount; row++)
+        compute([for (final operand in operands) _numberAt(operand, row)]),
+    ], unit);
+  }
+
   FormulaUnit _unitOf(_Value value) => switch (value) {
     _SingleValue(:final unit) || _ValuePerRow(:final unit) => unit,
     _ => FormulaUnit.number,
   };
+
+  /// In a calculation, a checkbox counts as 1 or 0: `Validé + Validé` is a
+  /// number, not a checkbox.
+  FormulaUnit _numberIfBoolean(FormulaUnit unit) =>
+      unit == FormulaUnit.boolean ? FormulaUnit.number : unit;
 
   _Value _call(CallNode node) {
     final function = _engine._byName[normalizeFormulaName(node.function)];
     return switch (function) {
       null => fail(FormulaErrorCode.unknownFunction, node.function),
       ColumnFunction() => _columnCall(function, node),
+      ConditionalColumnFunction() => _conditionalColumnCall(function, node),
       RowFunction() => _rowCall(function, node),
+      LogicalFunction() => _logicalCall(function, node),
       PeriodFunction() => _periodCall(function, node),
       ValueFunction() => _valueCall(function, node),
     };
@@ -334,15 +516,31 @@ final class _Evaluation {
       case _NamedResults():
         fail(FormulaErrorCode.multipleNotCombinable);
 
-      case _NonNumericColumn(:final name, :final filledCount):
+      case _NonNumericColumn(:final name, :final filled):
         if (function.needsNumbers) fail(FormulaErrorCode.notNumeric, name);
         return _SingleValue(
           _computeFinite(
             function,
-            ColumnInput(numbers: const [], filledCount: filledCount),
+            ColumnInput(
+              numbers: const [],
+              filledCount: filled.where((isFilled) => isFilled).length,
+            ),
           ),
           function.unitFor(FormulaUnit.number),
         );
+
+      case _TextPerRow(:final name, :final texts):
+        if (function.needsNumbers) fail(FormulaErrorCode.notNumeric, name);
+        return _SingleValue(
+          _computeFinite(
+            function,
+            ColumnInput(numbers: const [], filledCount: texts.nonNulls.length),
+          ),
+          function.unitFor(FormulaUnit.number),
+        );
+
+      case _SingleText(:final written):
+        fail(FormulaErrorCode.textNotComputable, written);
 
       case _PeriodPerRow(:final name, :final periods):
         if (function.needsNumbers) fail(FormulaErrorCode.notNumeric, name);
@@ -365,7 +563,7 @@ final class _Evaluation {
             function,
             ColumnInput(numbers: numbers, filledCount: numbers.length),
           ),
-          function.unitFor(unit),
+          function.unitFor(_numberIfBoolean(unit)),
         );
 
       case _ValuePerRow(:final values, :final unit, :final filled):
@@ -381,7 +579,7 @@ final class _Evaluation {
                   : filled.where((f) => f).length,
             ),
           ),
-          function.unitFor(unit),
+          function.unitFor(_numberIfBoolean(unit)),
         );
     }
   }
@@ -415,8 +613,152 @@ final class _Evaluation {
       operands,
       (values) =>
           _finiteOrNull(function.compute(values.first, values.sublist(1))),
-      function.unitFor(_unitOf(operands.first)),
+      function.unitFor(_numberIfBoolean(_unitOf(operands.first))),
     );
+  }
+
+  /// Applies [function] to the rows that meet every condition.
+  _Value _conditionalColumnCall(
+    ConditionalColumnFunction function,
+    CallNode node,
+  ) {
+    final valueCount = function.countsRows ? 0 : 1;
+    if (node.arguments.length <= valueCount) {
+      fail(FormulaErrorCode.wrongArgumentCount, function.name);
+    }
+    final conditions = [
+      for (final argument in node.arguments.skip(valueCount))
+        _condition(function, value(argument)),
+    ];
+    final keptRows = [
+      for (var row = 0; row < _scope.rowCount; row++)
+        if (conditions.every((condition) => _numberAt(condition, row) == 1))
+          row,
+    ];
+    if (function.countsRows) return _SingleValue(keptRows.length.toDouble());
+    return _reduce(
+      function.reduction,
+      _onlyRows(value(node.arguments.first), keptRows),
+    );
+  }
+
+  /// [value] on [rows] only; a single value is repeated on each of them.
+  _Value _onlyRows(_Value value, List<int> rows) => switch (value) {
+    _NamedResults() => fail(FormulaErrorCode.multipleNotCombinable),
+    _SingleText() => value,
+    _SingleValue(value: final single, :final unit) => _ValuePerRow([
+      for (final _ in rows) single,
+    ], unit),
+    _ValuePerRow(:final values, :final unit, :final filled) => _ValuePerRow(
+      [for (final row in rows) values[row]],
+      unit,
+      filled: filled == null ? null : [for (final row in rows) filled[row]],
+    ),
+    _TextPerRow(:final texts, :final name) => _TextPerRow([
+      for (final row in rows) texts[row],
+    ], name),
+    _PeriodPerRow(:final periods, :final name) => _PeriodPerRow([
+      for (final row in rows) periods[row],
+    ], name),
+    _NonNumericColumn(:final filled, :final name) => _NonNumericColumn(name, [
+      for (final row in rows) filled[row],
+    ]),
+  };
+
+  /// Each argument is read according to its parameter; the values it chooses
+  /// among (`Si`) must be of the same nature.
+  _Value _logicalCall(LogicalFunction function, CallNode node) {
+    final signature = function.signature;
+    final argumentCount = node.arguments.length;
+    final requiredCount = signature
+        .where((parameter) => !parameter.optional)
+        .length;
+    final repeats = signature.isNotEmpty && signature.last.repeatable;
+    final groupSize = function.repeatedParameterCount;
+    final countIsValid = repeats
+        ? argumentCount >= requiredCount &&
+              (argumentCount - signature.length) % groupSize == 0
+        : argumentCount >= requiredCount && argumentCount <= signature.length;
+    if (!countIsValid) fail(FormulaErrorCode.wrongArgumentCount, function.name);
+
+    FormulaParameterInfo parameterAt(int index) => index < signature.length
+        ? signature[index]
+        : signature[signature.length -
+              groupSize +
+              (index - signature.length) % groupSize];
+    final operands = <_Value>[];
+    final unitsOfValues = <FormulaUnit>[];
+    for (final (index, argument) in node.arguments.indexed) {
+      final parameter = parameterAt(index);
+      final operand = switch (parameter.type) {
+        FormulaParameterType.condition => _condition(function, value(argument)),
+        FormulaParameterType.anyType => _filledPerRow(value(argument)),
+        _ => _argument(function, parameter, argument),
+      };
+      if (parameter.type == FormulaParameterType.numericOrDate) {
+        unitsOfValues.add(_unitOf(operand));
+      }
+      operands.add(operand);
+    }
+    return _rowByRowWithEmpty(
+      operands,
+      (values) => _finiteOrNull(function.compute(values)),
+      function.unit ?? _commonUnit(function, unitsOfValues),
+    );
+  }
+
+  /// 1 or 0 on each row: a number counts as true when it is not zero, an
+  /// empty value as false.
+  _Value _condition(FormulaFunction function, _Value value) {
+    if (value is _NamedResults) fail(FormulaErrorCode.multipleNotCombinable);
+    if ((value is! _SingleValue && value is! _ValuePerRow) ||
+        _unitOf(value) == FormulaUnit.date) {
+      fail(FormulaErrorCode.conditionExpected, function.name);
+    }
+    return _rowByRowWithEmpty(
+      [value],
+      (values) => (values.single ?? 0) != 0 ? 1 : 0,
+      FormulaUnit.boolean,
+    );
+  }
+
+  /// 1 where [value] is filled, `null` where it is empty: what `Estvide` reads,
+  /// whatever the type of the column.
+  _Value _filledPerRow(_Value value) {
+    double? filled(bool isFilled) => isFilled ? 1 : null;
+    return switch (value) {
+      _NamedResults() => fail(FormulaErrorCode.multipleNotCombinable),
+      _SingleValue(value: final single) => _SingleValue(filled(single != null)),
+      _SingleText(:final text) => _SingleValue(filled(text != null)),
+      _ValuePerRow(:final values) => _ValuePerRow([
+        for (final single in values) filled(single != null),
+      ], FormulaUnit.number),
+      _TextPerRow(:final texts) => _ValuePerRow([
+        for (final text in texts) filled(text != null),
+      ], FormulaUnit.number),
+      _PeriodPerRow(:final periods) => _ValuePerRow([
+        for (final period in periods) filled(period != null),
+      ], FormulaUnit.number),
+      _NonNumericColumn(filled: final filledCells) => _ValuePerRow([
+        for (final isFilled in filledCells) filled(isFilled),
+      ], FormulaUnit.number),
+    };
+  }
+
+  /// The unit shared by [units]: a number written alone takes the unit of the
+  /// others (`Si(Validé; Durée; 0)` gives a duration), unless they are dates.
+  FormulaUnit _commonUnit(FormulaFunction function, List<FormulaUnit> units) {
+    final distinct = units.toSet();
+    if (distinct.length == 1) return distinct.single;
+    final withoutBooleans = {for (final unit in units) _numberIfBoolean(unit)};
+    if (withoutBooleans.length == 1) return withoutBooleans.single;
+    final others = withoutBooleans.difference({FormulaUnit.number});
+    if (withoutBooleans.contains(FormulaUnit.number) &&
+        others.length == 1 &&
+        others.single != FormulaUnit.date) {
+      return others.single;
+    }
+    fail(FormulaErrorCode.mixedResults, function.name);
   }
 
   _Value _argument(
@@ -463,6 +805,7 @@ final class _Evaluation {
       final column = _scope.column(argument.name);
       if (column is FormulaSeries && column.name.isNotEmpty) return column.name;
       if (column is FormulaLabels) return column.name;
+      if (column is FormulaTexts) return column.name;
       if (column is FormulaPeriods) return column.name;
     }
     return _source.substring(argument.start, argument.end).trim();

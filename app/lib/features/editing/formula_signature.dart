@@ -10,6 +10,7 @@ String formulaParameterTypeLabel(FormulaParameterType type) => switch (type) {
   FormulaParameterType.numericOrDate => 'Numérique | Date',
   FormulaParameterType.event => 'Événement',
   FormulaParameterType.anyType => 'Tout type',
+  FormulaParameterType.condition => 'Condition',
 };
 
 /// `(valeur : Numérique; [décimales : Entier])`, as written after the name of

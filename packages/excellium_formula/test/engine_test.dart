@@ -60,6 +60,9 @@ final class _Scope implements FormulaScope {
 
   @override
   DateTime get now => DateTime(2026, 12, 7, 10);
+
+  @override
+  int get rowCount => 6;
 }
 
 void main() {
@@ -421,6 +424,21 @@ void main() {
         'Fin',
         'Durée',
         'Aujourdhui',
+        'Si',
+        'Si.Conditions',
+        'Et',
+        'Ou',
+        'Oux',
+        'Non',
+        'Vrai',
+        'Faux',
+        'Estvide',
+        'Choisir',
+        'Somme.Si',
+        'Moyenne.Si',
+        'Nombre.Si',
+        'Max.Si',
+        'Min.Si',
       ]);
     });
 

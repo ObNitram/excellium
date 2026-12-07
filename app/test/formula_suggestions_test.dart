@@ -138,7 +138,7 @@ void main() {
 
   group('les suggestions', () {
     test('les fonctions d\'abord, majuscules et accents ignorés', () {
-      expect(suggestedFor('so|'), ['Somme']);
+      expect(suggestedFor('so|'), ['Somme', 'Somme.Si']);
       expect(suggestedFor('M|'), [
         'Moyenne',
         'Médiane',
@@ -149,6 +149,9 @@ void main() {
         'Mois',
         'Minute',
         'Mois.Décaler',
+        'Moyenne.Si',
+        'Max.Si',
+        'Min.Si',
       ]);
       expect(suggestedFor('ARR|'), ['Arrondi', 'Arrondi.Sup', 'Arrondi.Inf']);
       expect(suggestedFor('A|'), [
@@ -169,7 +172,15 @@ void main() {
     });
 
     test('une colonne sans nom se trouve par sa lettre', () {
-      expect(suggestedFor('e|'), ['Écartype', 'Ent', 'Exp', 'Échéance', 'E']);
+      expect(suggestedFor('e|'), [
+        'Écartype',
+        'Ent',
+        'Exp',
+        'Et',
+        'Estvide',
+        'Échéance',
+        'E',
+      ]);
     });
 
     test('après un crochet, seulement les colonnes nommées', () {

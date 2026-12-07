@@ -14,7 +14,9 @@ import 'package:meta/meta.dart';
 /// - [duration]: the value is a number of hours.
 /// - [date]: the value is a number of days since January 1, 1970, UTC; a time
 ///   of day is its fraction, as in Excel.
-enum FormulaUnit { number, percent, duration, date }
+/// - [boolean]: 1 for true, 0 for false; a checkbox, or the result of a
+///   comparison.
+enum FormulaUnit { number, percent, duration, date, boolean }
 
 @immutable
 sealed class FormulaOperand {
@@ -45,8 +47,20 @@ final class FormulaSeries extends FormulaOperand {
       : filled!.where((f) => f).length;
 }
 
-/// A non-numeric column (text, category, reference): its non-empty cells can
-/// only be counted.
+/// A Text or single Category column: its values can be compared
+/// (`Statut = "Fait"`), tested for emptiness and counted, not computed.
+final class FormulaTexts extends FormulaOperand {
+  const FormulaTexts(this.texts, {required this.name});
+
+  /// `null` when the cell is empty.
+  final List<String?> texts;
+
+  /// Displayed name of the column, used to label a result.
+  final String name;
+}
+
+/// A column whose values the engine does not read (several categories,
+/// reference): its non-empty cells can only be counted.
 final class FormulaLabels extends FormulaOperand {
   const FormulaLabels(this.filled, {required this.name});
 
@@ -115,6 +129,10 @@ abstract interface class FormulaScope {
   /// When the formula is computed, on the wall clock: what `Aujourdhui()`
   /// gives.
   DateTime get now;
+
+  /// The number of rows the formula is computed on: the length of the series
+  /// of every column.
+  int get rowCount;
 }
 
 enum FormulaErrorCode {
@@ -148,6 +166,25 @@ enum FormulaErrorCode {
   /// A non-numeric column used in a calculation. [FormulaError.detail]: the
   /// column name.
   notNumeric,
+
+  /// A text written in the formula used elsewhere than in a comparison.
+  /// [FormulaError.detail]: the text, with its quotes.
+  textNotComputable,
+
+  /// The closing quote of a text is missing.
+  missingQuote,
+
+  /// Two values of different natures compared: a date with a number, a text
+  /// with a number.
+  notComparable,
+
+  /// A function was given a date, a text or an event where it expects a
+  /// condition. [FormulaError.detail]: the function name.
+  conditionExpected,
+
+  /// A function chooses among values of different natures, such as a date and
+  /// a duration. [FormulaError.detail]: the function name.
+  mixedResults,
 
   /// An operation that makes no sense on dates: a sum, a product, two dates
   /// added together.
@@ -297,8 +334,12 @@ enum FormulaParameterType {
   /// An Event column.
   event,
 
-  /// A column of any type, whose filled cells are counted.
+  /// A column of any type, whose filled cells are counted or tested.
   anyType,
+
+  /// A comparison (`Statut = "Fait"`), a checkbox, or a number: true when it
+  /// is not zero. An empty value is false.
+  condition,
 }
 
 @immutable

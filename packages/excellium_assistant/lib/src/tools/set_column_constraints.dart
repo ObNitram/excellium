@@ -152,6 +152,7 @@ String _kindOf(FormulaUnit unit) => switch (unit) {
   FormulaUnit.number || FormulaUnit.percent => 'number',
   FormulaUnit.date => 'date',
   FormulaUnit.duration => 'duration',
+  FormulaUnit.boolean => 'true or false',
 };
 
 ConstraintSeverity? _severity(ToolInput input, String property) {

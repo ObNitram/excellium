@@ -4,6 +4,7 @@ import 'package:excellium_core/excellium_core.dart';
 
 import 'date_functions.dart';
 import 'functions.dart';
+import 'logical_functions.dart';
 
 /// In the order in which the help suggests them.
 ///
@@ -37,6 +38,7 @@ const List<FormulaFunction> standardFunctions = [
   LogarithmFunction(),
   DecimalLogarithmFunction(),
   ...dateFunctions,
+  ...logicalFunctions,
 ];
 
 final class SumFunction extends ColumnFunction {
@@ -477,7 +479,7 @@ final class IntegerPartFunction extends RowFunction {
 
   @override
   double? compute(double value, List<double> parameters) =>
-      _withFifteenSignificantDigits(value).floorToDouble();
+      withFifteenSignificantDigits(value).floorToDouble();
 }
 
 /// Does the same as `Arrondi.Inf`: Excel has both names.
@@ -580,9 +582,9 @@ final class ModuloFunction extends RowFunction {
   double? compute(double value, List<double> parameters) {
     final divisor = parameters.first;
     if (divisor == 0) return null;
-    final wholeQuotient = _withFifteenSignificantDigits(value / divisor)
+    final wholeQuotient = withFifteenSignificantDigits(value / divisor)
         .floorToDouble();
-    return _withFifteenSignificantDigits(value - divisor * wholeQuotient);
+    return withFifteenSignificantDigits(value - divisor * wholeQuotient);
   }
 }
 
@@ -614,7 +616,7 @@ final class PowerFunction extends RowFunction {
   /// shows nothing for it.
   @override
   double? compute(double value, List<double> parameters) =>
-      _withFifteenSignificantDigits(
+      withFifteenSignificantDigits(
         math.pow(value, parameters.first).toDouble(),
       );
 }
@@ -710,7 +712,7 @@ final class LogarithmFunction extends RowFunction {
   double? compute(double value, List<double> parameters) {
     final base = parameters.isEmpty ? 10.0 : parameters.first;
     if (value <= 0 || base <= 0 || base == 1) return null;
-    return _withFifteenSignificantDigits(math.log(value) / math.log(base));
+    return withFifteenSignificantDigits(math.log(value) / math.log(base));
   }
 }
 
@@ -733,7 +735,7 @@ final class DecimalLogarithmFunction extends RowFunction {
   @override
   double? compute(double value, List<double> parameters) => value <= 0
       ? null
-      : _withFifteenSignificantDigits(math.log(value) / math.ln10);
+      : withFifteenSignificantDigits(math.log(value) / math.ln10);
 }
 
 double _sum(List<double> numbers) =>
@@ -762,7 +764,7 @@ double _roundToDecimals(
       ? 0
       : parameters.first.round().clamp(0, 6);
   final factor = math.pow(10, decimals).toDouble();
-  return roundScaled(_withFifteenSignificantDigits(value * factor)) / factor;
+  return roundScaled(withFifteenSignificantDigits(value * factor)) / factor;
 }
 
 /// The multiple is the optional parameter, 1 by default; its sign does not
@@ -774,15 +776,6 @@ double _roundToMultiple(
 ) {
   final multiple = parameters.isEmpty ? 1.0 : parameters.first.abs();
   if (multiple == 0) return 0;
-  final quotient = _withFifteenSignificantDigits(value / multiple);
-  return _withFifteenSignificantDigits(roundQuotient(quotient) * multiple);
+  final quotient = withFifteenSignificantDigits(value / multiple);
+  return withFifteenSignificantDigits(roundQuotient(quotient) * multiple);
 }
-
-/// Binary floating point leaves noise in the last digits: 1,1 × 10 gives
-/// 11.000000000000002, which an upward rounding would turn into 12, and 2,675 ×
-/// 100 gives 267.49999999999997, which a rounding would turn into 267. Excel
-/// keeps 15 significant digits; so does this.
-double _withFifteenSignificantDigits(double value) =>
-    value == 0 || !value.isFinite
-    ? value
-    : double.parse(value.toStringAsPrecision(15));

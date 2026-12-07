@@ -314,6 +314,7 @@ class _BoundEditorState extends State<_BoundEditor> {
     FormulaUnit.number || FormulaUnit.percent => 'un nombre',
     FormulaUnit.date => 'une date',
     FormulaUnit.duration => 'une durée',
+    FormulaUnit.boolean => 'Vrai ou Faux',
   };
 
   static String _kindOfValue(ColumnType type) => switch (type) {

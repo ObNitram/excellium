@@ -39,7 +39,13 @@ class CellView extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final style = resolveStyle(column, row);
+    final style = resolveStyle(
+      column,
+      row,
+      column.type == ColumnType.formula
+          ? ref.watch(sheetFormulasProvider(row.sheetId)).column(column.id).unit
+          : null,
+    );
     // The selected cell of a type entered with the keyboard turns into an input
     // field.
     final editing = selected && typedInCell(column.type);
@@ -296,6 +302,9 @@ class CellView extends ConsumerWidget {
         // presentation.
         final cell = formulaAsCell(values.values[row.id], values.unit);
         if (cell == null) return const SizedBox.shrink();
+        if (cell.value case BoolValue(value: final checked)) {
+          return _computedBoolean(style, checked);
+        }
         return _text(switch (cell.value) {
           NumberValue() => _number(cell.value, cell.type, style),
           DurationValue() => _duration(cell.value, style),
@@ -401,6 +410,18 @@ class CellView extends ConsumerWidget {
             ),
           ),
         );
+
+  /// Like a Boolean cell, but it cannot be changed: a formula computes it.
+  Widget _computedBoolean(ResolvedStyle style, bool checked) =>
+      switch (style.boolDisplay) {
+        BoolDisplay.checkbox => AppCheckbox(value: checked),
+        BoolDisplay.toggle => AppSwitch(value: checked),
+        BoolDisplay.text => _text(
+          checked ? 'Vrai' : 'Faux',
+          style,
+          color: checked ? AppColors.text : AppColors.textMuted,
+        ),
+      };
 
   Widget _boolean(WidgetRef ref, ResolvedStyle style, bool checked) {
     void toggle(bool next) {

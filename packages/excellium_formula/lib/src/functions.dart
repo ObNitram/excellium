@@ -1,10 +1,12 @@
 import 'package:excellium_core/excellium_core.dart';
 
 /// To add a function, write a subclass of [ColumnFunction] (one value for a
-/// whole column), [RowFunction] (one value per row), [PeriodFunction] (one
-/// value per event) or [ValueFunction] (a value without argument), then add it
-/// to the list given to the engine (see `standardFunctions`). Nothing else has
-/// to change: parsing, errors and input help rely on this description.
+/// whole column), [ConditionalColumnFunction] (the same, on the rows that meet
+/// conditions), [RowFunction] (one value per row), [LogicalFunction] (one value
+/// per row, which sees the empty values), [PeriodFunction] (one value per
+/// event) or [ValueFunction] (a value without argument), then add it to the
+/// list given to the engine (see `standardFunctions`). Nothing else has to
+/// change: parsing, errors and input help rely on this description.
 sealed class FormulaFunction {
   const FormulaFunction();
 
@@ -80,6 +82,31 @@ abstract base class ColumnFunction extends FormulaFunction {
   double? compute(ColumnInput input);
 }
 
+/// Reduces a column to a single value like its [reduction], keeping only the
+/// rows where every condition holds (`Somme.Si(Budget; Statut = "Fait")`).
+abstract base class ConditionalColumnFunction extends FormulaFunction {
+  const ConditionalColumnFunction();
+
+  @override
+  FormulaFunctionKind get kind => FormulaFunctionKind.column;
+
+  ColumnFunction get reduction;
+
+  /// Without a column: counts the rows that meet the conditions (`Nombre.Si`).
+  bool get countsRows => false;
+
+  @override
+  List<FormulaParameterInfo> get signature => [
+    if (!countsRows)
+      FormulaParameterInfo('colonne', reduction.signature.first.type),
+    const FormulaParameterInfo(
+      'condition',
+      FormulaParameterType.condition,
+      repeatable: true,
+    ),
+  ];
+}
+
 /// Transforms each value (`Arrondi`, `Abs`…).
 ///
 /// Its first argument is the value; the following ones are parameters (the
@@ -119,6 +146,28 @@ abstract base class RowFunction extends FormulaFunction {
   double? compute(double value, List<double> parameters);
 }
 
+/// Applies row by row like a [RowFunction], but sees the empty values: an empty
+/// argument does not empty its result (`Si`, `Et`, `Estvide`…).
+abstract base class LogicalFunction extends FormulaFunction {
+  const LogicalFunction();
+
+  @override
+  FormulaFunctionKind get kind => FormulaFunctionKind.row;
+
+  /// How many parameters, at the end of [signature], are given again together
+  /// when the last one is repeatable: 2 for the pairs of `Si.Conditions`.
+  int get repeatedParameterCount => 1;
+
+  /// `null` for the common unit of the values it chooses among, its
+  /// [FormulaParameterType.numericOrDate] parameters (`Si`, `Choisir`).
+  FormulaUnit? get unit => FormulaUnit.boolean;
+
+  /// One value per argument, on the same row: a condition is 1 or 0, an empty
+  /// one being 0; an argument of [FormulaParameterType.anyType] is 1 when it is
+  /// filled; any other is `null` when it is empty.
+  double? compute(List<double?> arguments);
+}
+
 /// Reads each event of an Event column (`Début`, `Durée`…).
 abstract base class PeriodFunction extends FormulaFunction {
   const PeriodFunction();
@@ -151,3 +200,12 @@ abstract base class ValueFunction extends FormulaFunction {
   /// [now] is on the wall clock of the user.
   double? compute(DateTime now);
 }
+
+/// Binary floating point leaves noise in the last digits: 1,1 × 10 gives
+/// 11.000000000000002, which an upward rounding would turn into 12, and 2,675 ×
+/// 100 gives 267.49999999999997, which a rounding would turn into 267. Excel
+/// keeps 15 significant digits; so do the functions and the comparisons.
+double withFifteenSignificantDigits(double value) =>
+    value == 0 || !value.isFinite
+    ? value
+    : double.parse(value.toStringAsPrecision(15));
