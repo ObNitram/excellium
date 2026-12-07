@@ -1,6 +1,7 @@
 import '../model/cell_value.dart';
 import '../model/column.dart';
 import '../model/quantity_unit.dart';
+import 'duration_text.dart';
 
 enum CellInputError {
   notANumber,
@@ -89,7 +90,7 @@ CellInputResult parseCellInput(
       return _parseEvent(text);
 
     case ColumnType.duration:
-      final duration = _parseDuration(text);
+      final duration = parseDuration(text);
       return duration == null
           ? const CellInputRejected(CellInputError.notADuration)
           : CellInputOk(DurationValue(duration));
@@ -125,8 +126,7 @@ String cellInputText(CellValue? value) => switch (value) {
   DateValue(:final date) =>
     '${_two(date.day)}/${_two(date.month)}/${date.year.toString().padLeft(4, '0')}',
   EventValue() => _eventText(value),
-  DurationValue(:final duration) =>
-    '${duration.inHours}:${_two(duration.inMinutes.remainder(60))}',
+  DurationValue(:final duration) => durationText(duration),
   CategoryValue(:final categories) => categories.join(', '),
   BoolValue(:final value) => value ? 'vrai' : 'faux',
   ReferenceValue() => '',
@@ -374,38 +374,6 @@ Duration? _parseTimeOfDay(String input) {
   final minutes = int.parse(match.group(2) ?? '0');
   if (hours > 23 || minutes > 59) return null;
   return Duration(hours: hours, minutes: minutes);
-}
-
-Duration? _parseDuration(String input) {
-  final text = input.toLowerCase().replaceAll(RegExp(r'[\s  ]'), '');
-
-  final hoursColonMinutes = RegExp(r'^(\d+):(\d{1,2})$').firstMatch(text);
-  if (hoursColonMinutes != null) {
-    final minutes = int.parse(hoursColonMinutes.group(2)!);
-    if (minutes > 59) return null;
-    return Duration(
-      hours: int.parse(hoursColonMinutes.group(1)!),
-      minutes: minutes,
-    );
-  }
-
-  final hoursWithOptionalMinutes = RegExp(r'^(\d+)h(\d{1,2})?(?:min|m)?$')
-      .firstMatch(text);
-  if (hoursWithOptionalMinutes != null) {
-    final minutes = int.parse(hoursWithOptionalMinutes.group(2) ?? '0');
-    if (minutes > 59) return null;
-    return Duration(
-      hours: int.parse(hoursWithOptionalMinutes.group(1)!),
-      minutes: minutes,
-    );
-  }
-
-  final minutesOnly = RegExp(r'^(\d+)(?:min|m)$').firstMatch(text);
-  if (minutesOnly != null) {
-    return Duration(minutes: int.parse(minutesOnly.group(1)!));
-  }
-
-  return null;
 }
 
 bool? _parseBool(String input) => switch (input.toLowerCase()) {

@@ -142,12 +142,12 @@ void main() {
         contains('function Arrondi takes a different number of arguments'),
       );
       expect(
-        await rejectionOf('Arrondi(Budget; Avancement)'),
-        contains('the second argument of Arrondi must be a plain number'),
+        await rejectionOf('Jour(Budget)'),
+        contains('function Jour expects a date'),
       );
       expect(
         await rejectionOf('Somme(Échéance)'),
-        contains('dates only accept Min, Max and Nombre'),
+        contains('only Min, Max and Nombre accept dates'),
       );
       expect(
         await rejectionOf('Somme(Budget; Avancement) + 1'),
@@ -246,7 +246,7 @@ void main() {
           'line': 1,
           'content': '=Moyenne(Durée)',
         }))['result'],
-        '4:30',
+        '4 h 30 min',
       );
     });
 

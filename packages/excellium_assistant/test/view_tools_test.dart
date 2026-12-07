@@ -129,7 +129,7 @@ void main() {
       });
     });
 
-    test('durée : bornes au format H:MM', () async {
+    test('durée : bornes écrites comme une case Durée', () async {
       final output = await filter('Durée', {'min': '3:30', 'max': '6:30'});
 
       expect(
@@ -142,8 +142,8 @@ void main() {
       expect(output['shown_row_count'], 2);
       expect(((output['view']! as Map)['filters']! as List).single, {
         'column_id': await book.columnId('Durée'),
-        'min': '3:30',
-        'max': '6:30',
+        'min': '3 h 30 min',
+        'max': '6 h 30 min',
       });
     });
 

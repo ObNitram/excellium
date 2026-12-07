@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:excellium_core/excellium_core.dart';
 
+import 'date_functions.dart';
 import 'functions.dart';
 
 /// In the order in which the help suggests them.
@@ -35,6 +36,7 @@ const List<FormulaFunction> standardFunctions = [
   NaturalLogarithmFunction(),
   LogarithmFunction(),
   DecimalLogarithmFunction(),
+  ...dateFunctions,
 ];
 
 final class SumFunction extends ColumnFunction {
@@ -408,7 +410,7 @@ final class CeilingFunction extends RowFunction {
   List<FormulaParameterInfo> get parametersAfterValue => const [
     FormulaParameterInfo(
       'multiple',
-      FormulaParameterType.number,
+      FormulaParameterType.numeric,
       optional: true,
     ),
   ];
@@ -443,7 +445,7 @@ final class FloorFunction extends RowFunction {
   List<FormulaParameterInfo> get parametersAfterValue => const [
     FormulaParameterInfo(
       'multiple',
-      FormulaParameterType.number,
+      FormulaParameterType.numeric,
       optional: true,
     ),
   ];
@@ -571,7 +573,7 @@ final class ModuloFunction extends RowFunction {
 
   @override
   List<FormulaParameterInfo> get parametersAfterValue => const [
-    FormulaParameterInfo('diviseur', FormulaParameterType.number),
+    FormulaParameterInfo('diviseur', FormulaParameterType.numeric),
   ];
 
   @override
@@ -602,7 +604,7 @@ final class PowerFunction extends RowFunction {
 
   @override
   List<FormulaParameterInfo> get parametersAfterValue => const [
-    FormulaParameterInfo('exposant', FormulaParameterType.number),
+    FormulaParameterInfo('exposant', FormulaParameterType.numeric),
   ];
 
   @override
@@ -698,7 +700,7 @@ final class LogarithmFunction extends RowFunction {
 
   @override
   List<FormulaParameterInfo> get parametersAfterValue => const [
-    FormulaParameterInfo('base', FormulaParameterType.number, optional: true),
+    FormulaParameterInfo('base', FormulaParameterType.numeric, optional: true),
   ];
 
   @override

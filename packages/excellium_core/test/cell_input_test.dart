@@ -168,7 +168,7 @@ void main() {
       expect(cellInputText(DateValue(2026, 12, 4)), '04/12/2026');
       expect(
         cellInputText(const DurationValue(Duration(hours: 1, minutes: 5))),
-        '1:05',
+        '1 h 5 min',
       );
       expect(cellInputText(null), '');
     });

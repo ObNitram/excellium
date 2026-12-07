@@ -27,6 +27,7 @@ final workbookToolContextProvider = Provider<WorkbookToolContext>(
     service: ref.watch(workbookServiceProvider),
     store: ref.watch(storeProvider),
     formulaEngine: ref.watch(formulaEngineProvider),
+    clock: ref.watch(clockProvider),
     activeSheetId: () => ref.read(activeSheetProvider)?.id,
     showSheet: (sheetId) =>
         ref.read(chosenSheetIdProvider.notifier).choose(sheetId),

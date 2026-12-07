@@ -479,7 +479,7 @@ void main() {
       );
       expect(
         await rejectionOf('Durée', 'longtemps'),
-        contains('is not a duration written "H:MM", such as "1:30"'),
+        contains('is not a duration such as "1 j 2 h 30 min"'),
       );
       expect(
         await rejectionOf('Avancement', 'beaucoup'),

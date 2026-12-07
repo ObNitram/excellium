@@ -81,8 +81,8 @@ class ColumnFilterEditor extends ConsumerWidget {
             Expanded(
               child: _Field(
                 key: ValueKey('filter-dmin-${column.id.value}'),
-                label: 'Au moins (h)',
-                initial: _hours(range.min),
+                label: 'Au moins',
+                initial: _durationText(range.min),
                 onChanged: (text) =>
                     set(DurationRange(min: _duration(text), max: range.max)),
               ),
@@ -91,8 +91,8 @@ class ColumnFilterEditor extends ConsumerWidget {
             Expanded(
               child: _Field(
                 key: ValueKey('filter-dmax-${column.id.value}'),
-                label: 'Au plus (h)',
-                initial: _hours(range.max),
+                label: 'Au plus',
+                initial: _durationText(range.max),
                 onChanged: (text) =>
                     set(DurationRange(min: range.min, max: _duration(text))),
               ),
@@ -201,15 +201,14 @@ class ColumnFilterEditor extends ConsumerWidget {
         _ => null,
       };
 
+  /// Written as in a Duration cell: `1 j 2 h`, `90 min`, `1:30`.
   static Duration? _duration(String text) {
-    final hours = _number(text);
-    return hours == null || hours < 0
-        ? null
-        : Duration(minutes: (hours * 60).round());
+    final duration = parseDuration(text);
+    return duration == null || duration.isNegative ? null : duration;
   }
 
-  static String _hours(Duration? duration) =>
-      duration == null ? '' : formatNumber(duration.inMinutes / 60);
+  static String _durationText(Duration? duration) =>
+      duration == null ? '' : durationText(duration);
 }
 
 class _Empty extends StatelessWidget {

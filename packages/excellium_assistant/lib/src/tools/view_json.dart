@@ -12,7 +12,7 @@ const String filterCriteriaFormat =
     'quantity (in the unit of the column) or formula column (numbers), a '
     'date column ("YYYY-MM-DD"), an event column ("YYYY-MM-DD", keeping '
     'the events that overlap the range, even partly) or a duration '
-    'column ("H:MM"); "any_of" (a list of category names) for a category '
+    'column ("1 j 2 h 30 min", "90 min" or "1:30"); "any_of" (a list of category names) for a category '
     'column; "checked" (true or false) for a boolean column; "linked_rows" '
     '(row numbers of the linked sheet) for a reference column.';
 
@@ -146,9 +146,11 @@ FilterSpec? filterFromInput(
 
     case ColumnType.duration:
       accept({'min', 'max'}, '"min" and "max"');
-      DurationValue? duration(String property) =>
-          bound(property, ColumnType.duration, 'a duration written "H:MM"')
-              as DurationValue?;
+      DurationValue? duration(String property) => bound(
+        property,
+        ColumnType.duration,
+        'a duration such as "1 j 2 h 30 min" or "1:30"',
+      ) as DurationValue?;
       return DurationRange(
         min: duration('min')?.duration,
         max: duration('max')?.duration,

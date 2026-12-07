@@ -12,6 +12,9 @@ Never fail(FormulaErrorCode code, [String detail = '']) =>
 
 enum TokenKind {
   number,
+
+  /// [Token.number] is a number of hours.
+  duration,
   name,
   plus,
   minus,
@@ -51,9 +54,16 @@ sealed class Node {
 }
 
 final class NumberNode extends Node {
-  const NumberNode(this.value, super.start, super.end);
+  const NumberNode(
+    this.value,
+    super.start,
+    super.end, {
+    this.unit = FormulaUnit.number,
+  });
 
+  /// A number of hours when [unit] is [FormulaUnit.duration].
   final double value;
+  final FormulaUnit unit;
 }
 
 final class NameNode extends Node {
@@ -90,6 +100,7 @@ final class CallNode extends Node {
 }
 
 final _number = RegExp(r'\d+(?:[.,]\d+)?');
+
 final _name = RegExp(r'[\p{L}_][\p{L}\p{N}_]*', unicode: true);
 
 /// Only a function name, followed by its parenthesis, contains dots, as in
@@ -128,6 +139,19 @@ List<Token> tokenize(String source) {
     final char = source[index];
     if (_space.hasMatch(char)) {
       index++;
+      continue;
+    }
+    // Written as in a Duration cell: `1 j 2 h 30 min`, `1j2h120m`, `1:30`.
+    if (readDurationAt(source, index) case (:final duration, :final end)) {
+      tokens.add(
+        Token(
+          TokenKind.duration,
+          index,
+          end,
+          number: duration.inMicroseconds / Duration.microsecondsPerHour,
+        ),
+      );
+      index = end;
       continue;
     }
     final number = _number.matchAsPrefix(source, index);
@@ -179,7 +203,8 @@ List<Token> tokenize(String source) {
 /// ```
 /// expression := term (('+' | '-') term)*
 /// term       := factor (('×' | '/') factor)*
-/// factor     := '-' factor | number | name | name '(' arguments ')' | '(' expression ')'
+/// factor     := '-' factor | number | duration | name
+///             | name '(' arguments? ')' | '(' expression ')'
 /// arguments  := expression (';' expression)*
 /// ```
 final class Parser {
@@ -241,6 +266,15 @@ final class Parser {
         _position++;
         return NumberNode(token.number, token.start, token.end);
 
+      case TokenKind.duration:
+        _position++;
+        return NumberNode(
+          token.number,
+          token.start,
+          token.end,
+          unit: FormulaUnit.duration,
+        );
+
       case TokenKind.open:
         _position++;
         final inner = _expression();
@@ -253,10 +287,13 @@ final class Parser {
           return NameNode(token.text, token.start, token.end);
         }
         _position++;
-        final arguments = <Node>[_expression()];
-        while (_at(TokenKind.separator)) {
-          _position++;
+        final arguments = <Node>[];
+        if (!_at(TokenKind.close)) {
           arguments.add(_expression());
+          while (_at(TokenKind.separator)) {
+            _position++;
+            arguments.add(_expression());
+          }
         }
         final end = _closing();
         return CallNode(token.text, arguments, token.start, end);

@@ -57,6 +57,7 @@ void main() {
     final rows = await store.rows.getRows(sheet.id);
     final formulas = SheetFormulas(
       engine: engine,
+      now: DateTime(2026, 12, 7),
       columns: [prix, total],
       rows: rows,
     );

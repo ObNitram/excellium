@@ -151,6 +151,13 @@ abstract final class AppIcons {
   );
 
   // Missing from the mockup, drawn in the same style.
+  /// A part of a duration that is always shown, even when it is zero.
+  static const lock = AppIconData(
+    'M4.5 7.5h7a1 1 0 011 1v4a1 1 0 01-1 1h-7a1 1 0 01-1-1v-4a1 1 0 011-1zM5.5 '
+    '7.5v-2a2.5 2.5 0 015 0v2',
+    strokeWidth: 2,
+  );
+
   static const borderNone = AppIconData('M2.5 2.5h11v11h-11zM3 13L13 3');
   static const borderBottom = AppIconData('M2.5 13.5h11M2.5 3v7M13.5 3v7');
   static const borderBox = AppIconData('M2.5 2.5h11v11h-11z');

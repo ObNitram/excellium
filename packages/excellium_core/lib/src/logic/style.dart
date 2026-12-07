@@ -9,6 +9,7 @@ typedef ResolvedStyle = ({
   TextAlignment align,
   BoolDisplay boolDisplay,
   PercentDisplay percentDisplay,
+  DurationDisplay durationDisplay,
   CellFont font,
 
   /// In points.
@@ -47,6 +48,7 @@ ResolvedStyle resolveStyle(ColumnDef column, [SheetRow? row]) {
     align: style.align ?? defaultAlignment(column.type),
     boolDisplay: style.boolDisplay ?? BoolDisplay.checkbox,
     percentDisplay: style.percentDisplay ?? PercentDisplay.value,
+    durationDisplay: style.durationDisplay ?? DurationDisplay.automatic,
     font: style.font ?? CellFont.sans,
     fontSize: style.fontSize ?? CellStyle.defaultFontSize,
     // 0 means explicitly set back to the default.

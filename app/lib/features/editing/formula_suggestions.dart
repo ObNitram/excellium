@@ -50,6 +50,8 @@ typedef NameBeingTyped = ({
 final _nameCharacter = RegExp(r'[\p{L}\p{N}_.]', unicode: true);
 final _nameFirstCharacter = RegExp(r'[\p{L}_]', unicode: true);
 final _wordSeparator = RegExp(r'[^\p{L}\p{N}_]+', unicode: true);
+final _space = RegExp(r'\s');
+final _digit = RegExp(r'\d');
 
 /// `null` when the caret is not at the end of a name, or when there is a
 /// selection. With [afterCalcPrefix], only in a calculation (`=Somme(…`), not
@@ -91,11 +93,18 @@ NameBeingTyped? nameBeingTyped(
   while (start > formulaStart && _nameCharacter.hasMatch(text[start - 1])) {
     start--;
   }
-  // A number is not a name: `2` in `Prix × 2`.
-  while (start < caret && !_nameFirstCharacter.hasMatch(text[start])) {
-    start++;
+  // A number is not a name: `2` in `Prix × 2`. Letters glued to it, or after
+  // it and a space, are the unit of a duration, `h` in `2h` or `2 h`.
+  if (start == caret || !_nameFirstCharacter.hasMatch(text[start])) {
+    return null;
   }
-  if (start == caret) return null;
+  var beforeName = start;
+  while (beforeName > formulaStart && _space.hasMatch(text[beforeName - 1])) {
+    beforeName--;
+  }
+  if (beforeName > formulaStart && _digit.hasMatch(text[beforeName - 1])) {
+    return null;
+  }
   var end = caret;
   while (end < text.length && _nameCharacter.hasMatch(text[end])) {
     end++;

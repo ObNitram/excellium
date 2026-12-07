@@ -285,7 +285,7 @@ void main() {
 
       expect(textIn(calcCell(2, 'Budget'), '53,33 %'), findsOneWidget);
       expect(
-        textIn(calcCell(3, 'Budget'), 'Budget 2 650 · Durée 13 h 30'),
+        textIn(calcCell(3, 'Budget'), 'Budget 2 650 · Durée 13 h 30 min'),
         findsOneWidget,
       );
     });

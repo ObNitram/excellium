@@ -260,16 +260,16 @@ class CellView extends ConsumerWidget {
               ? const SizedBox.shrink()
               : _text(formulaErrorMark, style, color: AppColors.danger);
         }
-        // A numeric result follows the chosen decimals and symbol; a date or a
-        // duration keeps its own presentation.
+        // A numeric result follows the chosen decimals and symbol, a duration
+        // the chosen display, like a Duration column; a date keeps its own
+        // presentation.
         final cell = formulaAsCell(values.values[row.id], values.unit);
         if (cell == null) return const SizedBox.shrink();
-        return _text(
-          cell.value is NumberValue
-              ? _number(cell.value, cell.type, style)
-              : formatCell(cell.value, cell.type),
-          style,
-        );
+        return _text(switch (cell.value) {
+          NumberValue() => _number(cell.value, cell.type, style),
+          DurationValue() => _duration(cell.value, style),
+          _ => formatCell(cell.value, cell.type),
+        }, style);
 
       case ColumnType.number:
       case ColumnType.quantity:
@@ -278,12 +278,20 @@ class CellView extends ConsumerWidget {
       case ColumnType.text:
         return _text(formatCell(value, column.type), style, opensLinks: true);
 
+      case ColumnType.duration:
+        return _text(_duration(value, style), style);
+
       case ColumnType.date:
       case ColumnType.event:
-      case ColumnType.duration:
         return _text(formatCell(value, column.type), style);
     }
   }
+
+  String _duration(CellValue? value, ResolvedStyle style) => formatCell(
+    value,
+    ColumnType.duration,
+    durationDisplay: style.durationDisplay,
+  );
 
   /// The categories of the cell, or the labels of the rows it references.
   List<String> _choiceLabels(WidgetRef ref) {

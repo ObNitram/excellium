@@ -81,6 +81,7 @@ final class SheetFormulas {
     required this.engine,
     required this.columns,
     required List<SheetRow> rows,
+    required this.now,
   }) : _nonEmptyRows = [
          for (final row in rows)
            if (!row.isEmpty) row,
@@ -89,6 +90,10 @@ final class SheetFormulas {
   final FormulaEngine engine;
   final List<ColumnDef> columns;
   final List<SheetRow> _nonEmptyRows;
+
+  /// What `Aujourdhui()` gives, read once: every formula of the sheet sees the
+  /// same day.
+  final DateTime now;
 
   final Map<ColumnId, FormulaColumnValues> _cache = {};
   final Set<ColumnId> _resolving = {};
@@ -231,14 +236,27 @@ final class SheetFormulas {
           [
             for (final row in rows)
               switch (row[id]) {
-                DateValue(:final date) =>
-                  date.millisecondsSinceEpoch / Duration.millisecondsPerDay,
+                DateValue(:final date) => _inDays(date),
                 _ => null,
               },
           ],
           unit: FormulaUnit.date,
           name: column.label,
         );
+
+      case ColumnType.event:
+        return FormulaPeriods([
+          for (final row in rows)
+            switch (row[id]) {
+              EventValue(:final start, :final end, :final hasTime) =>
+                FormulaPeriod(
+                  start: _inDays(start),
+                  end: _inDays(end),
+                  allDay: !hasTime,
+                ),
+              _ => null,
+            },
+        ], name: column.label);
 
       case ColumnType.boolean:
         final checked = [
@@ -255,7 +273,6 @@ final class SheetFormulas {
         );
 
       case ColumnType.text:
-      case ColumnType.event:
       case ColumnType.singleCategory:
       case ColumnType.multiCategory:
       case ColumnType.reference:
@@ -288,10 +305,17 @@ final class _Scope implements FormulaScope {
 
   @override
   FormulaOperand? column(String name) => _owner._operand(name, _nonEmptyRows);
+
+  @override
+  DateTime get now => _owner.now;
 }
 
+/// [moment] is a UTC wall-clock time, as the cells store it.
+double _inDays(DateTime moment) =>
+    moment.millisecondsSinceEpoch / Duration.millisecondsPerDay;
+
 /// Lets a formula result be displayed with the same rules as entered cells.
-/// Numbers are rounded to two decimals, durations to the minute.
+/// Numbers are rounded to two decimals, durations to the second.
 ({CellValue value, ColumnType type})? formulaAsCell(
   double? value,
   FormulaUnit unit,
@@ -309,7 +333,9 @@ final class _Scope implements FormulaScope {
       );
     case FormulaUnit.duration:
       return (
-        value: DurationValue(Duration(minutes: (value * 60).round())),
+        value: DurationValue(
+          Duration(seconds: (value * Duration.secondsPerHour).round()),
+        ),
         type: ColumnType.duration,
       );
     case FormulaUnit.date:

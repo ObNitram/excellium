@@ -5,10 +5,11 @@ import '../../app/theme.dart';
 
 String formulaParameterTypeLabel(FormulaParameterType type) => switch (type) {
   FormulaParameterType.numeric => 'Numérique',
-  FormulaParameterType.numericOrDate => 'Numérique | Date',
-  FormulaParameterType.anyType => 'Tout type',
-  FormulaParameterType.number => 'Nombre',
   FormulaParameterType.integer => 'Entier',
+  FormulaParameterType.date => 'Date',
+  FormulaParameterType.numericOrDate => 'Numérique | Date',
+  FormulaParameterType.event => 'Événement',
+  FormulaParameterType.anyType => 'Tout type',
 };
 
 /// `(valeur : Numérique; [décimales : Entier])`, as written after the name of

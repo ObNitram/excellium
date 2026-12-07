@@ -41,7 +41,7 @@ extension ColumnTypeUi on ColumnType {
     ColumnType.quantity => '3,5 km',
     ColumnType.date => '31/12/2026',
     ColumnType.event => '01/12 – 03/12',
-    ColumnType.duration => '1 h 30',
+    ColumnType.duration => '1 h 30 min',
     ColumnType.singleCategory => 'Une valeur',
     ColumnType.multiCategory => 'Plusieurs',
     ColumnType.boolean => 'Vrai / Faux',

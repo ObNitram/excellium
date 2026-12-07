@@ -88,6 +88,8 @@ String? encodeCellStyle(CellStyle style) => style.isEmpty
         if (style.align != null) 'align': style.align!.name,
         if (style.boolDisplay != null) 'bool': style.boolDisplay!.name,
         if (style.percentDisplay != null) 'percent': style.percentDisplay!.name,
+        if (style.durationDisplay != null)
+          'duration': style.durationDisplay!.toJson(),
         if (style.font != null) 'font': style.font!.name,
         if (style.fontSize != null) 'size': style.fontSize,
         if (style.textColor != null) 'color': style.textColor,
@@ -110,6 +112,7 @@ CellStyle decodeCellStyle(String? source) {
     align: TextAlignment.values.asNameMap()[map['align']],
     boolDisplay: BoolDisplay.values.asNameMap()[map['bool']],
     percentDisplay: PercentDisplay.values.asNameMap()[map['percent']],
+    durationDisplay: DurationDisplay.fromJson(map['duration']),
     font: CellFont.values.asNameMap()[map['font']],
     fontSize: whole('size'),
     textColor: whole('color'),

@@ -727,7 +727,7 @@ void main() {
         // The box was never ticked: the cell is empty.
         'Validé : —',
         'Échéance : 11/12/2026',
-        'Durée : 4\u00a0h\u00a000',
+        'Durée : 4\u00a0h',
         'Avancement : 0\u00a0%',
         'Responsable : Hugo Petit',
       ]) {
@@ -749,7 +749,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.textContaining('Budget : '), findsNothing);
-      expect(find.text('Durée : 4\u00a0h\u00a000'), findsOneWidget);
+      expect(find.text('Durée : 4\u00a0h'), findsOneWidget);
     });
 
     testWidgets('un clic sur une valeur sélectionne sa cellule, et la barre '
@@ -817,7 +817,7 @@ void main() {
 
       expect(backgroundOf(tester, 'Budget : 850'), AppColors.accentTint12);
       expect(
-        backgroundOf(tester, 'Durée : 4\u00a0h\u00a000'),
+        backgroundOf(tester, 'Durée : 4\u00a0h'),
         Colors.transparent,
       );
       expect(backgroundOf(tester, 'Import CSV'), Colors.transparent);

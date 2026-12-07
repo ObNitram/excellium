@@ -37,6 +37,7 @@ final class SheetReading {
         engine: context.formulaEngine,
         columns: columns,
         rows: rows,
+        now: context.clock(),
       ),
       linkedRows,
     );

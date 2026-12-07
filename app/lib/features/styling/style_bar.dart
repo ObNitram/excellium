@@ -180,6 +180,14 @@ class _Controls {
     }
 
     final isNumber = type == ColumnType.number;
+    final showsDurations =
+        type == ColumnType.duration ||
+        (type == ColumnType.formula &&
+            ref
+                    .watch(sheetFormulasProvider(column.sheetId))
+                    .column(column.id)
+                    .unit ==
+                FormulaUnit.duration);
     final hasDecimals =
         isNumber || type == ColumnType.percent || type == ColumnType.quantity;
     final hasText =
@@ -235,6 +243,14 @@ class _Controls {
                 icon: AppIcons.text,
               ),
             ],
+          ),
+        ),
+      if (showsDurations)
+        _Labelled(
+          label: 'Affichage',
+          child: _DurationPartButtons(
+            display: style.durationDisplay,
+            apply: apply,
           ),
         ),
       if (hasDecimals)
@@ -395,6 +411,79 @@ class _Controls {
     }
     return most;
   }
+}
+
+/// One button per part of a duration, from the days to the seconds. A click
+/// goes from "shown when not zero" to "always shown", marked with a lock, then
+/// to "hidden", and back; the last part shown is never hidden.
+class _DurationPartButtons extends StatelessWidget {
+  const _DurationPartButtons({required this.display, required this.apply});
+
+  final DurationDisplay display;
+  final ValueChanged<CellStyle> apply;
+
+  @override
+  Widget build(BuildContext context) {
+    final shownPartCount = DurationPart.values
+        .where((part) => display.of(part) != DurationPartDisplay.hidden)
+        .length;
+    return _Buttons([
+      for (final part in DurationPart.values)
+        _button(part, canHide: shownPartCount > 1),
+    ]);
+  }
+
+  Widget _button(DurationPart part, {required bool canHide}) {
+    final current = display.of(part);
+    final next = switch (current) {
+      DurationPartDisplay.whenNotZero => DurationPartDisplay.always,
+      DurationPartDisplay.always =>
+        canHide ? DurationPartDisplay.hidden : DurationPartDisplay.whenNotZero,
+      DurationPartDisplay.hidden => DurationPartDisplay.whenNotZero,
+    };
+    // Wide enough for `min` followed by the lock.
+    return IconBtn(
+      tooltip: _durationPartTooltip(part, current),
+      on: current != DurationPartDisplay.hidden,
+      width: 42,
+      onPressed: () =>
+          apply(CellStyle(durationDisplay: display.withPart(part, next))),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            durationPartSymbol(part),
+            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w500),
+          ),
+          if (current == DurationPartDisplay.always) ...[
+            const SizedBox(width: 2),
+            const AppIcon(AppIcons.lock, size: 11, color: AppColors.accent),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+String _durationPartTooltip(DurationPart part, DurationPartDisplay display) {
+  final (name, feminine) = switch (part) {
+    DurationPart.days => ('Jours', false),
+    DurationPart.hours => ('Heures', true),
+    DurationPart.minutes => ('Minutes', true),
+    DurationPart.seconds => ('Secondes', true),
+  };
+  final agreement = feminine ? 'es' : 's';
+  return switch (display) {
+    DurationPartDisplay.whenNotZero =>
+      '$name : affiché$agreement ${feminine ? 'si elles' : 's\'ils'} ne sont '
+          'pas nul${feminine ? 'les' : 's'}',
+    DurationPartDisplay.always => '$name : toujours affiché$agreement',
+    DurationPartDisplay.hidden =>
+      part == DurationPart.seconds
+          ? '$name : masquées'
+          : '$name : masqué$agreement, compté$agreement dans l\'unité '
+                'affichée suivante',
+  };
 }
 
 /// Buttons of the same group.

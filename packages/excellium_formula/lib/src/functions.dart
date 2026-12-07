@@ -1,9 +1,10 @@
 import 'package:excellium_core/excellium_core.dart';
 
 /// To add a function, write a subclass of [ColumnFunction] (one value for a
-/// whole column) or [RowFunction] (one value per row), then add it to the list
-/// given to the engine (see `standardFunctions`). Nothing else has to change:
-/// parsing, errors and input help rely on this description.
+/// whole column), [RowFunction] (one value per row), [PeriodFunction] (one
+/// value per event) or [ValueFunction] (a value without argument), then add it
+/// to the list given to the engine (see `standardFunctions`). Nothing else has
+/// to change: parsing, errors and input help rely on this description.
 sealed class FormulaFunction {
   const FormulaFunction();
 
@@ -81,16 +82,22 @@ abstract base class ColumnFunction extends FormulaFunction {
 
 /// Transforms each value (`Arrondi`, `Abs`…).
 ///
-/// Its first argument is the value; the following ones are parameters, plain
-/// numbers (the number of decimals of a rounding).
+/// Its first argument is the value; the following ones are parameters (the
+/// number of decimals of a rounding). Each one is written in the formula or
+/// taken from a column, row by row.
 abstract base class RowFunction extends FormulaFunction {
   const RowFunction();
 
   @override
   FormulaFunctionKind get kind => FormulaFunctionKind.row;
 
-  /// The parameters after the value, plain numbers; the optional ones come
-  /// last.
+  /// Its type is [FormulaParameterType.numeric] or
+  /// [FormulaParameterType.date].
+  FormulaParameterInfo get valueParameter =>
+      const FormulaParameterInfo('valeur', FormulaParameterType.numeric);
+
+  /// Of type [FormulaParameterType.numeric], [FormulaParameterType.integer] or
+  /// [FormulaParameterType.date]; the optional ones come last.
   List<FormulaParameterInfo> get parametersAfterValue => const [];
 
   int get minParameters =>
@@ -99,7 +106,7 @@ abstract base class RowFunction extends FormulaFunction {
 
   @override
   List<FormulaParameterInfo> get signature => [
-    const FormulaParameterInfo('valeur', FormulaParameterType.numeric),
+    valueParameter,
     ...parametersAfterValue,
   ];
 
@@ -108,6 +115,39 @@ abstract base class RowFunction extends FormulaFunction {
   FormulaUnit unitFor(FormulaUnit unit) => unit;
 
   /// Returns `null` when the value has no result, such as the square root of a
-  /// negative number.
+  /// negative number. A date is a number of days (see [FormulaUnit.date]).
   double? compute(double value, List<double> parameters);
+}
+
+/// Reads each event of an Event column (`Début`, `Durée`…).
+abstract base class PeriodFunction extends FormulaFunction {
+  const PeriodFunction();
+
+  @override
+  FormulaFunctionKind get kind => FormulaFunctionKind.row;
+
+  @override
+  List<FormulaParameterInfo> get signature => const [
+    FormulaParameterInfo('événement', FormulaParameterType.event),
+  ];
+
+  FormulaUnit get unit;
+
+  double? compute(FormulaPeriod period);
+}
+
+/// Takes no argument (`Aujourdhui()`).
+abstract base class ValueFunction extends FormulaFunction {
+  const ValueFunction();
+
+  @override
+  FormulaFunctionKind get kind => FormulaFunctionKind.value;
+
+  @override
+  List<FormulaParameterInfo> get signature => const [];
+
+  FormulaUnit get unit;
+
+  /// [now] is on the wall clock of the user.
+  double? compute(DateTime now);
 }

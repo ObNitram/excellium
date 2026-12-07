@@ -38,7 +38,7 @@ void main() {
           const DurationValue(Duration(hours: 26, minutes: 5)),
           ColumnType.duration,
         ),
-        '26:05',
+        '1 j 2 h 5 min',
       );
       expect(
         cellValueToJson(const BoolValue(false), ColumnType.boolean),

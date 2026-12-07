@@ -177,19 +177,19 @@ void main() {
     ) async {
       await book.service.renameColumn(
         await book.column('Échéance'),
-        'Date de fin',
+        'Date limite',
       );
       await openFormulaColumn(tester);
 
       await type(tester, 'Max([');
-      expect(suggested('[Date de fin]'), findsOneWidget);
+      expect(suggested('[Date limite]'), findsOneWidget);
       expect(suggested('Budget'), findsOneWidget);
       expect(suggested('FONCTIONS'), findsNothing);
 
       // A word of the name is enough.
-      await type(tester, 'Max(fin');
+      await type(tester, 'Max(lim');
       await press(tester, LogicalKeyboardKey.tab);
-      expect(focusedText(tester), 'Max([Date de fin]|');
+      expect(focusedText(tester), 'Max([Date limite]|');
     }, variant: desktop);
 
     testWidgets('rien n\'est proposé avant le « = » d\'une case de calcul', (
@@ -290,7 +290,7 @@ void main() {
       await openFormulaColumn(tester);
       await click(tester, find.byTooltip('Toutes les fonctions'));
 
-      await type(tester, 'date');
+      await type(tester, 'nombre ou date');
       expect(inPanel('Min'), findsOneWidget);
       expect(inPanel('Max'), findsOneWidget);
       expect(inPanel('Somme'), findsNothing);

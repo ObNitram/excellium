@@ -11,7 +11,8 @@ const String cellValuesReadFormat =
     '(get_workbook_structure gives it), "YYYY-MM-DD" for a date, '
     '"YYYY-MM-DD/YYYY-MM-DD" for an event over whole days (last day '
     'included), "YYYY-MM-DDTHH:MM/YYYY-MM-DDTHH:MM" for an event with times, '
-    '"H:MM" for a duration, true or false for a boolean, the name of the category for a '
+    '"1 j 2 h 30 min" for a duration (days, hours, minutes and seconds, '
+    'the zero parts left out), true or false for a boolean, the name of the category for a '
     'single category, a list of names for several categories, a list of '
     '{row, label} naming rows of the linked sheet for a reference, and null '
     'for an empty cell.';
@@ -24,8 +25,8 @@ const String cellValuesWrittenFormat =
     '("3 km" in a column of meters), "YYYY-MM-DD" for a date, '
     '"YYYY-MM-DD/YYYY-MM-DD" for an event over whole days (last day '
     'included), "YYYY-MM-DDTHH:MM/YYYY-MM-DDTHH:MM" for an event with times '
-    '(both bounds have a time, or neither), "H:MM" for a '
-    'duration, true or false for a boolean, the name of the category for a '
+    '(both bounds have a time, or neither), a duration such as '
+    '"1 j 2 h 30 min", "90 min", "1,5 h" or "1:30", true or false for a boolean, the name of the category for a '
     'single category, a list of names for several categories (a new name '
     'creates the category), the number of a row of the linked sheet for a '
     'reference (a list of row numbers when the column allows several rows per '
@@ -193,7 +194,9 @@ String _expected(ColumnDef column) => switch (column.type) {
     'an event written "YYYY-MM-DD/YYYY-MM-DD" (whole days, last day '
         'included) or "YYYY-MM-DDTHH:MM/YYYY-MM-DDTHH:MM", ending after it '
         'starts',
-  ColumnType.duration => 'a duration written "H:MM", such as "1:30"',
+  ColumnType.duration =>
+    'a duration such as "1 j 2 h 30 min" (days, hours, minutes, seconds), '
+        '"90 min", "1,5 h" or "1:30"',
   ColumnType.boolean => 'true or false',
   ColumnType.multiCategory => 'a list of category names',
   ColumnType.singleCategory => 'a category name',

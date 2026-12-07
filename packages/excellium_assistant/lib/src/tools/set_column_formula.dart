@@ -44,6 +44,7 @@ AssistantTool setColumnFormula(WorkbookToolContext context) => AssistantTool(
           other.id == column.id ? other.copyWith(formula: formula) : other,
       ],
       rows: sheet.rows,
+      now: context.clock(),
     ).column(column.id);
     if (computedWithTheFormula.error case final error?) {
       throw formulaRejection(error);

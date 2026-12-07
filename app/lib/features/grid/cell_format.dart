@@ -8,6 +8,7 @@ String formatCell(
   int? decimals,
   bool currency = false,
   QuantityUnit? quantityUnit,
+  DurationDisplay durationDisplay = DurationDisplay.automatic,
 }) => switch (value) {
   null => '',
   TextValue(:final text) => text,
@@ -19,19 +20,22 @@ String formatCell(
     quantityUnit: type == ColumnType.quantity ? quantityUnit : null,
   ),
   DateValue() || EventValue() => cellInputText(value),
-  DurationValue(:final duration) => _formatDuration(duration),
+  // Thousands separated like other numbers (`1 590 min`); non-breaking spaces:
+  // a duration is never cut at the end of a line.
+  DurationValue(:final duration) =>
+    durationText(duration, durationDisplay)
+        .replaceAllMapped(
+          _digits,
+          (amount) => formatAmount(double.parse(amount[0]!)),
+        )
+        .replaceAll(' ', '\u00a0'),
   CategoryValue(:final categories) => categories.join(', '),
   BoolValue(:final value) => value ? 'Vrai' : 'Faux',
   ReferenceValue(:final rowIds) =>
     rowIds.length == 1 ? '1 référence' : '${rowIds.length} références',
 };
 
-String _formatDuration(Duration duration) {
-  final hours = duration.inHours;
-  final minutes = duration.inMinutes.remainder(60);
-  if (hours == 0) return '$minutes min';
-  return '$hours h ${minutes.toString().padLeft(2, '0')}';
-}
+final _digits = RegExp(r'\d+');
 
 /// Thousands are separated; without [decimals], there are no trailing zeros.
 String formatAmount(

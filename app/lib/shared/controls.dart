@@ -16,6 +16,7 @@ class IconBtn extends StatelessWidget {
     this.child,
     this.on,
     this.size = AppSizes.control,
+    this.width,
     this.iconSize = 16,
     this.color = AppColors.textSubtle,
     this.bordered = false,
@@ -32,6 +33,9 @@ class IconBtn extends StatelessWidget {
   /// `null` for a plain button, `true` or `false` for a toggle.
   final bool? on;
   final double size;
+
+  /// Wider than high when given; square, of [size], otherwise.
+  final double? width;
   final double iconSize;
   final Color color;
 
@@ -67,8 +71,9 @@ class IconBtn extends StatelessWidget {
             onTap: onPressed,
             hoverColor: hoverColor,
             borderRadius: BorderRadius.circular(6),
-            child: SizedBox.square(
-              dimension: size,
+            child: SizedBox(
+              width: width ?? size,
+              height: size,
               child: Center(
                 child: IconTheme.merge(
                   data: IconThemeData(color: fg),

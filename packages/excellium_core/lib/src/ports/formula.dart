@@ -12,7 +12,8 @@ import 'package:meta/meta.dart';
 /// returns a [FormulaOutcome].
 
 /// - [duration]: the value is a number of hours.
-/// - [date]: the value is a number of days since January 1, 1970.
+/// - [date]: the value is a number of days since January 1, 1970, UTC; a time
+///   of day is its fraction, as in Excel.
 enum FormulaUnit { number, percent, duration, date }
 
 @immutable
@@ -57,6 +58,46 @@ final class FormulaLabels extends FormulaOperand {
   int get filledCount => filled.where((f) => f).length;
 }
 
+/// An Event column: the period of each row, `null` when the cell is empty.
+final class FormulaPeriods extends FormulaOperand {
+  const FormulaPeriods(this.periods, {required this.name});
+
+  final List<FormulaPeriod?> periods;
+
+  /// Displayed name of the column, used to label a result.
+  final String name;
+
+  int get filledCount => periods.where((period) => period != null).length;
+}
+
+/// The moments are dates of the engine (see [FormulaUnit.date]).
+@immutable
+final class FormulaPeriod {
+  const FormulaPeriod({
+    required this.start,
+    required this.end,
+    required this.allDay,
+  });
+
+  final double start;
+
+  /// The last day of an event without time; the end moment otherwise.
+  final double end;
+
+  /// Without time: [start] and [end] are whole days, both included.
+  final bool allDay;
+
+  @override
+  bool operator ==(Object other) =>
+      other is FormulaPeriod &&
+      other.start == start &&
+      other.end == end &&
+      other.allDay == allDay;
+
+  @override
+  int get hashCode => Object.hash(start, end, allDay);
+}
+
 /// A Formula column that cannot be computed: its formula is in error, or it
 /// depends on itself ([cyclic]).
 final class FormulaBroken extends FormulaOperand {
@@ -70,6 +111,10 @@ abstract interface class FormulaScope {
   /// [name] is either a column name or a column letter. Returns `null` when
   /// there is no such column.
   FormulaOperand? column(String name);
+
+  /// When the formula is computed, on the wall clock: what `Aujourdhui()`
+  /// gives.
+  DateTime get now;
 }
 
 enum FormulaErrorCode {
@@ -104,16 +149,21 @@ enum FormulaErrorCode {
   /// column name.
   notNumeric,
 
-  /// An operation that makes no sense on dates (sum, average, arithmetic).
+  /// An operation that makes no sense on dates: a sum, a product, two dates
+  /// added together.
   datesNotComputable,
+
+  /// A function was given something else than a date where it expects one.
+  /// [FormulaError.detail]: the function name.
+  dateExpected,
+
+  /// A function was given something else than an Event column.
+  /// [FormulaError.detail]: the function name.
+  eventExpected,
 
   /// A multiple result (a function applied to several columns) used in a
   /// calculation.
   multipleNotCombinable,
-
-  /// A parameter had to be a plain number. [FormulaError.detail]: the function
-  /// name.
-  numberExpected,
 
   /// The formula depends on itself.
   cyclic,
@@ -224,26 +274,31 @@ enum FormulaFunctionKind {
 
   /// Applies row by row (Arrondi, Abs…).
   row,
+
+  /// Takes nothing and gives a single value (Aujourdhui).
+  value,
 }
 
 /// What a parameter accepts, shown in the input help.
 enum FormulaParameterType {
-  /// A column or a calculation whose values are numbers: number, percentage,
-  /// quantity, duration or checkbox.
+  /// A column, a calculation or a number written in the formula, whose values
+  /// are numbers: number, percentage, quantity, duration or checkbox.
   numeric,
 
-  /// [numeric], or a date.
+  /// A whole [numeric]: decimals, months.
+  integer,
+
+  /// A Date column, or a calculation that gives dates.
+  date,
+
+  /// [numeric], or a [date].
   numericOrDate,
+
+  /// An Event column.
+  event,
 
   /// A column of any type, whose filled cells are counted.
   anyType,
-
-  /// A number written in the formula, the same for every row: `2`, not a
-  /// column.
-  number,
-
-  /// A whole [number].
-  integer,
 }
 
 @immutable

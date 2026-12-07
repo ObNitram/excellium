@@ -24,23 +24,33 @@ String formulaErrorMessage(FormulaError error) {
     FormulaErrorCode.notNumeric =>
       '« $detail » n\'est pas une colonne numérique. Essayez Nombre($detail).',
     FormulaErrorCode.datesNotComputable =>
-      'Les dates acceptent seulement Min, Max et Nombre.',
+      'Ce calcul n\'a pas de sens sur des dates : une date reçoit ou perd des '
+          'jours, ou se soustrait d\'une autre date.',
+    FormulaErrorCode.dateExpected =>
+      'La fonction $detail attend une date, par exemple une colonne Date ou '
+          'Aujourdhui().',
+    FormulaErrorCode.eventExpected =>
+      'La fonction $detail attend une colonne Événement.',
     FormulaErrorCode.multipleNotCombinable =>
       'Une fonction appliquée à plusieurs colonnes donne plusieurs '
           'résultats : gardez une seule colonne ici.',
-    FormulaErrorCode.numberExpected =>
-      'La fonction $detail attend un simple nombre en second, par exemple '
-          '$detail(Prix; 2).',
     FormulaErrorCode.cyclic => 'Une formule ne peut pas dépendre d\'elle-même.',
     FormulaErrorCode.brokenColumn =>
       'La colonne « $detail » contient une erreur.',
   };
 }
 
-/// "–" when there is nothing to compute.
-String formulaValueText(double? value, FormulaUnit unit) {
+/// "–" when there is nothing to compute. A duration follows
+/// [durationDisplay].
+String formulaValueText(
+  double? value,
+  FormulaUnit unit, {
+  DurationDisplay durationDisplay = DurationDisplay.automatic,
+}) {
   final cell = formulaAsCell(value, unit);
-  return cell == null ? '–' : formatCell(cell.value, cell.type);
+  return cell == null
+      ? '–'
+      : formatCell(cell.value, cell.type, durationDisplay: durationDisplay);
 }
 
 typedef CalcDisplay = ({

@@ -580,6 +580,9 @@ final sheetFormulasProvider = Provider.family<SheetFormulas, SheetId>((
     engine: ref.watch(formulaEngineProvider),
     columns: ref.watch(columnsProvider(sheetId)).value ?? const [],
     rows: ref.watch(rowsProvider(sheetId)).value ?? const [],
+    // Read when the sheet changes: Aujourdhui() moves to the next day with the
+    // first change after midnight.
+    now: ref.watch(clockProvider)(),
   );
 });
 

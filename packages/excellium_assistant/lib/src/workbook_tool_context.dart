@@ -24,6 +24,7 @@ final class WorkbookToolContext {
     required this.service,
     required this._store,
     required this.formulaEngine,
+    required this.clock,
     required this.activeSheetId,
     required this.showSheet,
     required this.selection,
@@ -37,6 +38,9 @@ final class WorkbookToolContext {
 
   /// Computes the Formula columns, which hold no stored value.
   final FormulaEngine formulaEngine;
+
+  /// What `Aujourdhui()` reads in a formula.
+  final DateTime Function() clock;
 
   /// The sheet the user is looking at, `null` when there is none.
   final SheetId? Function() activeSheetId;

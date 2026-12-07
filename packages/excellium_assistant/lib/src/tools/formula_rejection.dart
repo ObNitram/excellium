@@ -23,12 +23,18 @@ ToolRejection formulaRejection(FormulaError error) {
       'column "$detail" is not numeric: it can only be counted, with '
           'Nombre($detail)',
     FormulaErrorCode.datesNotComputable =>
-      'dates only accept Min, Max and Nombre',
+      'a date only accepts adding or subtracting a number of days or a '
+          'duration, and subtracting another date, which gives a number of '
+          'days; among the functions that summarize a column, only Min, Max '
+          'and Nombre accept dates',
+    FormulaErrorCode.dateExpected =>
+      'function $detail expects a date: a Date column, a calculation that '
+          'gives dates, or Aujourdhui()',
+    FormulaErrorCode.eventExpected =>
+      'function $detail expects an Event column',
     FormulaErrorCode.multipleNotCombinable =>
       'a function applied to several columns gives several results, which '
           'cannot be combined: keep a single column there',
-    FormulaErrorCode.numberExpected =>
-      'the second argument of $detail must be a plain number',
     FormulaErrorCode.cyclic => 'it depends on itself',
     FormulaErrorCode.brokenColumn =>
       'it cites column "$detail", whose own formula is in error',

@@ -213,6 +213,8 @@ Map<String, Object?> _encodeStyle(CellStyle style) => {
   if (style.boolDisplay != null) 'boolDisplay': style.boolDisplay!.name,
   if (style.percentDisplay != null)
     'percentDisplay': style.percentDisplay!.name,
+  if (style.durationDisplay != null)
+    'durationDisplay': style.durationDisplay!.toJson(),
   if (style.font != null) 'font': style.font!.name,
   if (style.fontSize != null) 'fontSize': style.fontSize,
   if (style.textColor != null) 'textColor': style.textColor,
@@ -413,6 +415,7 @@ CellStyle _decodeStyle(Object? source) {
     align: TextAlignment.values.asNameMap()[source['align']],
     boolDisplay: BoolDisplay.values.asNameMap()[source['boolDisplay']],
     percentDisplay: PercentDisplay.values.asNameMap()[source['percentDisplay']],
+    durationDisplay: DurationDisplay.fromJson(source['durationDisplay']),
     font: CellFont.values.asNameMap()[source['font']],
     fontSize: whole('fontSize'),
     textColor: whole('textColor'),

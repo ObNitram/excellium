@@ -53,6 +53,7 @@ class FormulaFunctionsButton extends StatelessWidget {
                 group: switch (kind) {
                   FormulaFunctionKind.column => 'Résumer une colonne',
                   FormulaFunctionKind.row => 'Transformer chaque valeur',
+                  FormulaFunctionKind.value => 'Donner une valeur',
                 },
                 searchedTexts: [function.name, function.description],
               ),

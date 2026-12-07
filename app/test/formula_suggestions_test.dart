@@ -146,6 +146,9 @@ void main() {
         'Max',
         'Mode',
         'Mod',
+        'Mois',
+        'Minute',
+        'Mois.Décaler',
       ]);
       expect(suggestedFor('ARR|'), ['Arrondi', 'Arrondi.Sup', 'Arrondi.Inf']);
       expect(suggestedFor('A|'), [
@@ -153,14 +156,16 @@ void main() {
         'Arrondi.Sup',
         'Arrondi.Inf',
         'Abs',
+        'Année',
+        'Aujourdhui',
       ]);
     });
 
     test('puis les colonnes qui commencent par le nom, puis celles dont un '
         'mot commence par lui', () {
       expect(suggestedFor('ech|'), ['Échéance']);
-      expect(suggestedFor('fin|'), ['[Date de fin]']);
-      expect(suggestedFor('de|'), ['Dépenses', '[Date de fin]']);
+      expect(suggestedFor('fin|'), ['Fin.Mois', 'Fin', '[Date de fin]']);
+      expect(suggestedFor('de|'), ['Début', 'Dépenses', '[Date de fin]']);
     });
 
     test('une colonne sans nom se trouve par sa lettre', () {

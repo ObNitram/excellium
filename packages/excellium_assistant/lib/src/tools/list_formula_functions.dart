@@ -9,8 +9,18 @@ const String _formulaSyntax =
     'name, in square brackets when the name has spaces or punctuation '
     '([Prix unitaire]), or by its letter; case and accents do not matter. '
     'The arguments of a function are separated by semicolons: '
-    'Arrondi(Prix; 2). Numbers take a decimal comma or point. There is no '
-    'text, no condition and no comparison. '
+    'Arrondi(Prix; 2); each argument may be a number or a column. A function '
+    'without argument keeps its parentheses: Aujourdhui(). Numbers take a '
+    'decimal comma or point. There is no text, no condition and no '
+    'comparison. '
+    'A fixed duration is written as in a Duration cell, with its units: '
+    '1 j 2 h 30 min, 1j2h120m, 2h30, 90 min, 1,5 j, 1:30 (j or jour, h or '
+    'heure, min or minute, s or seconde; the amounts are free). '
+    'A date plus or minus a number of days, or a duration, gives a date: '
+    'Échéance + 1j12h; the difference of two dates is a duration: '
+    'Échéance - Aujourdhui(). A duration multiplied or divided by a number '
+    'stays a duration: 1h30 × Quantité. An Event column is read with '
+    'Début, Fin and Durée. '
     'A formula column holds one formula, computed for each row: '
     'Quantité × Prix. A function that applies to a whole column gives the '
     'same value on every row. '
@@ -38,6 +48,7 @@ AssistantTool listFormulaFunctions(WorkbookToolContext context) =>
               'applies_to': switch (function.kind) {
                 FormulaFunctionKind.column => 'a whole column, to one value',
                 FormulaFunctionKind.row => 'each row',
+                FormulaFunctionKind.value => 'nothing, gives one value',
               },
               'example': function.example,
             },

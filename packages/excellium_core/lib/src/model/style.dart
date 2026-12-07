@@ -6,6 +6,90 @@ enum BoolDisplay { checkbox, toggle, text }
 
 enum PercentDisplay { value, bar }
 
+/// The parts a duration is written in, from the largest.
+enum DurationPart { days, hours, minutes, seconds }
+
+enum DurationPartDisplay {
+  /// Its amount is counted in the next smaller part shown: without the days,
+  /// 1 j 2 h is written 26 h. Below the smallest part shown, the rest is cut
+  /// off.
+  hidden,
+  whenNotZero,
+  always,
+}
+
+/// How a duration is shown, part by part; it is always entered the same way.
+@immutable
+final class DurationDisplay {
+  const DurationDisplay({
+    this.days = DurationPartDisplay.whenNotZero,
+    this.hours = DurationPartDisplay.whenNotZero,
+    this.minutes = DurationPartDisplay.whenNotZero,
+    this.seconds = DurationPartDisplay.whenNotZero,
+  });
+
+  /// `1 j 2 h 30 min 15 s`: hours below 24, minutes and seconds below 60, the
+  /// parts that are zero left out.
+  static const automatic = DurationDisplay();
+
+  /// `null` when [json] is not written by [toJson]; a part it lacks is shown
+  /// when it is not zero.
+  static DurationDisplay? fromJson(Object? json) {
+    if (json is! Map) return null;
+    DurationPartDisplay part(DurationPart part) =>
+        DurationPartDisplay.values.asNameMap()[json[part.name]] ??
+        DurationPartDisplay.whenNotZero;
+    return DurationDisplay(
+      days: part(DurationPart.days),
+      hours: part(DurationPart.hours),
+      minutes: part(DurationPart.minutes),
+      seconds: part(DurationPart.seconds),
+    );
+  }
+
+  final DurationPartDisplay days;
+  final DurationPartDisplay hours;
+  final DurationPartDisplay minutes;
+  final DurationPartDisplay seconds;
+
+  DurationPartDisplay of(DurationPart part) => switch (part) {
+    DurationPart.days => days,
+    DurationPart.hours => hours,
+    DurationPart.minutes => minutes,
+    DurationPart.seconds => seconds,
+  };
+
+  DurationDisplay withPart(DurationPart part, DurationPartDisplay display) =>
+      DurationDisplay(
+        days: part == DurationPart.days ? display : days,
+        hours: part == DurationPart.hours ? display : hours,
+        minutes: part == DurationPart.minutes ? display : minutes,
+        seconds: part == DurationPart.seconds ? display : seconds,
+      );
+
+  /// `{"days": "hidden", "hours": "always", …}`, as files and the database
+  /// store it.
+  Map<String, String> toJson() => {
+    for (final part in DurationPart.values) part.name: of(part).name,
+  };
+
+  @override
+  bool operator ==(Object other) =>
+      other is DurationDisplay &&
+      other.days == days &&
+      other.hours == hours &&
+      other.minutes == minutes &&
+      other.seconds == seconds;
+
+  @override
+  int get hashCode => Object.hash(days, hours, minutes, seconds);
+
+  @override
+  String toString() =>
+      'DurationDisplay(days: ${days.name}, hours: ${hours.name}, '
+      'minutes: ${minutes.name}, seconds: ${seconds.name})';
+}
+
 /// The application maps each one to a font family.
 enum CellFont {
   /// The font of the interface.
@@ -35,6 +119,7 @@ final class CellStyle {
     this.align,
     this.boolDisplay,
     this.percentDisplay,
+    this.durationDisplay,
     this.font,
     this.fontSize,
     this.textColor,
@@ -61,6 +146,7 @@ final class CellStyle {
   final TextAlignment? align;
   final BoolDisplay? boolDisplay;
   final PercentDisplay? percentDisplay;
+  final DurationDisplay? durationDisplay;
   final CellFont? font;
 
   /// In points.
@@ -94,6 +180,7 @@ final class CellStyle {
           align: over.align ?? align,
           boolDisplay: over.boolDisplay ?? boolDisplay,
           percentDisplay: over.percentDisplay ?? percentDisplay,
+          durationDisplay: over.durationDisplay ?? durationDisplay,
           font: over.font ?? font,
           fontSize: over.fontSize ?? fontSize,
           textColor: over.textColor ?? textColor,
@@ -112,6 +199,7 @@ final class CellStyle {
     align: patch.align != null ? null : align,
     boolDisplay: patch.boolDisplay != null ? null : boolDisplay,
     percentDisplay: patch.percentDisplay != null ? null : percentDisplay,
+    durationDisplay: patch.durationDisplay != null ? null : durationDisplay,
     font: patch.font != null ? null : font,
     fontSize: patch.fontSize != null ? null : fontSize,
     textColor: patch.textColor != null ? null : textColor,
@@ -131,6 +219,7 @@ final class CellStyle {
       other.align == align &&
       other.boolDisplay == boolDisplay &&
       other.percentDisplay == percentDisplay &&
+      other.durationDisplay == durationDisplay &&
       other.font == font &&
       other.fontSize == fontSize &&
       other.textColor == textColor &&
@@ -148,6 +237,7 @@ final class CellStyle {
     align,
     boolDisplay,
     percentDisplay,
+    durationDisplay,
     font,
     fontSize,
     textColor,
@@ -162,6 +252,7 @@ final class CellStyle {
   String toString() =>
       'CellStyle(bold: $bold, italic: $italic, underline: $underline, '
       'align: $align, bool: $boolDisplay, percent: $percentDisplay, '
+      'duration: $durationDisplay, '
       'font: $font, size: $fontSize, text: $textColor, fill: $fillColor, '
       'border: $border, wrap: $wrap, number: $numberFormat, '
       'decimals: $decimals)';

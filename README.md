@@ -19,7 +19,7 @@ Le dépôt est un espace de travail Dart composé de sept paquets. Les dépendan
 ### Le cœur (`excellium_core`)
 
 - `model/` : `Sheet`, `ColumnDef`, `SheetRow`, `CellValue`, unités des colonnes Quantité (`QuantityUnit`), styles (`CellStyle`), critères de tri et de filtre, vues (`ViewSpec`, `SavedView`). Les cellules sont rattachées à l'identifiant de leur colonne, pas à sa lettre ni à sa position.
-- `logic/` : interprétation d'une saisie selon le type de colonne (`parseCellInput`), conversion lors d'un changement de type, tri et filtres (`applyRowQuery`), style effectif d'une cellule (`resolveStyle`), catégories d'une colonne, libellé et recherche des lignes référencées.
+- `logic/` : interprétation d'une saisie selon le type de colonne (`parseCellInput`), lecture et écriture d'une durée, communes aux cellules et aux formules (`parseDuration`, `durationText`), conversion lors d'un changement de type, tri et filtres (`applyRowQuery`), style effectif d'une cellule (`resolveStyle`), catégories d'une colonne, libellé et recherche des lignes référencées.
 - `logic/workbook_file.dart` : le format de fichier d'un classeur (voir « Fichiers »).
 - `logic/formulas.dart` : `SheetFormulas` relie colonnes et lignes au moteur de formules (colonnes Formule, dépendances entre elles, cases de calcul) ; `logic/grouping.dart` répartit les lignes en groupes, et donne la valeur d'une ligne qui passe d'un groupe à un autre (`valueInGroup`).
 - `ports/` : `SheetRepository`, `ColumnRepository`, `RowRepository`, `ViewRepository`, `AssistantConversationRepository` et `ExcelliumStore`. Ce sont les seules choses que le reste du code connaît du stockage. `ports/formula.dart` définit de même `FormulaEngine`, la seule chose connue du moteur de formules.
@@ -100,7 +100,7 @@ Aucun écran, provider ou cas d'usage n'est à modifier. Le test `app/test/archi
 
 ## Formules
 
-Le langage : nombres (virgule décimale), noms de colonne (entre crochets s'ils contiennent des espaces ou une ponctuation, ou lettre de la colonne), `+ - × /`, parenthèses et fonctions, dont le nom peut contenir un point (`Arrondi.Sup`). Il sert à trois endroits :
+Le langage : nombres (virgule décimale), noms de colonne (entre crochets s'ils contiennent des espaces ou une ponctuation, ou lettre de la colonne), `+ - × /`, parenthèses et fonctions, dont le nom peut contenir un point (`Arrondi.Sup`) ; une fonction sans argument garde ses parenthèses (`Aujourdhui()`). Il sert à trois endroits :
 
 - **colonne Formule** : une formule par colonne, calculée pour chaque ligne (`Quantité × Prix`) ;
 - **cases de calcul** sous la table : un texte, ou un calcul qui commence par `=` (`=Somme(Budget)`), sur toute la table ;
@@ -108,10 +108,19 @@ Le langage : nombres (virgule décimale), noms de colonne (entre crochets s'ils 
 
 Renommer une colonne réécrit sous son nouveau nom les formules, les calculs de groupe et les cases de calcul de la feuille qui la citent.
 
+Une durée fixe s'écrit comme dans une colonne Durée (voir « Durées ») : `1 j 2 h 30 min`, `1j2h120m`, `2h30`, `90 min`, `1,5 j`, `1:30`. Une date plus ou moins un nombre de jours, ou une durée, donne une date (`Échéance + 1 j 12 h`) ; deux dates soustraites donnent une durée (`Échéance - Aujourdhui()`), comptée à la milliseconde et négative si la première est la plus tôt. Une durée multipliée ou divisée par un nombre reste une durée (`1 h 30 × Quantité`). Une formule qui donne une durée s'affiche comme une colonne Durée, avec les mêmes boutons dans la barre de style. Le reste (additionner deux dates, les multiplier, les sommer) est refusé. Le moteur compte une date en jours depuis le 1er janvier 1970, et une heure en fraction de jour : le début d'une réunion à 9 h 30 a une heure, que `Heure` et `Minute` lisent, mais une colonne Formule n'en affiche que le jour. Une colonne Événement ne se lit qu'avec `Début`, `Fin` et `Durée`, ou se compte avec `Nombre`.
+
+`Aujourdhui()` donne le jour où la feuille a été calculée pour la dernière fois : la date lue par `clockProvider` quand une colonne ou une ligne change. Après minuit, elle passe au jour suivant à la première modification de la feuille.
+
 Fonctions fournies, sous leur nom dans l'Excel français ; leur nom dans l'Excel anglais est aussi accepté (`SUM`, `ROUNDUP`…) :
 
 - sur une colonne entière (avec plusieurs colonnes, un résultat par colonne) : `Somme`, `Moyenne`, `Médiane`, `Min`, `Max`, `Nombre`, `Mode`, `Produit`, `Écartype`, `Var` ;
-- ligne à ligne : `Arrondi`, `Arrondi.Sup`, `Arrondi.Inf`, `Plafond`, `Plancher`, `Ent`, `Tronque`, `Abs`, `Signe`, `Mod`, `Puissance`, `Racine`, `Exp`, `Ln`, `Log`, `Log10`.
+- ligne à ligne, sur des nombres : `Arrondi`, `Arrondi.Sup`, `Arrondi.Inf`, `Plafond`, `Plancher`, `Ent`, `Tronque`, `Abs`, `Signe`, `Mod`, `Puissance`, `Racine`, `Exp`, `Ln`, `Log`, `Log10` ;
+- ligne à ligne, sur des dates : `Date`, `Jour`, `Mois`, `Année`, `Joursem`, `No.Semaine.Iso`, `Heure`, `Minute`, `Mois.Décaler`, `Fin.Mois`, `Jours`, `Nb.Jours.Ouvrés`, `Série.Jour.Ouvré` (ces deux dernières sans jours fériés) ;
+- sur une colonne Événement : `Début`, `Fin`, `Durée` (un événement sans heure compte 24 h par jour) ;
+- sans argument : `Aujourdhui`.
+
+Les paramètres d'une fonction ligne à ligne sont écrits dans la formule ou pris dans une colonne, ligne par ligne : `Arrondi(Prix; 2)` comme `Nb.Jours.Ouvrés(Début; Fin)`. `Jours(Fin; Début)` donne le même écart que `Fin - Début`, mais en nombre de jours plutôt qu'en durée. Comme dans l'Excel français, `Joursem` numérote de 1 le dimanche à 7 le samedi, et de 1 le lundi à 7 le dimanche avec 2 en second paramètre.
 
 Une valeur sans résultat (racine d'un nombre négatif, `Mod` par zéro, dépassement de capacité) laisse la case vide. Comme Excel, les arrondis comptent sur 15 chiffres significatifs, pour que les imprécisions des nombres à virgule ne les faussent pas : `Arrondi(2,675; 2)` donne 2,68 et non 2,67.
 
@@ -140,11 +149,11 @@ final class RangeFunction extends ColumnFunction {
 }
 ```
 
-Une fonction ligne à ligne étend `RowFunction` de la même façon. Ses paramètres après la valeur, des nombres fixes, sont décrits par `parametersAfterValue` : leur nom, leur type et s'ils sont facultatifs. Le moteur en déduit combien d'arguments la fonction accepte, et l'aide affiche sa signature, `Arrondi(valeur : Numérique; [décimales : Entier])`. `unitFor` dit si son résultat garde l'unité de la valeur (un arrondi de durée reste une durée) ou devient un simple nombre (une racine carrée). On peut aussi passer sa propre liste au moteur, sans toucher au paquet : `ExcelliumFormulaEngine(functions: [...standardFunctions, const RangeFunction()])` dans `app/lib/bootstrap/formulas.dart`.
+Une fonction ligne à ligne étend `RowFunction` de la même façon. Sa valeur est décrite par `valueParameter` (un nombre par défaut, ou une date), et ses paramètres suivants par `parametersAfterValue` : leur nom, leur type et s'ils sont facultatifs. Le moteur en déduit combien d'arguments la fonction accepte et vérifie leur type, et l'aide affiche sa signature, `Arrondi(valeur : Numérique; [décimales : Entier])`. Une date arrive à `compute` en nombre de jours (voir `FormulaUnit.date`). `unitFor` dit si son résultat garde l'unité de la valeur (un arrondi de durée reste une durée) ou devient un simple nombre (une racine carrée). Une fonction qui lit les événements d'une colonne Événement étend `PeriodFunction`, et une fonction sans argument `ValueFunction` (les fonctions de dates sont dans `lib/src/date_functions.dart`). On peut aussi passer sa propre liste au moteur, sans toucher au paquet : `ExcelliumFormulaEngine(functions: [...standardFunctions, const RangeFunction()])` dans `app/lib/bootstrap/formulas.dart`.
 
 ### Changer de moteur de formules
 
-Écrire une classe qui implémente `FormulaEngine` (`evaluate` et `functions`) et la renvoyer depuis `app/lib/bootstrap/formulas.dart`. Le moteur ne connaît ni les feuilles ni les cellules : il reçoit un texte et un `FormulaScope` qui lui donne des séries de nombres, et rend un `FormulaOutcome`. Le cœur (`SheetFormulas`) et l'interface ne changent pas.
+Écrire une classe qui implémente `FormulaEngine` (`evaluate` et `functions`) et la renvoyer depuis `app/lib/bootstrap/formulas.dart`. Le moteur ne connaît ni les feuilles ni les cellules : il reçoit un texte et un `FormulaScope` qui lui donne des séries de nombres, les événements des colonnes Événement et l'heure du calcul, et rend un `FormulaOutcome`. Le cœur (`SheetFormulas`) et l'interface ne changent pas.
 
 ## Schéma du classeur
 
@@ -449,6 +458,17 @@ Une colonne Quantité range des nombres dans une unité qui est la sienne (`Colu
 
 Les unités sont décrites dans `excellium_core` (`model/quantity_unit.dart`) : grandeur, symbole, facteur (et décalage, pour les températures) vers l'unité de référence de la grandeur, autres symboles acceptés ; une unité de comptage n'a pas de facteur. Une unité s'ajoute à cette liste, avec son nom en français dans `app/lib/features/grid/quantity_unit_ui.dart`, où `isCommon` dit aussi si le panneau la montre sans déplier « Autres ». La base garde le nom de l'unité depuis la version 7 de son schéma.
 
+## Durées
+
+Une colonne Durée, comme une formule, lit et affiche ses durées d'une seule façon (`logic/duration_text.dart`, dans `excellium_core`). Une durée est rangée à la microseconde, mais saisie et affichée à la seconde.
+
+- **Saisie** : des nombres suivis de leur unité, dans n'importe quel ordre, et sans limite : « 1 jour 48 heures 62 minutes » vaut 3 j 1 h 2 min. Les unités s'écrivent en abrégé ou en entier, au singulier ou au pluriel, en français ou en anglais, sans tenir compte de la casse : `sem`, `j`, `h`, `min` (ou `m`, `mn`), `s` (ou `sec`), `jour`, `heures`, `days`… Les parties se collent (`1j2h120m`) ou se séparent par des espaces, une virgule ou « et ». Un nombre peut être décimal (`1,5 h`) ; des minutes sans unité suivent des heures (`2h30`, `2 h 30`) ; `1:30` et `26:30:15` se lisent en heures, minutes et secondes. Un signe moins devant rend la durée négative. Un nombre seul, ou une unité qui n'est pas une durée fixe (`2 mois`), est refusé.
+- **Affichage**, réglé dans la barre de style par colonne ou par cellule : quatre boutons, « j », « h », « min » et « s », un par partie de la durée. Chacun a trois états, qu'un clic fait défiler : la partie est affichée si elle n'est pas nulle (bouton allumé, l'état par défaut), toujours affichée même nulle (bouton allumé et marqué d'un cadenas), ou masquée (bouton éteint). Une partie masquée est comptée dans la partie affichée suivante : sans les jours, 1 j 2 h s'écrit `26 h` ; sans les heures, 2 h 30 min s'écrit `150 min`. Ce qui reste sous la plus petite partie affichée est ignoré : sans les secondes, 1 h 30 min 40 s s'écrit `1 h 30 min`. Par défaut, `1 j 2 h 30 min 15 s` : les heures restent sous 24, les minutes et les secondes sous 60, le reste en jours. Quand toutes les parties affichées sont nulles, la plus petite s'écrit (`0 s`). La dernière partie affichée ne peut pas être masquée.
+- **Barre d'édition** et saisie dans la case : le champ montre la durée avec toutes ses parties non nulles, quel que soit l'affichage de la cellule, pour ne rien perdre en la modifiant.
+- **Filtres** : « Au moins » et « Au plus » s'écrivent comme une saisie.
+- **Fichier et stockage** : la durée s'écrit en microsecondes, `{ "type": "duration", "value": 5400000000 }`, et son affichage dans le style, une entrée par partie (`"durationDisplay": { "days": "hidden", "hours": "always", "minutes": "whenNotZero", "seconds": "whenNotZero" }`).
+- **Assistant** : le type s'appelle `duration` ; une cellule se lit en affichage automatique (`"1 j 2 h 30 min"`) et s'écrit comme une saisie ; `set_style` règle l'affichage par `duration_display`, partie par partie.
+
 ## Événements
 
 Une colonne Événement range une période (`EventValue`, dans `excellium_core`) : des journées entières, d'un jour à un autre, tous deux compris, ou, avec les heures, d'un moment à un autre, à la minute. Le début et la fin ont tous deux une heure, ou aucun des deux. Comme une date, un événement n'a pas de fuseau horaire.
@@ -524,7 +544,7 @@ Fait :
 - barre de titre avec les menus Fichier, Édition, Affichage, Insertion, Format, Données et Assistant ;
 - annuler et rétablir (boutons, menu, Ctrl+Z / Ctrl+Y) ;
 - zoom de la feuille de 50 à 200 % (menu, Ctrl++ / Ctrl+- / Ctrl+0) ;
-- barre de style, limitée aux réglages qui ont un sens pour le type : police (Inter, Liberation Serif, JetBrains Mono) et taille, gras, italique, souligné, couleur du texte, couleur de fond, bordure, alignement, retour à la ligne, format des nombres (décimales, €, pourcentage), booléen en case à cocher, interrupteur ou texte, pourcentage en valeur ou en barre de progression ; par colonne ou par cellule ;
+- barre de style, limitée aux réglages qui ont un sens pour le type : police (Inter, Liberation Serif, JetBrains Mono) et taille, gras, italique, souligné, couleur du texte, couleur de fond, bordure, alignement, retour à la ligne, format des nombres (décimales, €, pourcentage), booléen en case à cocher, interrupteur ou texte, pourcentage en valeur ou en barre de progression, durée partie par partie (jours, heures, minutes, secondes : masquée, affichée si non nulle, toujours affichée) ; par colonne ou par cellule ;
 - Σ écrit sous la colonne une case de calcul (somme, moyenne…) ;
 - colonnes Quantité : une unité par colonne, dans onze grandeurs, saisie dans n'importe quelle unité de la même grandeur et convertie (voir « Quantités ») ;
 - barre d'édition adaptée au type : texte, nombre, pourcentage, quantité (avec le bouton de son unité), date, événement (avec le panneau de ses jours et de ses heures), durée, catégories en pastilles (chacune avec sa corbeille pour la supprimer de la colonne), Vrai / Faux, recherche d'une ligne dans la feuille liée (avec choix des colonnes de recherche et relation 1 – n ou n – n) ;

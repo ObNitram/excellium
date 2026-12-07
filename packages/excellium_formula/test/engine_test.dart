@@ -57,6 +57,9 @@ final class _Scope implements FormulaScope {
 
   @override
   FormulaOperand? column(String name) => _columns[normalizeFormulaName(name)];
+
+  @override
+  DateTime get now => DateTime(2026, 12, 7, 10);
 }
 
 void main() {
@@ -266,7 +269,7 @@ void main() {
         error('Somme(Échéance)').code,
         FormulaErrorCode.datesNotComputable,
       );
-      expect(error('Échéance + 1').code, FormulaErrorCode.datesNotComputable);
+      expect(error('Échéance * 2').code, FormulaErrorCode.datesNotComputable);
     });
 
     test('un résultat multiple ne se combine pas', () {
@@ -308,8 +311,8 @@ void main() {
         const FormulaError(FormulaErrorCode.wrongArgumentCount, 'Abs'),
       );
       expect(
-        error('Arrondi(Budget; Durée)'),
-        const FormulaError(FormulaErrorCode.numberExpected, 'Arrondi'),
+        error('Arrondi(Budget; Échéance)').code,
+        FormulaErrorCode.datesNotComputable,
       );
     });
 
@@ -401,6 +404,23 @@ void main() {
         'Ln',
         'Log',
         'Log10',
+        'Date',
+        'Jour',
+        'Mois',
+        'Année',
+        'Joursem',
+        'No.Semaine.Iso',
+        'Heure',
+        'Minute',
+        'Mois.Décaler',
+        'Fin.Mois',
+        'Jours',
+        'Nb.Jours.Ouvrés',
+        'Série.Jour.Ouvré',
+        'Début',
+        'Fin',
+        'Durée',
+        'Aujourdhui',
       ]);
     });
 

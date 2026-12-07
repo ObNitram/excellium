@@ -32,6 +32,7 @@ void main() {
 
   SheetFormulas formulas([List<ColumnDef> extra = const []]) => SheetFormulas(
     engine: engine,
+    now: DateTime(2026, 12, 7),
     columns: [...columns, ...extra],
     rows: rows,
   );
@@ -189,6 +190,7 @@ void main() {
         'colonne', () {
       final sheet = SheetFormulas(
         engine: engine,
+        now: DateTime(2026, 12, 7),
         columns: [
           const ColumnDef(
             id: ColumnId('Distance'),
@@ -213,6 +215,7 @@ void main() {
     test('un événement se compte, comme un texte, sans se calculer', () {
       final sheet = SheetFormulas(
         engine: engine,
+        now: DateTime(2026, 12, 7),
         columns: [
           const ColumnDef(
             id: ColumnId('Atelier'),
@@ -246,6 +249,7 @@ void main() {
     test('une colonne sans nom se cite par sa lettre', () {
       final sheet = SheetFormulas(
         engine: engine,
+        now: DateTime(2026, 12, 7),
         columns: [
           const ColumnDef(
             id: ColumnId('x'),

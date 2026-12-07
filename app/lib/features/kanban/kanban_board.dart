@@ -268,10 +268,17 @@ class KanbanBoard extends ConsumerWidget {
     SheetFormulas? formulas,
     Map<SheetId, Map<RowId, String>> labels,
   ) {
+    final style = resolveStyle(column);
     if (column.type == ColumnType.formula) {
       final computed = formulas!.column(column.id);
       final number = computed.values[row.id];
-      return number == null ? '' : formulaValueText(number, computed.unit);
+      return number == null
+          ? ''
+          : formulaValueText(
+              number,
+              computed.unit,
+              durationDisplay: style.durationDisplay,
+            );
     }
     final value = row[column.id];
     if (value is ReferenceValue) {
@@ -280,7 +287,12 @@ class KanbanBoard extends ConsumerWidget {
           .map((id) => ofTarget[id] ?? 'Ligne supprimée')
           .join(', ');
     }
-    return formatCell(value, column.type, quantityUnit: column.quantityUnit);
+    return formatCell(
+      value,
+      column.type,
+      quantityUnit: column.quantityUnit,
+      durationDisplay: style.durationDisplay,
+    );
   }
 }
 

@@ -597,7 +597,7 @@ class _EditBarState extends ConsumerState<EditBar> {
     ColumnType.number || ColumnType.percent || ColumnType.quantity => '0',
     ColumnType.date => 'JJ/MM/AAAA',
     ColumnType.event => 'JJ/MM/AAAA – JJ/MM/AAAA, ou avec les heures',
-    ColumnType.duration => '1:30 ou 45 min',
+    ColumnType.duration => '1 j 2 h 30 min',
     _ => '',
   };
 
@@ -631,7 +631,7 @@ class _EditBarState extends ConsumerState<EditBar> {
         (CellInputError.eventEndsBeforeStart, _) =>
           'La fin de l\'événement précède son début.',
         (CellInputError.notADuration, _) =>
-          'Saisissez une durée, par exemple 1:30 ou 45 min.',
+          'Saisissez une durée, par exemple 1 j 2 h 30 min, 90 min ou 1:30.',
         (CellInputError.notABoolean, _) => 'Saisissez vrai ou faux.',
         (CellInputError.notTypable, _) =>
           'Ce type ne se saisit pas au clavier.',

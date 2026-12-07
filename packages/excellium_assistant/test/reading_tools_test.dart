@@ -111,7 +111,7 @@ void main() {
           ['Design', 'Urgent'],
           true,
           '2026-12-04',
-          '6:30',
+          '6 h 30 min',
           60,
           [
             {'row': 1, 'label': 'Camille Martin'},
@@ -547,7 +547,7 @@ void main() {
           'content': '=Somme(Budget; Durée)',
           'result': [
             {'label': 'Budget', 'value': 2650.5},
-            {'label': 'Durée', 'value': '13:30'},
+            {'label': 'Durée', 'value': '13 h 30 min'},
           ],
         },
       ]);

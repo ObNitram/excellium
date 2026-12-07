@@ -65,9 +65,8 @@ final class ExcelliumFormulaEngine implements FormulaEngine {
         _SingleValue(:final value, :final unit) => FormulaScalar(value, unit),
         _ValuePerRow(:final values, :final unit) => FormulaColumn(values, unit),
         _NamedResults(:final parts) => FormulaMultiple(parts),
-        _NonNumericColumn(:final name) => FormulaFailure(
-          FormulaError(FormulaErrorCode.notNumeric, name),
-        ),
+        _NonNumericColumn(:final name) || _PeriodPerRow(:final name) =>
+          FormulaFailure(FormulaError(FormulaErrorCode.notNumeric, name)),
       };
     } on FormulaException catch (exception) {
       return FormulaFailure(exception.error);
@@ -108,6 +107,15 @@ final class _NamedResults extends _Value {
   final List<FormulaPart> parts;
 }
 
+/// An Event column: only the functions that read events, and counting, accept
+/// it.
+final class _PeriodPerRow extends _Value {
+  const _PeriodPerRow(this.periods, this.name);
+
+  final List<FormulaPeriod?> periods;
+  final String name;
+}
+
 final class _Evaluation {
   const _Evaluation(this._engine, this._source, this._scope);
 
@@ -116,7 +124,7 @@ final class _Evaluation {
   final FormulaScope _scope;
 
   _Value value(Node node) => switch (node) {
-    NumberNode(:final value) => _SingleValue(value),
+    NumberNode(:final value, :final unit) => _SingleValue(value, unit),
     NameNode(:final name) => _column(name),
     NegateNode(:final operand) => _arithmetic(
       TokenKind.minus,
@@ -142,56 +150,151 @@ final class _Evaluation {
       name,
       filledCount,
     ),
+    FormulaPeriods(:final periods, :final name) => _PeriodPerRow(periods, name),
     FormulaBroken(:final name, :final cyclic) => fail(
       cyclic ? FormulaErrorCode.cyclic : FormulaErrorCode.brokenColumn,
       name,
     ),
   };
 
+  /// A number or a date, single or one per row.
+  _Value _computable(_Value value) => switch (value) {
+    _NamedResults() => fail(FormulaErrorCode.multipleNotCombinable),
+    _NonNumericColumn(:final name) ||
+    _PeriodPerRow(:final name) => fail(FormulaErrorCode.notNumeric, name),
+    _SingleValue() || _ValuePerRow() => value,
+  };
+
   _Value _numeric(_Value value) {
-    switch (value) {
-      case _NamedResults():
-        fail(FormulaErrorCode.multipleNotCombinable);
-      case _NonNumericColumn(:final name):
-        fail(FormulaErrorCode.notNumeric, name);
-      case _SingleValue(:final unit) || _ValuePerRow(:final unit):
-        if (unit == FormulaUnit.date) fail(FormulaErrorCode.datesNotComputable);
-        return value;
+    final computable = _computable(value);
+    if (_unitOf(computable) == FormulaUnit.date) {
+      fail(FormulaErrorCode.datesNotComputable);
     }
+    return computable;
+  }
+
+  _Value _date(FormulaFunction function, _Value value) {
+    if (value is _NamedResults) fail(FormulaErrorCode.multipleNotCombinable);
+    if ((value is _SingleValue || value is _ValuePerRow) &&
+        _unitOf(value) == FormulaUnit.date) {
+      return value;
+    }
+    fail(FormulaErrorCode.dateExpected, function.name);
   }
 
   _Value _arithmetic(TokenKind operator, _Value left, _Value right) {
-    final a = _numeric(left);
-    final b = _numeric(right);
+    final a = _computable(left);
+    final b = _computable(right);
+    final unitOfLeft = _unitOf(a);
+    final unitOfRight = _unitOf(b);
+    if (unitOfLeft == FormulaUnit.date &&
+        unitOfRight == FormulaUnit.date &&
+        operator == TokenKind.minus) {
+      return _rowByRow(
+        [a, b],
+        (days) => _hoursBetween(days[1], days[0]),
+        FormulaUnit.duration,
+      );
+    }
+    final (:unit, :scaleOfLeft, :scaleOfRight) = _arithmeticUnit(
+      operator,
+      unitOfLeft,
+      unitOfRight,
+    );
     double? apply(double? x, double? y) {
       if (x == null || y == null) return null;
+      final left = x * scaleOfLeft;
+      final right = y * scaleOfRight;
       return switch (operator) {
-        TokenKind.plus => x + y,
-        TokenKind.minus => x - y,
-        TokenKind.times => x * y,
-        _ => y == 0 ? null : x / y,
+        TokenKind.plus => left + right,
+        TokenKind.minus => left - right,
+        TokenKind.times => left * right,
+        _ => right == 0 ? null : left / right,
       };
     }
 
-    final unitA = _unitOf(a);
-    final unitB = _unitOf(b);
-    // A sum or a difference keeps the common unit (durations, percentages); a
-    // product or a quotient gives a plain number.
-    final additive = operator == TokenKind.plus || operator == TokenKind.minus;
-    final unit = additive && unitA == unitB ? unitA : FormulaUnit.number;
+    return _rowByRow([a, b], (values) => apply(values[0], values[1]), unit);
+  }
 
-    if (a is _SingleValue && b is _SingleValue) {
-      return _SingleValue(apply(a.value, b.value), unit);
+  /// A sum or a difference keeps the common unit (durations, percentages). A
+  /// duration multiplied or divided by a number stays a duration; any other
+  /// product or quotient gives a plain number. A date plus or minus a number
+  /// of days, or a duration, is a date (the difference of two dates is handled
+  /// before). The scales turn the hours of a duration into days.
+  ({FormulaUnit unit, double scaleOfLeft, double scaleOfRight}) _arithmeticUnit(
+    TokenKind operator,
+    FormulaUnit left,
+    FormulaUnit right,
+  ) {
+    final additive = operator == TokenKind.plus || operator == TokenKind.minus;
+    if (left != FormulaUnit.date && right != FormulaUnit.date) {
+      final scalesADuration = switch (operator) {
+        TokenKind.times =>
+          (left == FormulaUnit.duration && right == FormulaUnit.number) ||
+              (left == FormulaUnit.number && right == FormulaUnit.duration),
+        TokenKind.divide =>
+          left == FormulaUnit.duration && right == FormulaUnit.number,
+        _ => false,
+      };
+      return (
+        unit: (additive && left == right)
+            ? left
+            : scalesADuration
+            ? FormulaUnit.duration
+            : FormulaUnit.number,
+        scaleOfLeft: 1,
+        scaleOfRight: 1,
+      );
     }
-    final length = a is _ValuePerRow
-        ? a.values.length
-        : (b as _ValuePerRow).values.length;
+    final dateOnTheLeft = left == FormulaUnit.date;
+    final other = dateOnTheLeft ? right : left;
+    final shiftsTheDate =
+        other == FormulaUnit.number || other == FormulaUnit.duration;
+    // A number of days minus a date means nothing.
+    final allowedOperator =
+        operator == TokenKind.plus ||
+        (operator == TokenKind.minus && dateOnTheLeft);
+    if (!shiftsTheDate || !allowedOperator) {
+      fail(FormulaErrorCode.datesNotComputable);
+    }
+    final scaleOfOther = other == FormulaUnit.duration
+        ? 1 / Duration.hoursPerDay
+        : 1.0;
+    return (
+      unit: FormulaUnit.date,
+      scaleOfLeft: dateOnTheLeft ? 1 : scaleOfOther,
+      scaleOfRight: dateOnTheLeft ? scaleOfOther : 1,
+    );
+  }
+
+  /// [compute] applied to the values of [operands] row by row, with a single
+  /// value repeated on every row; `null` on a row where one of them is empty.
+  /// A single value when all of [operands] are.
+  _Value _rowByRow(
+    List<_Value> operands,
+    double? Function(List<double> values) compute,
+    FormulaUnit unit,
+  ) {
+    double? computeAt(int row) {
+      final values = <double>[];
+      for (final operand in operands) {
+        final value = operand is _ValuePerRow
+            ? operand.values[row]
+            : (operand as _SingleValue).value;
+        if (value == null) return null;
+        values.add(value);
+      }
+      return compute(values);
+    }
+
+    final rowCount = operands
+        .whereType<_ValuePerRow>()
+        .firstOrNull
+        ?.values
+        .length;
+    if (rowCount == null) return _SingleValue(computeAt(0), unit);
     return _ValuePerRow([
-      for (var i = 0; i < length; i++)
-        apply(
-          a is _ValuePerRow ? a.values[i] : (a as _SingleValue).value,
-          b is _ValuePerRow ? b.values[i] : (b as _SingleValue).value,
-        ),
+      for (var row = 0; row < rowCount; row++) computeAt(row),
     ], unit);
   }
 
@@ -206,11 +309,16 @@ final class _Evaluation {
       null => fail(FormulaErrorCode.unknownFunction, node.function),
       ColumnFunction() => _columnCall(function, node),
       RowFunction() => _rowCall(function, node),
+      PeriodFunction() => _periodCall(function, node),
+      ValueFunction() => _valueCall(function, node),
     };
   }
 
   /// A column function gives one result per argument.
   _Value _columnCall(ColumnFunction function, CallNode node) {
+    if (node.arguments.isEmpty) {
+      fail(FormulaErrorCode.wrongArgumentCount, function.name);
+    }
     final parts = <FormulaPart>[];
     for (final argument in node.arguments) {
       final result = _reduce(function, value(argument));
@@ -232,6 +340,19 @@ final class _Evaluation {
           _computeFinite(
             function,
             ColumnInput(numbers: const [], filledCount: filledCount),
+          ),
+          function.unitFor(FormulaUnit.number),
+        );
+
+      case _PeriodPerRow(:final name, :final periods):
+        if (function.needsNumbers) fail(FormulaErrorCode.notNumeric, name);
+        return _SingleValue(
+          _computeFinite(
+            function,
+            ColumnInput(
+              numbers: const [],
+              filledCount: periods.nonNulls.length,
+            ),
           ),
           function.unitFor(FormulaUnit.number),
         );
@@ -277,35 +398,62 @@ final class _Evaluation {
     }
   }
 
-  /// A row function applies to each value of the first argument; the following
-  /// arguments are plain numbers.
+  /// A row function applies to each value of its first argument, with the
+  /// values of its parameters on the same row.
   _Value _rowCall(RowFunction function, CallNode node) {
-    final extra = node.arguments.length - 1;
-    if (extra < function.minParameters || extra > function.maxParameters) {
+    final parameterCount = node.arguments.length - 1;
+    if (parameterCount < function.minParameters ||
+        parameterCount > function.maxParameters) {
       fail(FormulaErrorCode.wrongArgumentCount, function.name);
     }
-    final subject = _numeric(value(node.arguments.first));
-    final parameters = <double>[];
-    for (final argument in node.arguments.skip(1)) {
-      final parameter = value(argument);
-      if (parameter is! _SingleValue || parameter.value == null) {
-        fail(FormulaErrorCode.numberExpected, function.name);
-      }
-      parameters.add(parameter.value!);
-    }
-    double? apply(double? x) =>
-        x == null ? null : _finiteOrNull(function.compute(x, parameters));
+    final operands = [
+      for (final (index, parameter) in function.signature.indexed)
+        if (index < node.arguments.length)
+          _argument(function, parameter, node.arguments[index]),
+    ];
+    return _rowByRow(
+      operands,
+      (values) =>
+          _finiteOrNull(function.compute(values.first, values.sublist(1))),
+      function.unitFor(_unitOf(operands.first)),
+    );
+  }
 
-    return switch (subject) {
-      _SingleValue(:final value, :final unit) => _SingleValue(
-        apply(value),
-        function.unitFor(unit),
-      ),
-      _ValuePerRow(:final values, :final unit) => _ValuePerRow([
-        for (final value in values) apply(value),
-      ], function.unitFor(unit)),
-      _ => subject,
-    };
+  _Value _argument(
+    FormulaFunction function,
+    FormulaParameterInfo parameter,
+    Node argument,
+  ) => switch (parameter.type) {
+    FormulaParameterType.date => _date(function, value(argument)),
+    FormulaParameterType.numericOrDate => _computable(value(argument)),
+    _ => _numeric(value(argument)),
+  };
+
+  _Value _periodCall(PeriodFunction function, CallNode node) {
+    if (node.arguments.length != 1) {
+      fail(FormulaErrorCode.wrongArgumentCount, function.name);
+    }
+    final events = value(node.arguments.single);
+    if (events is! _PeriodPerRow) {
+      if (events is _NamedResults) {
+        fail(FormulaErrorCode.multipleNotCombinable);
+      }
+      fail(FormulaErrorCode.eventExpected, function.name);
+    }
+    return _ValuePerRow([
+      for (final period in events.periods)
+        period == null ? null : _finiteOrNull(function.compute(period)),
+    ], function.unit);
+  }
+
+  _Value _valueCall(ValueFunction function, CallNode node) {
+    if (node.arguments.isNotEmpty) {
+      fail(FormulaErrorCode.wrongArgumentCount, function.name);
+    }
+    return _SingleValue(
+      _finiteOrNull(function.compute(_scope.now)),
+      function.unit,
+    );
   }
 
   /// The exact name of the column when the argument is one, otherwise the text
@@ -315,6 +463,7 @@ final class _Evaluation {
       final column = _scope.column(argument.name);
       if (column is FormulaSeries && column.name.isNotEmpty) return column.name;
       if (column is FormulaLabels) return column.name;
+      if (column is FormulaPeriods) return column.name;
     }
     return _source.substring(argument.start, argument.end).trim();
   }
@@ -322,3 +471,10 @@ final class _Evaluation {
 
 double? _finiteOrNull(double? value) =>
     value != null && value.isFinite ? value : null;
+
+/// From [start] to [end], dates of the engine, counted to the millisecond: a
+/// day is not a round number of them in binary, and 1 h 45 would otherwise
+/// give 1.7500000000291 hours.
+double _hoursBetween(double start, double end) =>
+    ((end - start) * Duration.millisecondsPerDay).round() /
+    Duration.millisecondsPerHour;

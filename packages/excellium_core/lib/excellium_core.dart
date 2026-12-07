@@ -3,6 +3,7 @@ library;
 
 export 'src/logic/cell_input.dart';
 export 'src/logic/categories.dart';
+export 'src/logic/duration_text.dart';
 export 'src/logic/formulas.dart';
 export 'src/logic/grouping.dart';
 export 'src/logic/references.dart';

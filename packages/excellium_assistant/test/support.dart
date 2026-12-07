@@ -33,6 +33,7 @@ class TestWorkbook {
     service: service,
     store: store,
     formulaEngine: ExcelliumFormulaEngine(),
+    clock: () => DateTime(2026, 12, 7, 10),
     activeSheetId: () => shownSheetId,
     showSheet: (sheetId) => shownSheetId = sheetId,
     selection: () => selection,

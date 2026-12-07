@@ -12,8 +12,9 @@ AssistantTool setStyle(WorkbookToolContext context) => AssistantTool(
       'those properties. Some properties only show on some column types: '
       'bold, italic and underline on text, numbers, quantities, dates, '
       'events, durations and formulas; "number_format" on numbers and formulas; '
-      '"decimals" on numbers, quantities and formulas; '
-      '"boolean_display" on booleans; "percent_display" on percentages.',
+      '"decimals" on numbers, quantities and formulas; "boolean_display" on '
+      'booleans; "percent_display" on percentages; "duration_display" on durations and formulas giving '
+      'durations.',
   inputSchema: ToolSchema.object(
     properties: {
       'column_id': ToolSchema.string('Identifier of the column.'),
@@ -64,6 +65,23 @@ AssistantTool setStyle(WorkbookToolContext context) => AssistantTool(
       'percent_display': ToolSchema.string(
         'How a percentage is shown: its value, or a progress bar.',
         oneOf: _names(PercentDisplay.values),
+      ),
+      'duration_display': ToolSchema.object(
+        description:
+            'How a duration is shown, part by part. Each part is '
+            '"whenNotZero" (the default of a part left out), "always" (even '
+            'when it is zero) or "hidden": a hidden part is counted in the '
+            'next smaller part shown (without the days, 1 j 2 h is written '
+            '"26 h"), and what is below the smallest part shown is cut off. '
+            'At least one part is shown. With every part "whenNotZero", a '
+            'duration is written "1 j 2 h 30 min".',
+        properties: {
+          for (final part in DurationPart.values)
+            part.name: ToolSchema.string(
+              'How the ${part.name} are shown.',
+              oneOf: _names(DurationPartDisplay.values),
+            ),
+        },
       ),
     },
     required: ['column_id'],
@@ -158,5 +176,39 @@ CellStyle _styleFrom(ToolInput input) {
     decimals: decimals,
     boolDisplay: oneOf('boolean_display', BoolDisplay.values),
     percentDisplay: oneOf('percent_display', PercentDisplay.values),
+    durationDisplay: _durationDisplayFrom(input),
   );
+}
+
+DurationDisplay? _durationDisplayFrom(ToolInput input) {
+  final source = input['duration_display'];
+  if (source == null) return null;
+  if (source is! Map) {
+    throw const ToolRejection('"duration_display" must be an object.');
+  }
+  final parts = ToolInput(source.cast<String, Object?>());
+  DurationPartDisplay partDisplay(DurationPart part) {
+    final name = parts.optionalString(part.name);
+    if (name == null) return DurationPartDisplay.whenNotZero;
+    return DurationPartDisplay.values.asNameMap()[name] ??
+        (throw ToolRejection(
+          '"duration_display.${part.name}" must be one of: '
+          '${_names(DurationPartDisplay.values).join(', ')}.',
+        ));
+  }
+
+  final display = DurationDisplay(
+    days: partDisplay(DurationPart.days),
+    hours: partDisplay(DurationPart.hours),
+    minutes: partDisplay(DurationPart.minutes),
+    seconds: partDisplay(DurationPart.seconds),
+  );
+  if (DurationPart.values.every(
+    (part) => display.of(part) == DurationPartDisplay.hidden,
+  )) {
+    throw const ToolRejection(
+      '"duration_display" must show at least one part.',
+    );
+  }
+  return display;
 }
