@@ -1,0 +1,77 @@
+name: Publish the web app
+
+# Only the `stable` tag publishes. Moving it to another commit publishes that
+# commit: git tag -f stable && git push -f origin stable
+on:
+  push:
+    tags:
+      - stable
+
+permissions:
+  contents: read
+
+# A second push of the tag waits for the deployment in progress instead of
+# cutting it off halfway.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      # Pinned, so that a new release of Flutter cannot change the formatting
+      # rules or the rendering of the tests between two publications.
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: 3.50.1
+          cache: true
+
+      - name: Get the dependencies
+        run: flutter pub get
+
+      - name: Check the formatting
+        run: dart format --output=none --set-exit-if-changed .
+
+      - name: Test the Dart packages
+        run: |
+          for package in packages/*/; do
+            if [ -d "${package}test" ]; then
+              echo "::group::${package}"
+              (cd "$package" && dart test)
+              echo "::endgroup::"
+            fi
+          done
+
+      - name: Test the application
+        working-directory: app
+        run: flutter test
+
+      - name: Test the pixel lines with Impeller
+        working-directory: app
+        run: flutter test --enable-impeller test/pixel_lines_test.dart
+
+      # A project site is served under /<repository name>/, not at the root.
+      - name: Build the web app
+        working-directory: app
+        run: flutter build web --release --base-href "/${{ github.event.repository.name }}/"
+
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: app/build/web
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5
