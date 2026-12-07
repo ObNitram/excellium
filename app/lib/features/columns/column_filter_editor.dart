@@ -9,6 +9,7 @@ import '../../shared/controls.dart';
 import '../../shared/date_dropdown.dart';
 import '../../shared/segmented.dart';
 import '../grid/cell_format.dart';
+import '../grid/column_type_ui.dart';
 import '../grid/grid_providers.dart';
 import '../views/view_providers.dart';
 
@@ -29,7 +30,8 @@ class ColumnFilterEditor extends ConsumerWidget {
       next == null || !next.isActive ? null : next,
     );
 
-    switch (column.type) {
+    // A Formula column is filtered as a column of the type of its result.
+    switch (watchedDisplayedColumnType(ref, column)) {
       case ColumnType.text:
         return _Field(
           key: ValueKey('filter-text-${column.id.value}'),

@@ -16,7 +16,8 @@ const String cellValuesReadFormat =
     'the zero parts left out), true or false for a boolean, the name of the category for a '
     'single category, a list of names for several categories, a list of '
     '{row, label} naming rows of the linked sheet for a reference, and null '
-    'for an empty cell.';
+    'for an empty cell. A formula cell takes the form of its result: a '
+    'number, a date, a string…';
 
 /// Part of the description of every tool that writes cells.
 const String cellValuesWrittenFormat =

@@ -14,7 +14,6 @@ import '../../shared/popover.dart';
 import '../../shared/providers.dart';
 import '../columns/delete_category.dart';
 import '../columns/rename_category.dart';
-import '../formulas/formula_text.dart';
 import '../grid/cell_format.dart';
 import '../grid/column_type_ui.dart';
 import '../grid/grid_providers.dart';
@@ -273,13 +272,12 @@ class KanbanBoard extends ConsumerWidget {
   ) {
     final style = resolveStyle(column);
     if (column.type == ColumnType.formula) {
-      final computed = formulas!.column(column.id);
-      final number = computed.values[row.id];
-      return number == null
+      final computed = computedCell(formulas!, column, row);
+      return computed == null
           ? ''
-          : formulaValueText(
-              number,
-              computed.unit,
+          : formatCell(
+              computed.value,
+              computed.type,
               durationDisplay: style.durationDisplay,
             );
     }

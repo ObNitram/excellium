@@ -27,6 +27,9 @@ enum TokenKind {
 
   /// After a number written in the formula: `20 %`.
   percent,
+
+  /// Puts two texts together: `Prénom & " " & Nom`.
+  ampersand,
   open,
   close,
   separator,
@@ -90,7 +93,7 @@ final class NumberNode extends Node {
   final FormulaUnit unit;
 }
 
-/// `"Fait"`: only compared.
+/// `"Fait"`.
 final class TextNode extends Node {
   const TextNode(this.text, super.start, super.end);
 
@@ -109,7 +112,8 @@ final class NegateNode extends Node {
   final Node operand;
 }
 
-/// An arithmetic operation, or a comparison (see [comparisonOperators]).
+/// An arithmetic operation, a comparison (see [comparisonOperators]), or two
+/// texts put together ([TokenKind.ampersand]).
 final class BinaryNode extends Node {
   const BinaryNode(
     this.operator,
@@ -176,6 +180,7 @@ const _symbols = {
   '÷': TokenKind.divide,
   '^': TokenKind.power,
   '%': TokenKind.percent,
+  '&': TokenKind.ampersand,
   '(': TokenKind.open,
   ')': TokenKind.close,
   ';': TokenKind.separator,
@@ -299,12 +304,15 @@ List<Token> tokenize(String source) {
 
 /// A comparison is not chained: `A < B < C` is refused, `(A < B) = Vrai()` is
 /// not. The power reads as in mathematics, not as in Excel: `-2^2` is -4, and
-/// `2^3^2` is 2^9.
+/// `2^3^2` is 2^9. As in Excel, `&` comes after the arithmetic and before the
+/// comparisons: `"Total : " & Prix × 2`, `Prénom & Nom = "AnneMartin"`.
 ///
 /// ```
-/// formula    := comparison
-/// comparison := expression (('=' | '<>' | '<' | '<=' | '>' | '>=') expression)?
-/// expression := term (('+' | '-') term)*
+/// formula       := comparison
+/// comparison    := concatenation
+///                  (('=' | '<>' | '<' | '<=' | '>' | '>=') concatenation)?
+/// concatenation := expression ('&' expression)*
+/// expression    := term (('+' | '-') term)*
 /// term       := signed (('×' | '/') signed)*
 /// signed     := '-' signed | power
 /// power      := factor ('^' signed)?
@@ -339,12 +347,28 @@ final class Parser {
   }
 
   Node _comparison() {
-    final left = _expression();
+    final left = _concatenation();
     final operator = _current?.kind;
     if (!comparisonOperators.contains(operator)) return left;
     _position++;
-    final right = _expression();
+    final right = _concatenation();
     return BinaryNode(operator!, left, right, left.start, right.end);
+  }
+
+  Node _concatenation() {
+    var left = _expression();
+    while (_at(TokenKind.ampersand)) {
+      _position++;
+      final right = _expression();
+      left = BinaryNode(
+        TokenKind.ampersand,
+        left,
+        right,
+        left.start,
+        right.end,
+      );
+    }
+    return left;
   }
 
   Node _expression() {
@@ -449,6 +473,7 @@ final class Parser {
       case TokenKind.divide:
       case TokenKind.power:
       case TokenKind.percent:
+      case TokenKind.ampersand:
       case TokenKind.close:
       case TokenKind.separator:
       case TokenKind.equal:

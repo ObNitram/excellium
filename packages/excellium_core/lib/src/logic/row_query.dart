@@ -8,14 +8,16 @@ import '../model/row.dart';
 
 typedef ReferenceLabel = String Function(RowId rowId);
 
-typedef ComputedValue = double? Function(SheetRow row, ColumnDef column);
+/// The value a Formula column shows on a row, as a cell of the type of its
+/// result (see `SheetFormulas.cellAt`).
+typedef ComputedValue = CellValue? Function(SheetRow row, ColumnDef column);
 
 /// The original `position` of the rows is kept. As soon as a filter is active,
 /// entirely empty rows are hidden. Empty cells of the sorted column come last,
 /// whatever the sort direction.
 ///
 /// A Formula column has no cells: [computed] provides its values, which are
-/// sorted and filtered as numbers.
+/// sorted and filtered as those of a column of the type of its result.
 List<SheetRow> applyRowQuery(
   List<SheetRow> rows,
   List<ColumnDef> columns,
@@ -23,11 +25,10 @@ List<SheetRow> applyRowQuery(
   ReferenceLabel? referenceLabel,
   ComputedValue? computed,
 }) {
-  CellValue? valueOf(SheetRow row, ColumnDef column) {
-    if (column.type != ColumnType.formula) return row[column.id];
-    final number = computed?.call(row, column);
-    return number == null ? null : NumberValue(number);
-  }
+  CellValue? valueOf(SheetRow row, ColumnDef column) =>
+      column.type == ColumnType.formula
+      ? computed?.call(row, column)
+      : row[column.id];
 
   final byId = {for (final column in columns) column.id: column};
   final filters = [

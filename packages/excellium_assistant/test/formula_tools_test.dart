@@ -45,6 +45,8 @@ void main() {
       expect(gives['Maintenant'], 'a date and time');
       expect(gives['Et'], 'true or false');
       expect(gives['Arrondi'], 'the same type as its argument "valeur"');
+      expect(gives['Gauche'], 'a text');
+      expect(gives['Nbcar'], 'a number');
       expect(gives.values, everyElement(isA<String>()));
     });
 
@@ -58,6 +60,7 @@ void main() {
           contains('[Prix unitaire]'),
           contains('Arrondi(Prix; 2)'),
           contains('=Somme(Budget)'),
+          contains('Prénom & " " & Nom'),
         ),
       );
     });
@@ -90,6 +93,24 @@ void main() {
       });
 
       expect((await book.column('Double')).formula, '[Budget prévu] * 3');
+    });
+
+    test('accepte une formule qui donne du texte', () async {
+      final output = await book.run('set_column_formula', {
+        'column_id': await book.columnId('Double'),
+        'formula': 'Majuscule(Gauche(Tâche; 3)) & "-" & Budget',
+      });
+
+      expect(output['computed_row_count'], 3);
+      final rows =
+          (await book.run('read_rows', {
+                'sheet_id': book.tasks.id.value,
+              }))['rows']!
+              as List;
+      expect(
+        [for (final row in rows) ((row as Map)['values']! as List).last],
+        ['MAQ-1200', 'IMP-850,5', 'ATE-600'],
+      );
     });
 
     test('une formule vide laisse la colonne sans valeur', () async {
@@ -183,6 +204,21 @@ void main() {
         await rejectionOf('Budget; 2'),
         contains('a semicolon only separates the arguments of a function'),
       );
+      expect(
+        await rejectionOf('Majuscule(Tâche) + 1'),
+        contains('the text Majuscule(Tâche) does not enter a calculation'),
+      );
+      expect(
+        await rejectionOf('Étiquettes & "!"'),
+        contains('column "Étiquettes" holds several categories'),
+      );
+      expect(
+        await rejectionOf('Regex.Test(Tâche; "(")'),
+        contains(
+          'function Regex.Test is given a regular expression that '
+          'cannot be read',
+        ),
+      );
       expect(await rejectionOf('Budget 2'), contains('unexpected "2"'));
       expect(await rejectionOf('Budget ×'), contains('it ends too early'));
     });
@@ -266,6 +302,16 @@ void main() {
         }))['result'],
         '4 h 30 min',
       );
+    });
+
+    test('rend un texte calculé', () async {
+      final output = await book.run('set_calc_cell', {
+        'column_id': await book.columnId('Tâche'),
+        'line': 1,
+        'content': '=Joindre.Texte(", "; Vrai; Tâche)',
+      });
+
+      expect(output['result'], 'Maquette, Import CSV, Atelier client');
     });
 
     test('un contenu vide retire la case', () async {

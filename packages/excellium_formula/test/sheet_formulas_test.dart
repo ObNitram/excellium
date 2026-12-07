@@ -169,6 +169,69 @@ void main() {
 
       expect(formulas([total]).column(total.id).unit, FormulaUnit.duration);
     });
+
+    test('une formule peut donner du texte, ligne à ligne ou pour toute la '
+        'colonne', () {
+      final label = col(
+        'Libellé',
+        ColumnType.formula,
+        formula: 'Tâche & " (" & Statut & ")"',
+      );
+      final all = col(
+        'Toutes',
+        ColumnType.formula,
+        formula: 'Joindre.Texte(", "; Vrai; Tâche)',
+      );
+      final sheet = formulas([label, all]);
+
+      final values = sheet.column(label.id);
+      expect(values.unit, FormulaUnit.text);
+      expect(values.values, isEmpty);
+      expect(values.texts, {
+        const RowId('r0'): 'Maquette (En cours)',
+        const RowId('r1'): 'Import (À faire)',
+        const RowId('r2'): 'Atelier (En cours)',
+      });
+      expect(
+        sheet.column(all.id).texts[const RowId('r1')],
+        'Maquette, Import, Atelier',
+      );
+      expect(
+        sheet.cellAt(label, rows[0]),
+        const TextValue('Maquette (En cours)'),
+      );
+      expect(sheet.cellAt(label, rows[3]), isNull);
+      expect(sheet.cellAt(columns[1], rows[0]), const NumberValue(1200));
+      expect(columnTypeOfFormulaResult(values.unit), ColumnType.text);
+    });
+
+    test('une formule peut citer une colonne Formule qui donne du texte', () {
+      final code = col(
+        'Code',
+        ColumnType.formula,
+        formula: 'Majuscule(Gauche(Tâche; 3))',
+      );
+      final tag = col(
+        'Étiquette',
+        ColumnType.formula,
+        formula: 'Code & "-" & Budget',
+      );
+      final checked = col(
+        'Vérifié',
+        ColumnType.formula,
+        formula: 'Code = "maq"',
+      );
+      final broken = col('Calcul', ColumnType.formula, formula: 'Code + 1');
+      final sheet = formulas([code, tag, checked, broken]);
+
+      expect(sheet.cellAt(tag, rows[0]), const TextValue('MAQ-1200'));
+      expect(sheet.cellAt(checked, rows[0]), const BoolValue(true));
+      expect(sheet.cellAt(checked, rows[1]), const BoolValue(false));
+      expect(
+        sheet.column(broken.id).error,
+        const FormulaError(FormulaErrorCode.notNumeric, 'Code'),
+      );
+    });
   });
 
   group('types de colonne', () {
@@ -278,6 +341,20 @@ void main() {
       expect((result.outcome as FormulaScalar).value, 2650);
     });
 
+    test('un calcul peut donner du texte', () {
+      final result = formulas().calcCell(
+        '=Joindre.Texte(" / "; Vrai; Statut)',
+      ) as CalcResult;
+
+      expect(
+        (result.outcome as FormulaTextScalar).text,
+        'En cours / À faire / En cours',
+      );
+      final distinct =
+          formulas().calcCell('=Nombre.Distinct(Statut)') as CalcResult;
+      expect((distinct.outcome as FormulaScalar).value, 2);
+    });
+
     test('« = » seul est un calcul incomplet', () {
       final result = formulas().calcCell('=') as CalcResult;
 
@@ -322,6 +399,19 @@ void main() {
       );
       expect(formulaAsCell(null, FormulaUnit.number), isNull);
       expect(formulaAsCell(double.nan, FormulaUnit.number), isNull);
+    });
+
+    test('une valeur qui entre dans un texte s\'écrit comme sa case', () {
+      expect(formulaValueAsText(1200.5, FormulaUnit.number), '1200,5');
+      expect(formulaValueAsText(60, FormulaUnit.percent), '60 %');
+      expect(formulaValueAsText(1.5, FormulaUnit.duration), '1 h 30 min');
+      expect(formulaValueAsText(1, FormulaUnit.boolean), 'Vrai');
+      expect(formulaValueAsText(0, FormulaUnit.boolean), 'Faux');
+      final day =
+          DateTime.utc(2026, 12, 4).millisecondsSinceEpoch /
+          Duration.millisecondsPerDay;
+      expect(formulaValueAsText(day, FormulaUnit.date), '04/12/2026');
+      expect(formulaValueAsText(null, FormulaUnit.number), isNull);
     });
   });
 }

@@ -56,16 +56,16 @@ final class SheetReading {
     columns,
     view.query,
     referenceLabel: (rowId) => linkedRows[rowId]?.label ?? '',
-    computed: (row, column) => formulas.valueAt(column, row),
+    computed: (row, column) => formulas.cellAt(column, row),
   );
 
   /// See `cellValuesReadFormat`.
   Object? cellJson(SheetRow row, ColumnDef column) {
     if (column.type == ColumnType.formula) {
-      return formulaResultJson(
-        formulas.valueAt(column, row),
-        formulas.column(column.id).unit,
-      );
+      final computed = formulas.column(column.id);
+      return computed.unit == FormulaUnit.text
+          ? computed.texts[row.id]
+          : formulaResultJson(formulas.valueAt(column, row), computed.unit);
     }
     final value = row[column.id];
     if (value is ReferenceValue) {

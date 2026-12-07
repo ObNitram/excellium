@@ -316,11 +316,12 @@ void main() {
       ]) {
         expect(inPanel(text), findsOneWidget, reason: text);
       }
-      // The parameters of Nombre and Nombre.Vide, after their name, then what
-      // they give, without a line break inside a parameter or a type.
+      // The parameters of Nombre, Nombre.Vide and Nombre.Distinct, after their
+      // name, then what they give, without a line break inside a parameter or
+      // a type.
       expect(
         inPanel('(colonne\u00a0:\u00a0Tout\u00a0type;\u00a0…) →\u00a0Nombre'),
-        findsNWidgets(2),
+        findsNWidgets(3),
       );
       expect(
         tester.getTopLeft(inPanel('Nombre')).dy,

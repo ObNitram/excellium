@@ -5,6 +5,7 @@ import 'package:excellium_core/excellium_core.dart';
 import 'date_functions.dart';
 import 'functions.dart';
 import 'logical_functions.dart';
+import 'text_functions.dart';
 
 /// In the order in which the help suggests them.
 ///
@@ -47,6 +48,7 @@ const List<FormulaFunction> standardFunctions = [
   PiFunction(),
   ...dateFunctions,
   ...logicalFunctions,
+  ...textFunctions,
 ];
 
 final class SumFunction extends ColumnFunction {

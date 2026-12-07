@@ -253,6 +253,45 @@ void main() {
       expect(find.text('Reste ≥ 400'), findsOneWidget);
     });
 
+    testWidgets('une formule qui donne du texte s\'affiche, se trie et se '
+        'filtre comme une colonne Texte', (tester) async {
+      final label = await addFormula(
+        'Majuscule(Gauche(Tâche; 3)) & " · " & Statut',
+        name: 'Étiquette',
+      );
+      await openTasks(tester);
+      List<int> shown() => [
+        for (final row in container.read(visibleRowsProvider(book.tasks.id)))
+          row.position + 1,
+      ];
+
+      expect(textIn(cell('J1'), 'MAQ · En cours'), findsOneWidget);
+      expect(textIn(cell('J2'), 'IMP · À faire'), findsOneWidget);
+      await click(tester, find.text('Étiquette').first);
+      expect(
+        find.descendant(
+          of: find.byTooltip('Changer le type de la colonne'),
+          matching: find.text('Formule (Texte)'),
+        ),
+        findsOneWidget,
+      );
+
+      view().toggleSort(label.id, ascending: true);
+      await tester.pumpAndSettle();
+      // ATE, IMP, MAQ.
+      expect(shown(), [3, 2, 1]);
+
+      await openColumnMenu(tester, 'Étiquette');
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Contient…'),
+        'cours',
+      );
+      await tester.pumpAndSettle();
+      await closePanel(tester);
+      expect(shown(), [1]);
+      expect(find.text('Étiquette contient « cours »'), findsOneWidget);
+    });
+
     testWidgets('une formule peut citer une autre colonne Formule', (
       tester,
     ) async {
@@ -307,6 +346,20 @@ void main() {
 
       expect(textIn(calcCell(2, 'Budget'), '53,33 %'), findsOneWidget);
       expect(textIn(calcCell(3, 'Budget'), '7 950'), findsOneWidget);
+    });
+
+    testWidgets('un calcul peut donner du texte', (tester) async {
+      await book.service.setCalcCell(
+        await book.column('Tâche'),
+        0,
+        '=Joindre.Texte(", "; Vrai; Tâche)',
+      );
+      await openCalcs(tester);
+
+      expect(
+        textIn(calcCell(1, 'Tâche'), 'Maquette, Import CSV, Atelier client'),
+        findsOneWidget,
+      );
     });
 
     testWidgets('un calcul incorrect affiche #ERREUR et un message', (

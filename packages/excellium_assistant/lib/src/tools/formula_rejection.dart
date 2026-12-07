@@ -20,11 +20,18 @@ ToolRejection formulaRejection(FormulaError error) {
     FormulaErrorCode.wrongArgumentCount =>
       'function $detail takes a different number of arguments',
     FormulaErrorCode.notNumeric =>
-      'column "$detail" is not numeric: it can only be counted, with '
-          'Nombre($detail)',
+      'column "$detail" is not numeric: count it with Nombre($detail), '
+          'compare it, or use it as a text, with & or a text function',
     FormulaErrorCode.textNotComputable =>
-      'the text $detail can only be compared, as in Statut = $detail; a '
-          'formula does not give text',
+      'the text $detail does not enter a calculation: compare it '
+          '(Statut = "Fait"), join it with &, or give it to a text function; '
+          'Cnum reads a number written in a text',
+    FormulaErrorCode.notText =>
+      'column "$detail" holds several categories or references, which are '
+          'not read as a text: they can only be counted, with '
+          'Nombre($detail)',
+    FormulaErrorCode.invalidPattern =>
+      'function $detail is given a regular expression that cannot be read',
     FormulaErrorCode.missingQuote => 'a closing quote is missing',
     FormulaErrorCode.notComparable =>
       'two values of different natures are compared: a text compares with a '

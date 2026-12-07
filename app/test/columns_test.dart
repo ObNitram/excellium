@@ -647,6 +647,22 @@ void main() {
         expect(styleBarOffer(tester), formulaAsTextOffer);
         expect(find.byTooltip('Gras'), findsOneWidget);
       });
+
+      testWidgets('une formule qui donne du texte se règle comme une colonne '
+          'Texte', (tester) async {
+        await addFormula('Code', 'Majuscule(Tâche)');
+        await openTasks(tester);
+
+        await selectColumn(tester, 'Tâche');
+        final textColumnOffer = styleBarOffer(tester);
+        await selectColumn(tester, 'Code');
+        expect(styleBarOffer(tester), textColumnOffer);
+        expect(find.byTooltip('Gras'), findsOneWidget);
+        expect(
+          find.descendant(of: cell('J1'), matching: find.text('MAQUETTE')),
+          findsOneWidget,
+        );
+      });
     });
   });
 

@@ -2,11 +2,13 @@ import 'package:excellium_core/excellium_core.dart';
 
 /// To add a function, write a subclass of [ColumnFunction] (one value for a
 /// whole column), [ConditionalColumnFunction] (the same, on the rows that meet
-/// conditions), [RowFunction] (one value per row), [LogicalFunction] (one value
-/// per row, which sees the empty values), [PeriodFunction] (one value per
-/// event) or [ValueFunction] (a value without argument), then add it to the
-/// list given to the engine (see `standardFunctions`). Nothing else has to
-/// change: parsing, errors and input help rely on this description.
+/// conditions), [TextColumnFunction] (one value for whole columns read as
+/// texts), [RowFunction] (one value per row), [LogicalFunction] (one value per
+/// row, which sees the empty values), [TextFunction] (one value per row, from
+/// texts), [PeriodFunction] (one value per event) or [ValueFunction] (a value
+/// without argument), then add it to the list given to the engine (see
+/// `standardFunctions`). Nothing else has to change: parsing, errors and input
+/// help rely on this description.
 sealed class FormulaFunction {
   const FormulaFunction();
 
@@ -246,7 +248,9 @@ abstract base class LogicalFunction extends FormulaFunction {
   FormulaUnit? get unit => FormulaUnit.boolean;
 
   /// Without a [unit], that of the first value it chooses among: `si vrai`
-  /// for `Si`.
+  /// for `Si`. [compute] then returns one of these values unchanged, which
+  /// lets it choose among texts too: `Si(Avancement = 100; "Fait"; "En
+  /// cours")`.
   @override
   FormulaResultType get result {
     if (unit case final unit?) return FormulaResultType.fixed(unit);
@@ -260,6 +264,89 @@ abstract base class LogicalFunction extends FormulaFunction {
   /// one being 0; an argument of [FormulaParameterType.anyType] is 1 when it is
   /// filled; any other is `null` when it is empty.
   double? compute(List<double?> arguments);
+}
+
+/// A number given to a [TextFunction] with its unit, which `Texte` needs to
+/// write it: a date in days, a duration in hours, a percentage in points.
+final class FormulaNumber {
+  const FormulaNumber(this.value, this.unit);
+
+  final double value;
+  final FormulaUnit unit;
+}
+
+/// Works on texts, row by row: `Gauche(Nom; 3)`, `Majuscule(Ville)`,
+/// `Nbcar(Tâche)`. Each argument is written in the formula or taken from a
+/// column.
+abstract base class TextFunction extends FormulaFunction {
+  const TextFunction();
+
+  @override
+  FormulaFunctionKind get kind => FormulaFunctionKind.row;
+
+  /// [FormulaUnit.text], or what it gives instead: a number (`Nbcar`), true or
+  /// false (`Exact`).
+  FormulaUnit get unit => FormulaUnit.text;
+
+  @override
+  FormulaResultType get result => FormulaResultType.fixed(unit);
+
+  /// One value per argument, on the same row, according to its parameter:
+  /// - [FormulaParameterType.text]: a `String`, `""` for an empty value;
+  ///   any other value is written as it is displayed.
+  /// - [FormulaParameterType.numeric], [FormulaParameterType.integer]: a
+  ///   `double`, a percentage as its fraction; [FormulaParameterType.date]:
+  ///   a `double`, in days. A row where one of them is empty has no result.
+  /// - [FormulaParameterType.anyType]: the `String` of a text, the
+  ///   [FormulaNumber] of a number, a date, a duration or a checkbox, `true`
+  ///   for any other filled value (an event, categories), `null` when empty.
+  /// - [FormulaParameterType.condition]: 1 or 0.
+  ///
+  /// An optional parameter that is not given is absent from the list. Returns
+  /// a `String` when [unit] is [FormulaUnit.text], a `double` otherwise, and
+  /// `null` when there is nothing to show; an empty text counts as nothing. A
+  /// `FormatException` (a regular expression that cannot be read) rejects the
+  /// formula.
+  Object? compute(List<Object?> arguments);
+}
+
+/// Reduces whole columns, read as texts, to a single value:
+/// `Joindre.Texte(", "; Vrai; Tâche)`, `Nombre.Distinct(Statut)`. Given several
+/// columns, it reads all their values together, as a [ColumnFunction] does.
+abstract base class TextColumnFunction extends FormulaFunction {
+  const TextColumnFunction();
+
+  @override
+  FormulaFunctionKind get kind => FormulaFunctionKind.column;
+
+  /// Written before the columns, and read as a [TextFunction] reads its
+  /// arguments: the separator of `Joindre.Texte`.
+  List<FormulaParameterInfo> get parametersBeforeColumns => const [];
+
+  /// Repeatable, of type [FormulaParameterType.anyType].
+  String get columnParameterName => 'colonne';
+
+  @override
+  List<FormulaParameterInfo> get signature => [
+    ...parametersBeforeColumns,
+    FormulaParameterInfo(
+      columnParameterName,
+      FormulaParameterType.anyType,
+      repeatable: true,
+    ),
+  ];
+
+  /// [FormulaUnit.text] or [FormulaUnit.number].
+  FormulaUnit get unit;
+
+  @override
+  FormulaResultType get result => FormulaResultType.fixed(unit);
+
+  /// [texts]: one per cell of the columns, in order, written as displayed,
+  /// `""` for an empty one. [parameters]: the values of
+  /// [parametersBeforeColumns], as [TextFunction.compute] receives them.
+  /// Returns as [TextFunction.compute] does.
+  Object? compute(List<String> texts, List<Object?> parameters);
 }
 
 /// Reads each event of an Event column (`Début`, `Durée`…).

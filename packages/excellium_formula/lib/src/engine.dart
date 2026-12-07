@@ -7,9 +7,10 @@ import 'standard_functions.dart';
 import 'syntax.dart';
 
 /// Language: numbers (decimal comma), percentages (`20 %`), durations, texts in
-/// quotes, column names (in brackets if they contain spaces), `+ - × / ^`,
-/// comparisons, parentheses and functions. The functions are those of [functions]: passing others to the
-/// constructor is enough to extend the language.
+/// quotes, column names (in brackets if they contain spaces), `+ - × / ^`, `&`,
+/// comparisons, parentheses and functions. The functions are those of
+/// [functions]: passing others to the constructor is enough to extend the
+/// language.
 final class ExcelliumFormulaEngine implements FormulaEngine {
   ExcelliumFormulaEngine({List<FormulaFunction> functions = standardFunctions})
     : _functions = List.unmodifiable(functions),
@@ -66,14 +67,12 @@ final class ExcelliumFormulaEngine implements FormulaEngine {
       return switch (_Evaluation(this, source, scope).value(tree)) {
         _SingleValue(:final value, :final unit) => FormulaScalar(value, unit),
         _ValuePerRow(:final values, :final unit) => FormulaColumn(values, unit),
-        _NonNumericColumn(:final name) ||
-        _PeriodPerRow(:final name) ||
-        _TextPerRow(
-          :final name,
-        ) => FormulaFailure(FormulaError(FormulaErrorCode.notNumeric, name)),
-        _SingleText(:final written) => FormulaFailure(
-          FormulaError(FormulaErrorCode.textNotComputable, written),
-        ),
+        _TextPerRow(:final texts) => FormulaTextColumn([
+          for (final text in texts) _nonEmpty(text),
+        ]),
+        _SingleText(:final text) => FormulaTextScalar(_nonEmpty(text)),
+        _NonNumericColumn(:final name) || _PeriodPerRow(:final name) =>
+          FormulaFailure(FormulaError(FormulaErrorCode.notNumeric, name)),
       };
     } on FormulaException catch (exception) {
       return FormulaFailure(exception.error);
@@ -108,25 +107,39 @@ final class _NonNumericColumn extends _Value {
   final List<bool> filled;
 }
 
-/// A Text or Category column: only compared, tested or counted.
+/// The texts of a Text or Category column ([fromColumn]), or of a calculation
+/// that gives text: compared, put together, read by the text functions,
+/// tested or counted.
 final class _TextPerRow extends _Value {
-  const _TextPerRow(this.texts, this.name);
+  const _TextPerRow(this.texts, this.name, {required this.fromColumn});
 
-  /// `null` when the cell is empty.
+  /// `null` when the cell is empty, never an empty text.
   final List<String?> texts;
+
+  /// The name of the column, or the calculation as written in the formula.
   final String name;
+  final bool fromColumn;
 }
 
-/// A text written in the formula: only compared.
+/// A text written in the formula, or a single text computed from it.
 final class _SingleText extends _Value {
   const _SingleText(this.text, this.written);
 
   /// `null` for `""`, which equals an empty cell.
   final String? text;
 
-  /// With its quotes, as in the formula.
+  /// As in the formula, with its quotes when it is written there.
   final String written;
 }
+
+/// An argument of a text function, and its value on a row (see
+/// `TextFunction.compute`). A row where a [requiredOnTheRow] one is `null`
+/// has no result.
+typedef _TextArgument = ({
+  _Value operand,
+  Object? Function(int row) at,
+  bool requiredOnTheRow,
+});
 
 /// An Event column: only the functions that read events, and counting, accept
 /// it.
@@ -146,12 +159,10 @@ final class _Evaluation {
 
   _Value value(Node node) => switch (node) {
     NumberNode(:final value, :final unit) => _SingleValue(value, unit),
-    TextNode(:final text, :final start, :final end) => _SingleText(
-      text.isEmpty ? null : text,
-      _source.substring(start, end),
-    ),
+    TextNode(:final text) => _SingleText(_nonEmpty(text), _written(node)),
     NameNode(:final name) => _column(name),
     NegateNode(:final operand) => _negate(value(operand)),
+    BinaryNode(operator: TokenKind.ampersand) => _concatenate(node),
     BinaryNode(:final operator, :final left, :final right)
         when comparisonOperators.contains(operator) =>
       _compare(operator, value(left), value(right)),
@@ -163,14 +174,27 @@ final class _Evaluation {
     CallNode() => _call(node),
   };
 
+  /// The formula as written, from [node]: names a calculation in an error.
+  String _written(Node node) => _source.substring(node.start, node.end);
+
+  /// `Vrai` and `Faux` written alone, as in Excel, when no column has their
+  /// name.
   _Value _column(String name) => switch (_scope.column(name)) {
-    null => fail(FormulaErrorCode.unknownColumn, name),
+    null => switch (normalizeFormulaName(name)) {
+      'vrai' || 'true' => const _SingleValue(1, FormulaUnit.boolean),
+      'faux' || 'false' => const _SingleValue(0, FormulaUnit.boolean),
+      _ => fail(FormulaErrorCode.unknownColumn, name),
+    },
     FormulaSeries(:final values, :final unit, :final filled) => _ValuePerRow(
       values,
       unit,
       filled: filled,
     ),
-    FormulaTexts(:final texts, :final name) => _TextPerRow(texts, name),
+    FormulaTexts(:final texts, :final name) => _TextPerRow(
+      [for (final text in texts) _nonEmpty(text)],
+      name,
+      fromColumn: true,
+    ),
     FormulaLabels(:final name, :final filled) => _NonNumericColumn(
       name,
       filled,
@@ -186,13 +210,82 @@ final class _Evaluation {
   _Value _computable(_Value value) => switch (value) {
     _NonNumericColumn(:final name) ||
     _PeriodPerRow(:final name) ||
-    _TextPerRow(:final name) => fail(FormulaErrorCode.notNumeric, name),
-    _SingleText(:final written) => fail(
+    _TextPerRow(
+      :final name,
+      fromColumn: true,
+    ) => fail(FormulaErrorCode.notNumeric, name),
+    _TextPerRow(name: final written) || _SingleText(:final written) => fail(
       FormulaErrorCode.textNotComputable,
       written,
     ),
     _SingleValue() || _ValuePerRow() => value,
   };
+
+  /// [value] as texts, any other value written as displayed: `1200,5`,
+  /// `60 %`, `04/12/2026`, `6 h 30 min`, `Vrai`. [node] is where it is
+  /// written.
+  _Value _asText(_Value value, Node node) => switch (value) {
+    _TextPerRow() || _SingleText() => value,
+    _SingleValue(value: final single, :final unit) => _SingleText(
+      formulaValueAsText(single, unit),
+      _written(node),
+    ),
+    _ValuePerRow(:final values, :final unit) => _TextPerRow(
+      [for (final single in values) formulaValueAsText(single, unit)],
+      _written(node),
+      fromColumn: false,
+    ),
+    _PeriodPerRow(:final periods) => _TextPerRow(
+      [
+        for (final period in periods)
+          period == null ? null : formulaPeriodAsText(period),
+      ],
+      _written(node),
+      fromColumn: false,
+    ),
+    _NonNumericColumn(:final name) => fail(FormulaErrorCode.notText, name),
+  };
+
+  /// `Prénom & " " & Nom`: an empty value counts as an empty text.
+  _Value _concatenate(BinaryNode node) {
+    final left = _asText(value(node.left), node.left);
+    final right = _asText(value(node.right), node.right);
+    return _perRow(
+      [left, right],
+      (row) => '${_textAt(left, row) ?? ''}${_textAt(right, row) ?? ''}',
+      FormulaUnit.text,
+      _written(node),
+    );
+  }
+
+  /// [computeAt] on each row, a single value when no operand has one value
+  /// per row. It returns a `String` when [unit] is [FormulaUnit.text], a
+  /// `double` otherwise, `null` when there is nothing to show; [name] names a
+  /// text result in an error.
+  _Value _perRow(
+    List<_Value> operands,
+    Object? Function(int row) computeAt,
+    FormulaUnit unit,
+    String name,
+  ) {
+    final rowCount = _rowCountOf(operands);
+    if (unit == FormulaUnit.text) {
+      String? textAt(int row) => _nonEmpty(computeAt(row) as String?);
+      return rowCount == null
+          ? _SingleText(textAt(0), name)
+          : _TextPerRow(
+              [for (var row = 0; row < rowCount; row++) textAt(row)],
+              name,
+              fromColumn: false,
+            );
+    }
+    double? numberAt(int row) => _finiteOrNull(computeAt(row) as double?);
+    return rowCount == null
+        ? _SingleValue(numberAt(0), unit)
+        : _ValuePerRow([
+            for (var row = 0; row < rowCount; row++) numberAt(row),
+          ], unit);
+  }
 
   _Value _numeric(_Value value) {
     final computable = _computable(value);
@@ -509,11 +602,166 @@ final class _Evaluation {
       null => fail(FormulaErrorCode.unknownFunction, node.function),
       ColumnFunction() => _columnCall(function, node),
       ConditionalColumnFunction() => _conditionalColumnCall(function, node),
+      TextColumnFunction() => _textColumnCall(function, node),
       RowFunction() => _rowCall(function, node),
       LogicalFunction() => _logicalCall(function, node),
+      TextFunction() => _textCall(function, node),
       PeriodFunction() => _periodCall(function, node),
       ValueFunction() => _valueCall(function, node),
     };
+  }
+
+  void _checkArgumentCount(FormulaFunction function, int argumentCount) {
+    final signature = function.signature;
+    final requiredCount = signature
+        .where((parameter) => !parameter.optional)
+        .length;
+    final repeats = signature.isNotEmpty && signature.last.repeatable;
+    if (argumentCount < requiredCount ||
+        (!repeats && argumentCount > signature.length)) {
+      fail(FormulaErrorCode.wrongArgumentCount, function.name);
+    }
+  }
+
+  /// Reads [argument] as [parameter] asks (see `TextFunction.compute`).
+  _TextArgument _textArgument(
+    FormulaFunction function,
+    FormulaParameterInfo parameter,
+    Node argument,
+  ) {
+    switch (parameter.type) {
+      case FormulaParameterType.text:
+        final operand = _asText(value(argument), argument);
+        return (
+          operand: operand,
+          at: (row) => _textAt(operand, row) ?? '',
+          requiredOnTheRow: false,
+        );
+      case FormulaParameterType.anyType:
+        final operand = value(argument);
+        return (
+          operand: operand,
+          at: (row) => _anyAt(operand, row),
+          requiredOnTheRow: false,
+        );
+      case FormulaParameterType.condition:
+        final operand = _condition(function, value(argument));
+        return (
+          operand: operand,
+          at: (row) => _numberAt(operand, row),
+          requiredOnTheRow: false,
+        );
+      case FormulaParameterType.numeric:
+      case FormulaParameterType.integer:
+      case FormulaParameterType.date:
+      case FormulaParameterType.numericOrDate:
+      case FormulaParameterType.event:
+        final operand = parameter.type == FormulaParameterType.date
+            ? _date(function, value(argument))
+            : _fractionIfPercent(_argument(function, parameter, argument));
+        return (
+          operand: operand,
+          at: (row) => _numberAt(operand, row),
+          requiredOnTheRow: true,
+        );
+    }
+  }
+
+  /// The value a `TextFunction` receives for [parameter] of type
+  /// [FormulaParameterType.anyType].
+  Object? _anyAt(_Value value, int row) {
+    FormulaNumber? number(double? single, FormulaUnit unit) =>
+        single == null ? null : FormulaNumber(single, unit);
+    return switch (value) {
+      _TextPerRow(:final texts) => texts[row],
+      _SingleText(:final text) => text,
+      _ValuePerRow(:final values, :final unit) => number(values[row], unit),
+      _SingleValue(value: final single, :final unit) => number(single, unit),
+      _PeriodPerRow(:final periods) => periods[row] == null ? null : true,
+      _NonNumericColumn(:final filled) => filled[row] ? true : null,
+    };
+  }
+
+  /// The values of [arguments] on [row]; `null` when a required one is empty.
+  List<Object?>? _textArgumentsAt(List<_TextArgument> arguments, int row) {
+    final values = <Object?>[];
+    for (final argument in arguments) {
+      final value = argument.at(row);
+      if (value == null && argument.requiredOnTheRow) return null;
+      values.add(value);
+    }
+    return values;
+  }
+
+  /// A regular expression that cannot be read rejects the formula.
+  Object? _computeText(FormulaFunction function, Object? Function() compute) {
+    try {
+      return compute();
+    } on FormatException {
+      fail(FormulaErrorCode.invalidPattern, function.name);
+    }
+  }
+
+  _Value _textCall(TextFunction function, CallNode node) {
+    _checkArgumentCount(function, node.arguments.length);
+    final signature = function.signature;
+    final arguments = [
+      for (final (index, argument) in node.arguments.indexed)
+        _textArgument(
+          function,
+          index < signature.length ? signature[index] : signature.last,
+          argument,
+        ),
+    ];
+    return _perRow(
+      [for (final argument in arguments) argument.operand],
+      (row) => switch (_textArgumentsAt(arguments, row)) {
+        null => null,
+        final values => _computeText(function, () => function.compute(values)),
+      },
+      function.unit,
+      _written(node),
+    );
+  }
+
+  /// The parameters come first, then the columns, whose cells are all read
+  /// together as texts.
+  _Value _textColumnCall(TextColumnFunction function, CallNode node) {
+    _checkArgumentCount(function, node.arguments.length);
+    final parameterCount = function.parametersBeforeColumns.length;
+    final parameters = [
+      for (final (index, argument)
+          in node.arguments.take(parameterCount).indexed)
+        _textArgument(
+          function,
+          function.parametersBeforeColumns[index],
+          argument,
+        ),
+    ];
+    final texts = <String>[];
+    for (final argument in node.arguments.skip(parameterCount)) {
+      switch (_asText(value(argument), argument)) {
+        case _TextPerRow(texts: final cells):
+          texts.addAll([for (final cell in cells) cell ?? '']);
+        case final single:
+          texts.add(_textAt(single, 0) ?? '');
+      }
+    }
+    // A parameter taken from a column often repeats its values: each set of
+    // them is computed once.
+    final resultsByParameters = <String, Object?>{};
+    return _perRow(
+      [for (final parameter in parameters) parameter.operand],
+      (row) => switch (_textArgumentsAt(parameters, row)) {
+        null => null,
+        final values => resultsByParameters.putIfAbsent(
+          values.join('\u0000'),
+          () => _computeText(function, () => function.compute(texts, values)),
+        ),
+      },
+      function.unit,
+      _written(node),
+    );
   }
 
   /// As in Excel, a column function given several arguments reduces all their
@@ -595,6 +843,9 @@ final class _Evaluation {
           cellCount: filledCells.length,
           filledCount: filledCells.where((isFilled) => isFilled).length,
         );
+      case _TextPerRow(name: final written, fromColumn: false)
+          when function.needsNumbers:
+        fail(FormulaErrorCode.textNotComputable, written);
       case _TextPerRow(:final name, :final texts):
         return _countedOnly(
           function,
@@ -736,9 +987,11 @@ final class _Evaluation {
       unit,
       filled: filled == null ? null : [for (final row in rows) filled[row]],
     ),
-    _TextPerRow(:final texts, :final name) => _TextPerRow([
-      for (final row in rows) texts[row],
-    ], name),
+    _TextPerRow(:final texts, :final name, :final fromColumn) => _TextPerRow(
+      [for (final row in rows) texts[row]],
+      name,
+      fromColumn: fromColumn,
+    ),
     _PeriodPerRow(:final periods, :final name) => _PeriodPerRow([
       for (final row in rows) periods[row],
     ], name),
@@ -768,25 +1021,81 @@ final class _Evaluation {
         : signature[signature.length -
               groupSize +
               (index - signature.length) % groupSize];
-    final operands = <_Value>[];
-    final unitsOfValues = <FormulaUnit>[];
+    // The values a function without unit chooses among are read once all
+    // are known: if one of them is a text, all of them are.
+    final operands = <_Value?>[];
+    final chosenAmong = <int, _Value>{};
     for (final (index, argument) in node.arguments.indexed) {
       final parameter = parameterAt(index);
-      final operand = switch (parameter.type) {
+      if (function.unit == null &&
+          parameter.type == FormulaParameterType.numericOrDate) {
+        chosenAmong[index] = value(argument);
+        operands.add(null);
+        continue;
+      }
+      operands.add(switch (parameter.type) {
         FormulaParameterType.condition => _condition(function, value(argument)),
         FormulaParameterType.anyType => _filledPerRow(value(argument)),
         _ => _argument(function, parameter, argument),
-      };
-      if (parameter.type == FormulaParameterType.numericOrDate) {
-        unitsOfValues.add(_unitOf(operand));
-      }
-      operands.add(operand);
+      });
+    }
+    if (chosenAmong.values.any(
+      (chosen) => chosen is _TextPerRow || chosen is _SingleText,
+    )) {
+      return _chooseAmongTexts(function, node, operands, chosenAmong);
+    }
+    final unitsOfValues = <FormulaUnit>[];
+    for (final MapEntry(key: index, value: chosen) in chosenAmong.entries) {
+      final computable = _computable(chosen);
+      unitsOfValues.add(_unitOf(computable));
+      operands[index] = computable;
     }
     return _rowByRowWithEmpty(
-      operands,
+      [for (final operand in operands) operand!],
       (values) => _finiteOrNull(function.compute(values)),
       function.unit ?? _commonUnit(function, unitsOfValues),
     );
+  }
+
+  /// Texts are not numbers: [function] receives, for each text it chooses
+  /// among, the index of its argument, and the one it returns is read back as
+  /// the text of that argument. A number among them is written as displayed:
+  /// `Si(Validé; "Oui"; 0)` gives `Oui` or `0`.
+  _Value _chooseAmongTexts(
+    LogicalFunction function,
+    CallNode node,
+    List<_Value?> operands,
+    Map<int, _Value> chosenAmong,
+  ) {
+    final texts = {
+      for (final MapEntry(key: index, value: chosen) in chosenAmong.entries)
+        index: _asText(chosen, node.arguments[index]),
+    };
+    for (final MapEntry(key: index, value: text) in texts.entries) {
+      double? indexWhereFilled(String? single) =>
+          single == null ? null : index.toDouble();
+      operands[index] = switch (text) {
+        _TextPerRow(texts: final cells) => _ValuePerRow([
+          for (final cell in cells) indexWhereFilled(cell),
+        ], FormulaUnit.number),
+        _ => _SingleValue(indexWhereFilled(_textAt(text, 0))),
+      };
+    }
+    final chosen = _rowByRowWithEmpty(
+      [for (final operand in operands) operand!],
+      function.compute,
+      FormulaUnit.number,
+    );
+    String? textAt(double? index, int row) =>
+        index == null ? null : _textAt(texts[index.round()]!, row);
+    return switch (chosen) {
+      _ValuePerRow(:final values) => _TextPerRow(
+        [for (final (row, index) in values.indexed) textAt(index, row)],
+        _written(node),
+        fromColumn: false,
+      ),
+      _ => _SingleText(textAt(_numberAt(chosen, 0), 0), _written(node)),
+    };
   }
 
   /// 1 or 0 on each row: a number counts as true when it is not zero, an
@@ -878,6 +1187,9 @@ final class _Evaluation {
 
 double? _finiteOrNull(double? value) =>
     value != null && value.isFinite ? value : null;
+
+/// An empty text counts as nothing: it equals an empty cell.
+String? _nonEmpty(String? text) => text == null || text.isEmpty ? null : text;
 
 /// From [start] to [end], dates of the engine, counted to the millisecond: a
 /// day is not a round number of them in binary, and 1 h 45 would otherwise

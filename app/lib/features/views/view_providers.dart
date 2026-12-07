@@ -157,7 +157,7 @@ final visibleRowsProvider = Provider.family<List<SheetRow>, SheetId>((
     columns,
     query,
     referenceLabel: label,
-    computed: (row, column) => formulas.valueAt(column, row),
+    computed: (row, column) => formulas.cellAt(column, row),
   );
 });
 

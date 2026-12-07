@@ -22,10 +22,16 @@ String formulaErrorMessage(FormulaError error) {
     FormulaErrorCode.wrongArgumentCount =>
       'La fonction $detail n\'a pas le bon nombre d\'éléments.',
     FormulaErrorCode.notNumeric =>
-      '« $detail » n\'est pas une colonne numérique. Essayez Nombre($detail).',
+      '« $detail » n\'est pas une colonne numérique : comptez-la avec '
+          'Nombre($detail), ou écrivez-la dans un texte avec &.',
     FormulaErrorCode.textNotComputable =>
-      'Le texte $detail ne sert qu\'à une comparaison, par exemple Statut = '
-          '$detail.',
+      'Le texte $detail n\'entre pas dans un calcul : comparez-le, joignez-le '
+          'avec &, ou lisez-y un nombre avec Cnum.',
+    FormulaErrorCode.notText =>
+      '« $detail » ne s\'écrit pas en texte : comptez ses cases avec '
+          'Nombre($detail).',
+    FormulaErrorCode.invalidPattern =>
+      'L\'expression régulière donnée à $detail ne se lit pas.',
     FormulaErrorCode.missingQuote =>
       'Il manque le guillemet qui ferme le texte.',
     FormulaErrorCode.notComparable =>
@@ -100,18 +106,26 @@ CalcDisplay calcDisplay(CalcCell cell) {
             isNumber: true,
             error: null,
           );
-        case FormulaColumn(:final values, :final unit):
-          final present = values.nonNulls.toList();
-          final head = present
-              .take(4)
-              .map((value) => formulaValueText(value, unit))
-              .join(' · ');
+        case FormulaTextScalar(:final text):
           return (
-            text: present.isEmpty
-                ? 'Aucune valeur'
-                : '${present.length} '
-                      '${present.length > 1 ? 'valeurs' : 'valeur'} : $head'
-                      '${present.length > 4 ? ' …' : ''}',
+            text: text ?? '–',
+            isValue: true,
+            isNumber: false,
+            error: null,
+          );
+        case FormulaColumn(:final values, :final unit):
+          return (
+            text: _someValues([
+              for (final value in values.nonNulls)
+                formulaValueText(value, unit),
+            ]),
+            isValue: true,
+            isNumber: false,
+            error: null,
+          );
+        case FormulaTextColumn(:final texts):
+          return (
+            text: _someValues(texts.nonNulls.toList()),
             isValue: true,
             isNumber: false,
             error: null,
@@ -120,6 +134,13 @@ CalcDisplay calcDisplay(CalcCell cell) {
           return (text: '', isValue: false, isNumber: false, error: null);
       }
   }
+}
+
+/// `3 valeurs : 1200 · 850 · 600`, the first four only.
+String _someValues(List<String> shown) {
+  if (shown.isEmpty) return 'Aucune valeur';
+  return '${shown.length} ${shown.length > 1 ? 'valeurs' : 'valeur'} : '
+      '${shown.take(4).join(' · ')}${shown.length > 4 ? ' …' : ''}';
 }
 
 /// The column as written in a formula: its name, in brackets if it contains

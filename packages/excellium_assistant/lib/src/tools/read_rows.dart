@@ -139,6 +139,10 @@ Object? calcCellResultJson(CalcCell cell) => switch (cell) {
   CalcText(:final text) => text,
   CalcResult(:final outcome) => switch (outcome) {
     FormulaScalar(:final value, :final unit) => formulaResultJson(value, unit),
-    FormulaColumn() || FormulaFailure() || FormulaEmpty() => null,
+    FormulaTextScalar(:final text) => text,
+    FormulaColumn() ||
+    FormulaTextColumn() ||
+    FormulaFailure() ||
+    FormulaEmpty() => null,
   },
 };

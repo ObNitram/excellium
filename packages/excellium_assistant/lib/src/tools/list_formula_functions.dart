@@ -21,8 +21,18 @@ const String _formulaSyntax =
     'decimal comma or point. '
     'Values compare with = <> < <= > >=, which give true or false, shown as '
     'a checkbox: Budget > 1000, Échéance < Aujourdhui(). A text is written '
-    'in double quotes and only compared, without regard to case, with a Text '
-    'or single Category column: Statut = "Fait"; a formula never gives text. '
+    'in double quotes (a quote inside is doubled: "Dit ""oui"""); it compares '
+    'without regard to case with a Text or single Category column: Statut = '
+    '"Fait". A formula may give text: & joins texts, Prénom & " " & Nom, '
+    'and comes after + and -; any other value enters a text as its cell '
+    'shows it: "Échéance : " & Échéance gives "Échéance : 04/12/2026", a '
+    'number 1200,5, a percentage 60 %, a duration 6 h 30 min, a checkbox '
+    'Vrai or Faux. Si and Choisir choose among texts too: Si(Avancement = '
+    '100; "Fait"; "En cours"). A text does not enter a calculation: Cnum '
+    'reads a number written in a text. Texte writes a value in a format: '
+    'Texte(Budget; "# ##0,00 €"), Texte(Échéance; "jjjj j mmmm"). The '
+    'functions that read a text take an empty cell as an empty text. Vrai '
+    'and Faux may be written without parentheses. '
     'An empty cell only equals an empty cell ("" stands for one): Statut <> '
     '"Fait" holds for a row without status, and a comparison with < or > '
     'and an empty cell is false. A condition is a comparison, a Boolean '
@@ -87,6 +97,7 @@ String _resultText(FormulaResultType result) => switch (result) {
       FormulaUnit.duration => 'a duration',
       FormulaUnit.date => keepsTheTimeOfDay ? 'a date and time' : 'a date',
       FormulaUnit.boolean => 'true or false',
+      FormulaUnit.text => 'a text',
     },
   FormulaResultType(:final sameAsParameter) =>
     'the same type as its argument "$sameAsParameter"',

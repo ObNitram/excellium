@@ -155,6 +155,8 @@ void main() {
         'Moyenne.Si',
         'Max.Si',
         'Min.Si',
+        'Majuscule',
+        'Minuscule',
       ]);
       expect(suggestedFor('ARR|'), ['Arrondi', 'Arrondi.Sup', 'Arrondi.Inf']);
       expect(suggestedFor('A|'), [
@@ -181,6 +183,9 @@ void main() {
         'Exp',
         'Et',
         'Estvide',
+        'Exact',
+        'Esttexte',
+        'Estnum',
         'Échéance',
         'E',
       ]);

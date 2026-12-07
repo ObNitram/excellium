@@ -16,7 +16,9 @@ import 'package:meta/meta.dart';
 ///   of day is its fraction, as in Excel.
 /// - [boolean]: 1 for true, 0 for false; a checkbox, or the result of a
 ///   comparison.
-enum FormulaUnit { number, percent, duration, date, boolean }
+/// - [text]: the result is a text, not a number ([FormulaTextScalar],
+///   [FormulaTextColumn]); no series of numbers has this unit.
+enum FormulaUnit { number, percent, duration, date, boolean, text }
 
 @immutable
 sealed class FormulaOperand {
@@ -47,8 +49,10 @@ final class FormulaSeries extends FormulaOperand {
       : filled!.where((f) => f).length;
 }
 
-/// A Text or single Category column: its values can be compared
-/// (`Statut = "Fait"`), tested for emptiness and counted, not computed.
+/// A Text or single Category column, or a Formula column that gives text: its
+/// values can be compared (`Statut = "Fait"`), put together (`Prénom & " " &
+/// Nom`), read by the text functions, tested for emptiness and counted, not
+/// computed.
 final class FormulaTexts extends FormulaOperand {
   const FormulaTexts(this.texts, {required this.name});
 
@@ -171,9 +175,19 @@ enum FormulaErrorCode {
   /// column name.
   notNumeric,
 
-  /// A text written in the formula used elsewhere than in a comparison.
-  /// [FormulaError.detail]: the text, with its quotes.
+  /// A text used in a calculation: `"Fait" + 1`, `Majuscule(Tâche) × 2`.
+  /// [FormulaError.detail]: the text as written in the formula, with its
+  /// quotes when it is one.
   textNotComputable,
+
+  /// A column whose values cannot be read as texts (several categories, a
+  /// reference) used where a text is expected. [FormulaError.detail]: the
+  /// column name.
+  notText,
+
+  /// A regular expression that cannot be read (`Regex.Test(Code; "[")`).
+  /// [FormulaError.detail]: the function name.
+  invalidPattern,
 
   /// The closing quote of a text is missing.
   missingQuote,
@@ -273,6 +287,28 @@ final class FormulaColumn extends FormulaOutcome {
   String toString() => 'FormulaColumn($values, ${unit.name})';
 }
 
+/// A single text, for example `Joindre.Texte(", "; Vrai; Tâche)`. [text] is
+/// `null` when there is nothing to show; it is never empty.
+final class FormulaTextScalar extends FormulaOutcome {
+  const FormulaTextScalar(this.text);
+
+  final String? text;
+
+  @override
+  String toString() => 'FormulaTextScalar($text)';
+}
+
+/// One text per row, for example `Prénom & " " & Nom`; `null` on a row without
+/// text, never an empty text.
+final class FormulaTextColumn extends FormulaOutcome {
+  const FormulaTextColumn(this.texts);
+
+  final List<String?> texts;
+
+  @override
+  String toString() => 'FormulaTextColumn($texts)';
+}
+
 enum FormulaFunctionKind {
   /// Applies to a whole column and returns a single value (Somme, Moyenne…).
   column,
@@ -301,6 +337,11 @@ enum FormulaParameterType {
 
   /// An Event column.
   event,
+
+  /// A text: written in quotes, a Text or Category column, or a calculation
+  /// that gives one. Any other value is written as it is displayed: `1200,5`,
+  /// `60 %`, `04/12/2026`, `6 h 30 min`, `Vrai`.
+  text,
 
   /// A column of any type, whose filled cells are counted or tested.
   anyType,

@@ -774,10 +774,7 @@ final formulaResultUnitProvider =
   ColumnDef column,
   SheetRow row,
 ) {
-  final values = formulas.column(column.id);
-  return values.hasError
-      ? null
-      : formulaAsCell(values.values[row.id], values.unit);
+  return formulas.column(column.id).cellAt(row.id);
 }
 
 Duration _untilTheNextMinute(DateTime now) =>

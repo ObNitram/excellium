@@ -54,7 +54,7 @@ AssistantTool setColumnFormula(WorkbookToolContext context) => AssistantTool(
     return {
       'column_id': column.id.value,
       'formula': formula,
-      'computed_row_count': computedWithTheFormula.values.length,
+      'computed_row_count': computedWithTheFormula.resultCount,
     };
   },
 );

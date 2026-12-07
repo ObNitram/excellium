@@ -15,6 +15,7 @@ const List<FormulaFunction> dateFunctions = [
   ShiftMonthsFunction(),
   EndOfMonthFunction(),
   DaysBetweenFunction(),
+  DateDifferenceFunction(),
   WorkingDaysBetweenFunction(),
   AfterWorkingDaysFunction(),
   EventStartFunction(),
@@ -345,6 +346,79 @@ final class DaysBetweenFunction extends RowFunction {
   @override
   double? compute(double value, List<double> parameters) =>
       value.floorToDouble() - parameters.first.floorToDouble();
+}
+
+/// Excel's DATEDIF: whole years, months or days from the first date to the
+/// second, nothing when the second comes first. Its unit is Excel's (`"y"`,
+/// `"m"`, `"d"`, `"md"`, `"ym"`, `"yd"`) or its French form (`"a"`, `"m"`,
+/// `"j"`, `"mj"`, `"am"`, `"aj"`).
+final class DateDifferenceFunction extends TextFunction {
+  const DateDifferenceFunction();
+
+  @override
+  String get name => 'Datedif';
+
+  @override
+  List<String> get aliases => const ['DATEDIF'];
+
+  @override
+  String get example => 'Datedif(Début; Aujourdhui(); "m")';
+
+  @override
+  String get description =>
+      'Compte les années ("a"), les mois ("m") ou les jours ("j") pleins '
+      'entre deux dates ; "mj", "am" et "aj" ne comptent que ce qui dépasse '
+      'les mois ou les années pleins.';
+
+  @override
+  List<FormulaParameterInfo> get signature => const [
+    FormulaParameterInfo('début', FormulaParameterType.date),
+    FormulaParameterInfo('fin', FormulaParameterType.date),
+    FormulaParameterInfo('unité', FormulaParameterType.text),
+  ];
+
+  @override
+  FormulaUnit get unit => FormulaUnit.number;
+
+  @override
+  double? compute(List<Object?> arguments) {
+    final start = _moment((arguments[0]! as double).floorToDouble());
+    final end = _moment((arguments[1]! as double).floorToDouble());
+    if (start.isAfter(end)) return null;
+    // A month is whole once its day is reached again: from January 31 to
+    // February 28 is not one.
+    final wholeMonths =
+        (end.year - start.year) * DateTime.monthsPerYear +
+        end.month -
+        start.month -
+        (end.day < start.day ? 1 : 0);
+    int daysAfter(int months) =>
+        end.difference(_shiftedByMonths(start, months)).inDays;
+    final result = switch ((arguments[2]! as String).trim().toLowerCase()) {
+      'y' || 'a' => wholeMonths ~/ DateTime.monthsPerYear,
+      'm' => wholeMonths,
+      'd' || 'j' => end.difference(start).inDays,
+      'md' || 'mj' => daysAfter(wholeMonths),
+      'ym' || 'am' => wholeMonths % DateTime.monthsPerYear,
+      'yd' || 'aj' => daysAfter(
+        wholeMonths ~/ DateTime.monthsPerYear * DateTime.monthsPerYear,
+      ),
+      _ => null,
+    };
+    return result?.toDouble();
+  }
+}
+
+/// [day] [months] later, on the last day of the month when it is shorter: one
+/// month after January 31 is February 28.
+DateTime _shiftedByMonths(DateTime day, int months) {
+  final firstOfTargetMonth = DateTime.utc(day.year, day.month + months);
+  final lastDay = _lastDayOfMonth(firstOfTargetMonth).day;
+  return DateTime.utc(
+    firstOfTargetMonth.year,
+    firstOfTargetMonth.month,
+    day.day < lastDay ? day.day : lastDay,
+  );
 }
 
 /// Excel's NETWORKDAYS, without holidays: both days count, and an end before

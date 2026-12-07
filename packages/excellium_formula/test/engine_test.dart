@@ -413,6 +413,7 @@ void main() {
         'Mois.Décaler',
         'Fin.Mois',
         'Jours',
+        'Datedif',
         'Nb.Jours.Ouvrés',
         'Série.Jour.Ouvré',
         'Début',
@@ -435,6 +436,31 @@ void main() {
         'Nombre.Si',
         'Max.Si',
         'Min.Si',
+        'Concat',
+        'Joindre.Texte',
+        'Gauche',
+        'Droite',
+        'Stxt',
+        'Nbcar',
+        'Majuscule',
+        'Minuscule',
+        'Nompropre',
+        'Supprespace',
+        'Substitue',
+        'Remplacer',
+        'Cherche',
+        'Trouve',
+        'Contient',
+        'Rept',
+        'Texte',
+        'Cnum',
+        'Exact',
+        'Esttexte',
+        'Estnum',
+        'Nombre.Distinct',
+        'Regex.Test',
+        'Regex.Extraire',
+        'Regex.Remplacer',
       ]);
     });
 
@@ -483,6 +509,13 @@ void main() {
       expect(resultOf('Somme.Si'), const FormulaResultType.sameAs('colonne'));
       expect(resultOf('Arrondi'), const FormulaResultType.sameAs('valeur'));
       expect(resultOf('Si'), const FormulaResultType.sameAs('si vrai'));
+      expect(
+        resultOf('Gauche'),
+        const FormulaResultType.fixed(FormulaUnit.text),
+      );
+      expect(resultOf('Nbcar'), number);
+      expect(resultOf('Nombre.Distinct'), number);
+      expect(resultOf('Datedif'), number);
 
       // A function added to the engine has nothing more to declare.
       expect(

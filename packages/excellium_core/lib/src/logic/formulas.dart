@@ -3,6 +3,8 @@ import '../model/column.dart';
 import '../model/ids.dart';
 import '../model/row.dart';
 import '../ports/formula.dart';
+import 'cell_input.dart';
+import 'duration_text.dart';
 
 /// Ignores accents, case and surrounding spaces: `Échéance` and `echeance`
 /// refer to the same column.
@@ -34,18 +36,37 @@ final class FormulaColumnValues {
   const FormulaColumnValues({
     this.unit = FormulaUnit.number,
     this.values = const {},
+    this.texts = const {},
     this.error,
   });
 
   final FormulaUnit unit;
 
-  /// A row without a result is absent.
+  /// A row without a result is absent. Empty when [unit] is
+  /// [FormulaUnit.text]: the results are then in [texts].
   final Map<RowId, double> values;
+
+  /// The results of a formula that gives text; a row without text is absent.
+  final Map<RowId, String> texts;
 
   /// When set, the formula is rejected and no row has a value.
   final FormulaError? error;
 
   bool get hasError => error != null;
+
+  /// The rows that show a result, a number or a text.
+  int get resultCount => values.length + texts.length;
+
+  /// What the cell of [row] shows, as a cell of the type of the result;
+  /// `null` when the formula gives nothing there, or is in error.
+  ({CellValue value, ColumnType type})? cellAt(RowId row) {
+    if (hasError) return null;
+    if (unit != FormulaUnit.text) return formulaAsCell(values[row], unit);
+    final text = texts[row];
+    return text == null
+        ? null
+        : (value: TextValue(text), type: ColumnType.text);
+  }
 }
 
 /// A calc cell holds free text, or a calculation starting with this prefix.
@@ -149,14 +170,36 @@ final class SheetFormulas {
             ? const {}
             : {for (final row in _nonEmptyRows) row.id: value},
       ),
+      FormulaTextColumn(:final texts) => FormulaColumnValues(
+        unit: FormulaUnit.text,
+        texts: {
+          for (final (index, row) in _nonEmptyRows.indexed)
+            row.id: ?texts[index],
+        },
+      ),
+      FormulaTextScalar(:final text) => FormulaColumnValues(
+        unit: FormulaUnit.text,
+        texts: text == null
+            ? const {}
+            : {for (final row in _nonEmptyRows) row.id: text},
+      ),
     };
   }
 
-  /// `null` unless [column] is a Formula column that can be computed.
+  /// `null` unless [column] is a Formula column that can be computed, and
+  /// gives a number.
   double? valueAt(ColumnDef column, SheetRow row) =>
       column.type == ColumnType.formula
       ? this.column(column.id).values[row.id]
       : null;
+
+  /// The value the cell of [row] shows in [column]: the one entered, or the
+  /// result of a Formula column as a cell of the type of the result
+  /// (`DurationValue`, `TextValue`…). Sorting and filtering read it.
+  CellValue? cellAt(ColumnDef column, SheetRow row) =>
+      column.type == ColumnType.formula
+      ? this.column(column.id).cellAt(row.id)?.value
+      : row[column.id];
 
   /// Column functions (`Somme`…) only see [rows], which default to the whole
   /// sheet.
@@ -303,6 +346,11 @@ final class SheetFormulas {
             cyclic: computed.error!.code == FormulaErrorCode.cyclic,
           );
         }
+        if (computed.unit == FormulaUnit.text) {
+          return FormulaTexts([
+            for (final row in rows) computed.texts[row.id],
+          ], name: column.label);
+        }
         final values = [for (final row in rows) computed.values[row.id]];
         return FormulaSeries(
           values,
@@ -351,6 +399,7 @@ ColumnType columnTypeOfFormulaResult(FormulaUnit unit) => switch (unit) {
   FormulaUnit.duration => ColumnType.duration,
   FormulaUnit.date => ColumnType.date,
   FormulaUnit.boolean => ColumnType.boolean,
+  FormulaUnit.text => ColumnType.text,
 };
 
 /// Lets a formula result be displayed with the same rules as entered cells.
@@ -395,5 +444,38 @@ ColumnType columnTypeOfFormulaResult(FormulaUnit unit) => switch (unit) {
       return (value: DateValue.fromDateTime(moment), type: ColumnType.date);
     case FormulaUnit.boolean:
       return (value: BoolValue(value != 0), type: ColumnType.boolean);
+    // A text is not a number: see [FormulaColumnValues.cellAt].
+    case FormulaUnit.text:
+      return null;
   }
+}
+
+/// [value] written as its cell displays it, without the style of the column,
+/// when it enters a text (`"Échéance : " & Échéance`): `1200,5`, `60 %`,
+/// `04/12/2026`, `07/12/2026 18:42`, `6 h 30 min`, `Vrai`. Numbers have no
+/// thousands separator, as in Excel, so that `Cnum` reads them back.
+String? formulaValueAsText(double? value, FormulaUnit unit) =>
+    switch (formulaAsCell(value, unit)?.value) {
+      null => null,
+      NumberValue(:final number) when unit == FormulaUnit.percent =>
+        '${formatNumber(number)} %',
+      DurationValue(:final duration) => durationText(duration),
+      BoolValue(:final value) => value ? 'Vrai' : 'Faux',
+      final cell => cellInputText(cell),
+    };
+
+/// [period] written as its Event cell displays it: `04/12/2026 – 06/12/2026`,
+/// `08/12/2026 09:00 – 11:00`.
+String formulaPeriodAsText(FormulaPeriod period) {
+  DateTime moment(double days) => DateTime.fromMillisecondsSinceEpoch(
+    (days * Duration.millisecondsPerDay).round(),
+    isUtc: true,
+  );
+  final event = period.allDay
+      ? EventValue.allDay(
+          DateValue.fromDateTime(moment(period.start)),
+          DateValue.fromDateTime(moment(period.end)),
+        )
+      : EventValue.timed(moment(period.start), moment(period.end));
+  return cellInputText(event);
 }
