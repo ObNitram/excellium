@@ -252,6 +252,19 @@ final class SheetFormulas {
         return pointing;
       });
 
+  /// The columns a formula of this sheet may write after [path] and a dot
+  /// (see [columnsAfterFormulaPath]).
+  List<ColumnDef>? columnsAfterPath(List<String> path) {
+    final sheetId = _sheetId;
+    if (sheetId == null) return null;
+    return columnsAfterFormulaPath(
+      path,
+      from: sheetId,
+      sheets: linkedSheets.sheets,
+      columnsOf: _columnsOf,
+    );
+  }
+
   /// [path] read from [rows] of this sheet (see `FormulaScope.linked`).
   FormulaOperand? _linked(List<String> path, List<SheetRow> rows) {
     final sheetId = _sheetId;

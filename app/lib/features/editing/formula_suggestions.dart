@@ -47,6 +47,9 @@ typedef NameBeingTyped = ({
 
 /// The dot belongs to function names such as `Arrondi.Sup`.
 final _nameCharacter = RegExp(r'[\p{L}\p{N}_.]', unicode: true);
+
+/// Between the dots of a path: `Responsable.Salaire`.
+final _pathNameCharacter = RegExp(r'[\p{L}\p{N}_]', unicode: true);
 final _nameFirstCharacter = RegExp(r'[\p{L}_]', unicode: true);
 final _wordSeparator = RegExp(r'[^\p{L}\p{N}_]+', unicode: true);
 
@@ -71,10 +74,11 @@ bool _insideText(String text, int formulaStart, int caret) {
 final _space = RegExp(r'\s');
 final _digit = RegExp(r'\d');
 
-/// `null` when the caret is not at the end of a name, or when there is a
-/// selection. With [afterCalcPrefix], only in a calculation (`=Somme(…`), not
-/// in the free text of a calc cell.
-NameBeingTyped? nameBeingTyped(
+/// The caret of [value], and where its formula starts, when a name may be
+/// typed there: no selection, not in a text between quotes and, with
+/// [afterCalcPrefix], only in a calculation (`=Somme(…`), not in the free text
+/// of a calc cell.
+({String text, int caret, int formulaStart})? _caretInFormula(
   TextEditingValue value, {
   required bool afterCalcPrefix,
 }) {
@@ -90,23 +94,42 @@ NameBeingTyped? nameBeingTyped(
   }
   if (caret < formulaStart || caret > text.length) return null;
   if (_insideText(text, formulaStart, caret)) return null;
+  return (text: text, caret: caret, formulaStart: formulaStart);
+}
 
-  // A column name with spaces is written in brackets: everything after the
-  // opening one is part of the name.
+/// A column name with spaces is written in brackets: everything after the
+/// opening one is part of the name.
+NameBeingTyped? _nameInBrackets(String text, int caret, int formulaStart) {
   final opening = caret == 0 ? -1 : text.lastIndexOf('[', caret - 1);
-  if (opening >= formulaStart &&
-      !text.substring(opening, caret).contains(']')) {
-    final closing = text.indexOf(']', caret);
-    final nextOpening = text.indexOf('[', caret);
-    final closesThisName =
-        closing >= 0 && (nextOpening < 0 || closing < nextOpening);
-    return (
-      start: opening,
-      end: closesThisName ? closing + 1 : caret,
-      prefix: text.substring(opening + 1, caret),
-      inBrackets: true,
-    );
+  if (opening < formulaStart || text.substring(opening, caret).contains(']')) {
+    return null;
   }
+  final closing = text.indexOf(']', caret);
+  final nextOpening = text.indexOf('[', caret);
+  final closesThisName =
+      closing >= 0 && (nextOpening < 0 || closing < nextOpening);
+  return (
+    start: opening,
+    end: closesThisName ? closing + 1 : caret,
+    prefix: text.substring(opening + 1, caret),
+    inBrackets: true,
+  );
+}
+
+/// `null` when the caret is not at the end of a name, or when there is a
+/// selection. With [afterCalcPrefix], only in a calculation (`=Somme(…`), not
+/// in the free text of a calc cell.
+NameBeingTyped? nameBeingTyped(
+  TextEditingValue value, {
+  required bool afterCalcPrefix,
+}) {
+  final caretInFormula = _caretInFormula(
+    value,
+    afterCalcPrefix: afterCalcPrefix,
+  );
+  if (caretInFormula == null) return null;
+  final (:text, :caret, :formulaStart) = caretInFormula;
+  if (_nameInBrackets(text, caret, formulaStart) case final name?) return name;
 
   var start = caret;
   while (start > formulaStart && _nameCharacter.hasMatch(text[start - 1])) {
@@ -134,6 +157,118 @@ NameBeingTyped? nameBeingTyped(
     prefix: text.substring(start, caret),
     inBrackets: false,
   );
+}
+
+/// A name typed after a dot, which a suggestion replaces alone, and the names
+/// written before it: `Sa` after `[Responsable]` in `Responsable.Sa`, `Da`
+/// after `[Chef de projet]` in `[Chef de projet].[Da`, nothing yet after
+/// `[Responsable, Équipe]` in `Responsable.Équipe.`.
+typedef NameAfterPath = ({List<String> path, NameBeingTyped name});
+
+/// `null` when the caret does not follow a path of names and a dot, as
+/// [nameBeingTyped] reads them.
+NameAfterPath? nameAfterPath(
+  TextEditingValue value, {
+  required bool afterCalcPrefix,
+}) {
+  final caretInFormula = _caretInFormula(
+    value,
+    afterCalcPrefix: afterCalcPrefix,
+  );
+  if (caretInFormula == null) return null;
+  final (:text, :caret, :formulaStart) = caretInFormula;
+  var name = _nameInBrackets(text, caret, formulaStart);
+  if (name == null) {
+    var start = caret;
+    while (start > formulaStart &&
+        _pathNameCharacter.hasMatch(text[start - 1])) {
+      start--;
+    }
+    if (start < caret && !_nameFirstCharacter.hasMatch(text[start])) {
+      return null;
+    }
+    var end = caret;
+    while (end < text.length && _pathNameCharacter.hasMatch(text[end])) {
+      end++;
+    }
+    name = (
+      start: start,
+      end: end,
+      prefix: text.substring(start, caret),
+      inBrackets: false,
+    );
+  }
+  final dot = name.start - 1;
+  if (dot < formulaStart || text[dot] != '.') return null;
+  final path = _namesBefore(text, dot, formulaStart);
+  return path == null ? null : (path: path, name: name);
+}
+
+/// The names written before [dot], separated by dots, each one bare or in
+/// brackets; `null` when something else comes before it, such as a number.
+List<String>? _namesBefore(String text, int dot, int formulaStart) {
+  final names = <String>[];
+  var end = dot;
+  while (true) {
+    int start;
+    if (end > formulaStart && text[end - 1] == ']') {
+      start = text.lastIndexOf('[', end - 1);
+      if (start < formulaStart) return null;
+      names.insert(0, text.substring(start + 1, end - 1));
+    } else {
+      start = end;
+      while (start > formulaStart &&
+          _pathNameCharacter.hasMatch(text[start - 1])) {
+        start--;
+      }
+      if (start == end || !_nameFirstCharacter.hasMatch(text[start])) {
+        return null;
+      }
+      names.insert(0, text.substring(start, end));
+    }
+    if (start == formulaStart || text[start - 1] != '.') return names;
+    end = start - 1;
+  }
+}
+
+/// What the panel under the field suggests at the caret of [value]: after a
+/// path and a dot, the columns that may follow it, which [columnsAfterPath]
+/// gives (`null` when the path leads to no sheet: `Arrondi.` then begins a
+/// function name); otherwise, the functions and [columns], as
+/// [formulaSuggestions] orders them. `null` when there is nothing to suggest.
+({NameBeingTyped name, List<FormulaSuggestion> suggestions})?
+suggestionsAtCaret(
+  TextEditingValue value, {
+  required bool afterCalcPrefix,
+  required List<FormulaFunctionInfo> functions,
+  required List<ColumnDef> columns,
+  required List<ColumnDef>? Function(List<String> path) columnsAfterPath,
+}) {
+  NameBeingTyped? name;
+  List<FormulaSuggestion> suggestions = const [];
+  if (nameAfterPath(value, afterCalcPrefix: afterCalcPrefix) case (
+    :final path,
+    name: final nameAfterDot,
+  )) {
+    if (columnsAfterPath(path) case final linkedColumns?) {
+      name = nameAfterDot;
+      suggestions = formulaSuggestions(
+        nameAfterDot,
+        functions: const [],
+        columns: linkedColumns,
+      );
+    }
+  }
+  if (name == null) {
+    name = nameBeingTyped(value, afterCalcPrefix: afterCalcPrefix);
+    if (name == null) return null;
+    suggestions = formulaSuggestions(
+      name,
+      functions: functions,
+      columns: columns,
+    );
+  }
+  return suggestions.isEmpty ? null : (name: name, suggestions: suggestions);
 }
 
 /// The functions first, as in the help; then the columns whose name starts

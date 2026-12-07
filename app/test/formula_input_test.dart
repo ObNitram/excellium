@@ -167,6 +167,42 @@ void main() {
       expect(shownIn(panel, 'Avancement'), suggestedColumn);
     }, variant: desktop);
 
+    testWidgets('après une référence et un point, les colonnes de la feuille '
+        'liée', (tester) async {
+      await openFormulaColumn(tester);
+      await type(tester, 'Responsable.');
+
+      expect(suggested('COLONNES'), findsOneWidget);
+      expect(suggested('Nom'), findsOneWidget);
+      expect(suggested('Pôle'), findsOneWidget);
+      expect(suggested('Budget'), findsNothing);
+      expect(suggested('FONCTIONS'), findsNothing);
+
+      await type(tester, 'Responsable.p');
+      await press(tester, LogicalKeyboardKey.tab);
+      expect(focusedText(tester), 'Responsable.Pôle|');
+      expect((await book.column('Reste')).formula, 'Responsable.Pôle');
+      expect(
+        find.descendant(of: cell('J2'), matching: find.text('Développement')),
+        findsOneWidget,
+      );
+    }, variant: desktop);
+
+    testWidgets('dans une case de calcul aussi, après le « = »', (
+      tester,
+    ) async {
+      await openCalcCell(tester);
+      await type(tester, '=Nombre(Responsable.n');
+
+      expect(suggested('Nom'), findsOneWidget);
+      expect(suggested('Pôle'), findsNothing);
+      await press(tester, LogicalKeyboardKey.enter);
+      expect(focusedText(tester), '=Nombre(Responsable.Nom|');
+      expect((await book.column('Budget')).calcCells, {
+        0: '=Nombre(Responsable.Nom',
+      });
+    }, variant: desktop);
+
     testWidgets('les flèches choisissent ; Tab ou Entrée accepte ; Échap '
         'ferme', (tester) async {
       await openCalcCell(tester);

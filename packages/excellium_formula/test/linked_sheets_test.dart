@@ -273,6 +273,47 @@ void main() {
     );
   });
 
+  group('les colonnes qui peuvent suivre un chemin et un point', () {
+    List<String> namesAfter(SheetId sheetId, List<String> path) => [
+      for (final column
+          in formulasOf(sheetId).columnsAfterPath(path) ?? <ColumnDef>[])
+        column.name,
+    ];
+
+    test('sont celles de la feuille atteinte', () {
+      expect(namesAfter(tasks, ['Responsable']), ['Nom', 'Salaire', 'Équipe']);
+      expect(namesAfter(tasks, ['responsable', 'EQUIPE']), ['Nom']);
+      expect(namesAfter(teams, ['Personnes']), ['Nom', 'Salaire', 'Équipe']);
+      expect(namesAfter(people, ['Tâches', 'Relecteur']), [
+        'Tâche',
+        'Responsable',
+        'Relecteur',
+        'Budget',
+        'Projets',
+      ]);
+    });
+
+    test('sont les références à suivre après une feuille qui pointe par '
+        'plusieurs', () {
+      expect(namesAfter(people, ['Tâches']), ['Responsable', 'Relecteur']);
+    });
+
+    test('manquent quand le chemin ne mène à aucune feuille', () {
+      for (final path in [
+        ['Tâche'],
+        ['Arrondi'],
+        ['Responsable', 'Salaire'],
+        ['Inconnu'],
+      ]) {
+        expect(
+          formulasOf(tasks).columnsAfterPath(path),
+          isNull,
+          reason: '$path',
+        );
+      }
+    });
+  });
+
   group('un chemin qui ne mène nulle part', () {
     test('passe par une colonne qui n\'est pas une référence', () {
       expect(

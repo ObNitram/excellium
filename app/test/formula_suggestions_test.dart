@@ -207,6 +207,129 @@ void main() {
     });
   });
 
+  group('après un chemin et un point', () {
+    final linkedColumns = [
+      column('Nom', 0, type: ColumnType.text),
+      column('Salaire', 1),
+      column("Date d'entrée", 2, type: ColumnType.date),
+    ];
+
+    /// `Responsable` leads to the linked sheet, nothing else does.
+    List<ColumnDef>? columnsAfter(List<String> path) =>
+        path.length == 1 && normalizeFormulaName(path.single) == 'responsable'
+        ? linkedColumns
+        : null;
+
+    ({NameBeingTyped name, List<FormulaSuggestion> suggestions})? atCaret(
+      String textWithCaret,
+    ) => suggestionsAtCaret(
+      typed(textWithCaret),
+      afterCalcPrefix: false,
+      functions: functions,
+      columns: columns,
+      columnsAfterPath: columnsAfter,
+    );
+
+    List<String> suggestedAfterDot(String textWithCaret) => [
+      for (final suggestion
+          in atCaret(textWithCaret)?.suggestions ?? <FormulaSuggestion>[])
+        suggestion.label,
+    ];
+
+    test('le nom tapé après le point, et les noms écrits avant', () {
+      void expectAfterPath(
+        String textWithCaret,
+        List<String> path,
+        NameBeingTyped name,
+      ) {
+        final found = nameAfterPath(
+          typed(textWithCaret),
+          afterCalcPrefix: false,
+        );
+        expect(found?.path, path, reason: textWithCaret);
+        expect(found?.name, name, reason: textWithCaret);
+      }
+
+      expectAfterPath(
+        'Somme(Responsable.Sa|',
+        ['Responsable'],
+        (start: 18, end: 20, prefix: 'Sa', inBrackets: false),
+      );
+      expectAfterPath(
+        'Responsable.Équipe.N|om + 1',
+        ['Responsable', 'Équipe'],
+        (start: 19, end: 22, prefix: 'N', inBrackets: false),
+      );
+      expectAfterPath(
+        'Responsable.|',
+        ['Responsable'],
+        (start: 12, end: 12, prefix: '', inBrackets: false),
+      );
+      expectAfterPath(
+        '[Chef de projet].[Da|',
+        ['Chef de projet'],
+        (start: 17, end: 20, prefix: 'Da', inBrackets: true),
+      );
+    });
+
+    test('pas sans point, ni après un nombre ou dans un texte', () {
+      for (final text in [
+        'Somme(Sa|',
+        '1.5|',
+        '(Prix).S|',
+        '"Responsable.S|',
+      ]) {
+        expect(
+          nameAfterPath(typed(text), afterCalcPrefix: false),
+          isNull,
+          reason: text,
+        );
+      }
+    });
+
+    test('propose les colonnes de la feuille atteinte, sans les fonctions', () {
+      expect(suggestedAfterDot('Responsable.|'), [
+        'Nom',
+        'Salaire',
+        "[Date d'entrée]",
+      ]);
+      expect(suggestedAfterDot('Somme(responsable.sa|'), ['Salaire']);
+      expect(suggestedAfterDot('Responsable.[d|'), ["[Date d'entrée]"]);
+      expect(suggestedAfterDot('Responsable.zz|'), isEmpty);
+    });
+
+    test('un nom de fonction à point reste proposé quand le chemin ne mène '
+        'à aucune feuille', () {
+      expect(suggestedAfterDot('Arrondi.S|'), ['Arrondi.Sup']);
+    });
+
+    test('accepter remplace seulement le nom après le point', () {
+      String acceptedAfterDot(String textWithCaret, String label) {
+        final (:name, :suggestions) = atCaret(textWithCaret)!;
+        return shown(
+          acceptFormulaSuggestion(
+            typed(textWithCaret),
+            name,
+            suggestions.firstWhere((suggestion) => suggestion.label == label),
+          ),
+        );
+      }
+
+      expect(
+        acceptedAfterDot('Somme(Responsable.Sa|', 'Salaire'),
+        'Somme(Responsable.Salaire|',
+      );
+      expect(
+        acceptedAfterDot('Responsable.d|', "[Date d'entrée]"),
+        "Responsable.[Date d'entrée]|",
+      );
+      expect(
+        acceptedAfterDot('Responsable.[Da|] + 1', "[Date d'entrée]"),
+        "Responsable.[Date d'entrée]| + 1",
+      );
+    });
+  });
+
   group('accepter une suggestion', () {
     String accepted(String textWithCaret, FormulaSuggestion suggestion) =>
         shown(

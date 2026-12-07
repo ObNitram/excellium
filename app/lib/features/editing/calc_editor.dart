@@ -19,8 +19,9 @@ import 'formula_suggestions.dart';
 /// (an undo, for example), so as never to overwrite what is being typed.
 ///
 /// While a name is being typed, a panel under the field suggests the functions
-/// and the columns that start with it. The buttons on its right list every
-/// function and every column.
+/// and the columns that start with it; after a path and a dot
+/// (`Responsable.`), the columns of the sheet it reaches. The buttons on its
+/// right list every function and every column.
 class _FormulaField extends StatefulWidget {
   const _FormulaField({
     super.key,
@@ -32,6 +33,7 @@ class _FormulaField extends StatefulWidget {
     required this.error,
     required this.functions,
     required this.columns,
+    required this.columnsAfterPath,
     this.isCalcCell = false,
     this.autofocus = false,
     this.focusSignal = 0,
@@ -53,6 +55,10 @@ class _FormulaField extends StatefulWidget {
 
   /// Those the formula may cite.
   final List<ColumnDef> columns;
+
+  /// Those the formula may cite after a path and a dot; `null` when the path
+  /// leads to no sheet (see `SheetFormulas.columnsAfterPath`).
+  final List<ColumnDef>? Function(List<String> path) columnsAfterPath;
 
   /// A calc cell may hold free text: nothing is suggested before its `=`, and a
   /// function chosen in an empty one comes after `=`.
@@ -102,18 +108,13 @@ class _FormulaFieldState extends State<_FormulaField> {
   ({NameBeingTyped name, List<FormulaSuggestion> suggestions})?
   _currentSuggestions() {
     if (!_suggesting || !_focus.hasFocus) return null;
-    final name = nameBeingTyped(
+    return suggestionsAtCaret(
       _controller.value,
       afterCalcPrefix: widget.isCalcCell,
-    );
-    if (name == null) return null;
-    final suggestions = formulaSuggestions(
-      name,
       functions: widget.functions,
       columns: widget.columns,
+      columnsAfterPath: widget.columnsAfterPath,
     );
-    if (suggestions.isEmpty) return null;
-    return (name: name, suggestions: suggestions);
   }
 
   /// The field keeps the keyboard while the panel is open: the arrows choose a
@@ -415,6 +416,13 @@ class FormulaEditor extends ConsumerWidget {
         for (final other in formulas.columns)
           if (other.id != column.id) other,
       ],
+      columnsAfterPath: (path) => switch (formulas.columnsAfterPath(path)) {
+        null => null,
+        final linkedColumns => [
+          for (final other in linkedColumns)
+            if (other.id != column.id) other,
+        ],
+      },
       // The field takes focus as soon as the column is picked, so that the
       // formula can be written right after choosing the Formula type.
       autofocus: true,
@@ -481,6 +489,7 @@ class CalcEditor extends ConsumerWidget {
       focusSignal: ref.watch(editRequestProvider),
       functions: formulas.functions,
       columns: formulas.columns,
+      columnsAfterPath: formulas.columnsAfterPath,
       isCalcCell: true,
     );
   }

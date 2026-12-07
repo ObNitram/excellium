@@ -137,6 +137,50 @@ FormulaPathResolution resolveFormulaPath(
   return (steps: steps, error: null);
 }
 
+/// The columns a formula of the sheet [from] may write after [path] and a
+/// dot: those of the sheet the path reaches; after a sheet that points to
+/// the one reached through several Reference columns, those columns, one of
+/// which must come next (`Tâches.Relecteur`). `null` when [path] leads to no
+/// sheet.
+List<ColumnDef>? columnsAfterFormulaPath(
+  List<String> path, {
+  required SheetId from,
+  required List<Sheet> sheets,
+  required List<ColumnDef> Function(SheetId sheetId) columnsOf,
+}) {
+  final (:steps, :error) = resolveFormulaPath(
+    path,
+    from: from,
+    sheets: sheets,
+    columnsOf: columnsOf,
+  );
+  var reached = from;
+  for (final step in steps) {
+    switch (step) {
+      case FormulaColumnStep(:final column):
+        final target = column.type == ColumnType.reference
+            ? column.reference?.targetSheetId
+            : null;
+        if (target == null) return null;
+        reached = target;
+      case FormulaLinkingSheetStep(:final sheet):
+        reached = sheet.id;
+    }
+  }
+  if (error == null) return columnsOf(reached);
+  final namesRead = steps.fold(0, (count, step) => count + step.nameCount);
+  if (error.code != FormulaErrorCode.ambiguousLink ||
+      namesRead != path.length - 1) {
+    return null;
+  }
+  return [
+    for (final column in columnsOf(sheetCitedAs(path.last, sheets)!.id))
+      if (column.type == ColumnType.reference &&
+          column.reference?.targetSheetId == reached)
+        column,
+  ];
+}
+
 /// [source], a formula of the sheet [from], with each name that designates
 /// [renamedColumn] or [renamedSheet] written [newName]: `Responsable.Salaire`
 /// becomes `Responsable.[Salaire brut]` once the column of the linked sheet is

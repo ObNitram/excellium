@@ -154,6 +154,8 @@ Un point suit une colonne Référence jusqu'à la ligne qu'elle désigne, dans s
 
 Le nom d'une feuille qui a une colonne Référence vers celle de la formule désigne, pour chaque ligne, les lignes de cette feuille qui pointent vers elle : dans la feuille Équipe, `Nombre(Tâches)` compte les tâches de chaque personne et `Somme(Tâches.Budget)` additionne leurs budgets. Quand la feuille pointe vers celle de la formule par plusieurs colonnes Référence, le chemin nomme celle à suivre juste après la feuille : `Somme(Tâches.Relecteur.Budget)` ; `Tâches.Budget` est alors refusé. Une colonne l'emporte sur une feuille de même nom.
 
+Après un point, l'aide de saisie propose les colonnes de la feuille que le chemin atteint (`Responsable.` propose celles de la feuille des personnes, `Tâches.Relecteur.` celles des tâches) ou, après une feuille qui pointe par plusieurs colonnes Référence (`Tâches.`), ces colonnes ; Tab n'écrit que le nom qui suit le point. Quand le chemin ne mène à aucune feuille, elle propose comme avant les fonctions dont le nom contient un point (`Arrondi.S`).
+
 Dès qu'une ligne peut avoir plusieurs lignes liées (une colonne Référence n – n, ou une feuille qui pointe vers celle-ci), chaque ligne porte une liste de valeurs :
 
 - les fonctions qui résument une colonne la résument ligne par ligne : `Somme(Projets.Budget)`, `Max(Projets.Fin)`, `Nombre(Projets)`, `Grande.Valeur(Projets.Budget; 2)`, `Joindre.Texte(", "; Vrai; Projets.Nom)`, `Nombre.Distinct(Projets.Client)`. Avec plusieurs arguments, elles y ajoutent la valeur des autres sur la même ligne : `Somme(Projets.Budget; Budget)` ;
@@ -631,7 +633,7 @@ Pas encore fait :
 - l'échelle du calendrier (mois ou semaine) et celle de la chronologie (jours, semaines, mois) ne sont pas enregistrées dans les vues ;
 - copier-coller, sélection de plusieurs cellules, navigation au clavier dans la grille, fusion de cellules ;
 - la hauteur d'une ligne ne s'adapte pas à une grande police ou au retour à la ligne : on la règle à la main ;
-- formules : pas de référence d'une case de calcul à une autre, ni de `Recherchex`, `Index` ou `Equiv` ; pas de somme conditionnelle sur une liste de lignes liées (`Somme.Si(Projets.Budget; …)`) ; l'aide de saisie ne propose pas les noms d'un chemin après le point ; la hauteur du volet de calcul et les groupes repliés ne sont pas mémorisés d'une session à l'autre ;
+- formules : pas de référence d'une case de calcul à une autre, ni de `Recherchex`, `Index` ou `Equiv` ; pas de somme conditionnelle sur une liste de lignes liées (`Somme.Si(Projets.Budget; …)`) ; la hauteur du volet de calcul et les groupes repliés ne sont pas mémorisés d'une session à l'autre ;
 - import et export vers d'autres formats (CSV, tableur) ;
 - assistant : pas d'outil pour déplacer ou masquer des colonnes, changer d'affichage (kanban, calendrier, chronologie) ni écrire le calcul des lignes de regroupement ; les réponses s'affichent en texte brut ;
 - schéma du classeur : on n'y ajoute ni ne supprime de table ou de colonne ; la disposition des tables n'est pas enregistrée d'une session à l'autre, et le diagramme ne s'exporte pas en image.
