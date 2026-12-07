@@ -132,21 +132,13 @@ AssistantTool readRows(WorkbookToolContext context) => AssistantTool(
   },
 );
 
-/// The text of a label, the value of a calculation, one value per column for a
-/// function applied to several columns, and `null` when there is nothing to
-/// compute or the calculation is in error.
+/// The text of a label, the value of a calculation, and `null` when there is
+/// nothing to compute or the calculation is in error.
 Object? calcCellResultJson(CalcCell cell) => switch (cell) {
   CalcBlank() => null,
   CalcText(:final text) => text,
   CalcResult(:final outcome) => switch (outcome) {
     FormulaScalar(:final value, :final unit) => formulaResultJson(value, unit),
-    FormulaMultiple(:final parts) => [
-      for (final part in parts)
-        {
-          'label': part.label,
-          'value': formulaResultJson(part.value, part.unit),
-        },
-    ],
     FormulaColumn() || FormulaFailure() || FormulaEmpty() => null,
   },
 };

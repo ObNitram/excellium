@@ -67,8 +67,8 @@ final class ColumnInput {
   );
 }
 
-/// Reduces a whole column to a single value (`Somme`, `Moyenne`…). When called
-/// with several columns, gives one result per column; with
+/// Reduces a whole column to a single value (`Somme`, `Moyenne`…). Given
+/// several columns, it reduces all their values together, as in Excel; with
 /// [parametersAfterColumn], it takes a single column, then its parameters
 /// (`Grande.Valeur(Prix; 2)`).
 abstract base class ColumnFunction extends FormulaFunction {

@@ -125,12 +125,12 @@ Une condition est une comparaison, une colonne Booléen, ou un nombre, vrai s'il
 
 Fonctions fournies, sous leur nom dans l'Excel français ; leur nom dans l'Excel anglais est aussi accepté (`SUM`, `ROUNDUP`…) :
 
-- sur une colonne entière (avec plusieurs colonnes, un résultat par colonne) : `Somme`, `Moyenne`, `Médiane`, `Min`, `Max`, `Nombre`, `Nombre.Vide`, `Mode`, `Produit`, `Écartype`, `Var` ;
+- sur une colonne entière (avec plusieurs colonnes de même nature, sur toutes leurs valeurs ensemble, comme dans Excel : `Max(Devis; Facture)` donne la plus grande valeur des deux colonnes) : `Somme`, `Moyenne`, `Médiane`, `Min`, `Max`, `Nombre`, `Nombre.Vide`, `Mode`, `Produit`, `Écartype`, `Var` ;
 - sur une colonne entière, avec un paramètre après la colonne, qui n'en prend alors qu'une : `Grande.Valeur`, `Petite.Valeur`, `Centile`, `Quartile` ;
 - ligne à ligne, sur des nombres : `Arrondi`, `Arrondi.Sup`, `Arrondi.Inf`, `Plafond`, `Plancher`, `Ent`, `Tronque`, `Abs`, `Signe`, `Mod`, `Puissance`, `Racine`, `Exp`, `Ln`, `Log`, `Log10` ;
 - ligne à ligne, sur des dates : `Date`, `Jour`, `Mois`, `Année`, `Joursem`, `No.Semaine.Iso`, `Heure`, `Minute`, `Mois.Décaler`, `Fin.Mois`, `Jours`, `Nb.Jours.Ouvrés`, `Série.Jour.Ouvré` (ces deux dernières sans jours fériés) ;
 - sur une colonne Événement : `Début`, `Fin`, `Durée` (un événement sans heure compte 24 h par jour) ;
-- ligne à ligne, entre plusieurs colonnes : `Max.Ligne`, `Min.Ligne`, qui donnent la plus grande ou la plus petite des valeurs remplies de la ligne (nombres, durées ou dates), là où `Max(Devis; Facture)` donne un résultat par colonne ;
+- ligne à ligne, entre plusieurs colonnes : `Max.Ligne`, `Min.Ligne`, qui donnent la plus grande ou la plus petite des valeurs remplies de la ligne (nombres, durées ou dates) ;
 - conditions, ligne à ligne : `Si`, `Si.Conditions`, `Et`, `Ou`, `Oux`, `Non`, `Estvide`, `Choisir` ;
 - sur les lignes d'une colonne qui remplissent des conditions : `Somme.Si`, `Moyenne.Si`, `Nombre.Si`, `Max.Si`, `Min.Si` ;
 - sans argument : `Aujourdhui`, `Maintenant`, `Pi`, `Vrai`, `Faux`.

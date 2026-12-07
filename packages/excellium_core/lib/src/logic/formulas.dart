@@ -149,9 +149,6 @@ final class SheetFormulas {
             ? const {}
             : {for (final row in _nonEmptyRows) row.id: value},
       ),
-      FormulaMultiple() => const FormulaColumnValues(
-        error: FormulaError(FormulaErrorCode.multipleNotCombinable),
-      ),
     };
   }
 

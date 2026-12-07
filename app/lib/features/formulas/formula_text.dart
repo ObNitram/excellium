@@ -34,9 +34,10 @@ String formulaErrorMessage(FormulaError error) {
     FormulaErrorCode.conditionExpected =>
       'La fonction $detail attend une condition, par exemple Statut = "Fait" '
           'ou une colonne Booléen.',
-    FormulaErrorCode.mixedResults =>
-      'La fonction $detail choisit entre des valeurs de natures différentes : '
-          'donnez-lui des nombres, des dates ou des durées, sans les mélanger.',
+    FormulaErrorCode.mixedNatures =>
+      'La fonction $detail reçoit des valeurs de natures différentes : '
+          'donnez-lui des nombres, des pourcentages, des dates ou des durées, '
+          'sans les mélanger.',
     FormulaErrorCode.datesNotComputable =>
       'Ce calcul n\'a pas de sens sur des dates : une date reçoit ou perd des '
           'jours, ou se soustrait d\'une autre date.',
@@ -45,9 +46,6 @@ String formulaErrorMessage(FormulaError error) {
           'Aujourdhui().',
     FormulaErrorCode.eventExpected =>
       'La fonction $detail attend une colonne Événement.',
-    FormulaErrorCode.multipleNotCombinable =>
-      'Une fonction appliquée à plusieurs colonnes donne plusieurs '
-          'résultats : gardez une seule colonne ici.',
     FormulaErrorCode.cyclic => 'Une formule ne peut pas dépendre d\'elle-même.',
     FormulaErrorCode.brokenColumn =>
       'La colonne « $detail » contient une erreur.',
@@ -100,16 +98,6 @@ CalcDisplay calcDisplay(CalcCell cell) {
             text: formulaValueText(value, unit),
             isValue: true,
             isNumber: true,
-            error: null,
-          );
-        case FormulaMultiple(:final parts):
-          return (
-            text: [
-              for (final part in parts)
-                '${part.label} ${formulaValueText(part.value, part.unit)}',
-            ].join(' · '),
-            isValue: true,
-            isNumber: false,
             error: null,
           );
         case FormulaColumn(:final values, :final unit):

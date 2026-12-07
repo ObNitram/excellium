@@ -34,9 +34,9 @@ ToolRejection formulaRejection(FormulaError error) {
       'function $detail expects a condition: a comparison such as '
           'Statut = "Fait", a Boolean column, or a number (true when it is '
           'not zero)',
-    FormulaErrorCode.mixedResults =>
-      'function $detail chooses among values of different natures (dates, '
-          'durations, numbers): give it values of a single nature',
+    FormulaErrorCode.mixedNatures =>
+      'function $detail is given values of different natures (numbers, '
+          'percentages, dates, durations): give it values of a single nature',
     FormulaErrorCode.datesNotComputable =>
       'a date only accepts adding or subtracting a number of days or a '
           'duration, and subtracting another date, which gives a duration; '
@@ -47,9 +47,6 @@ ToolRejection formulaRejection(FormulaError error) {
           'gives dates, or Aujourdhui()',
     FormulaErrorCode.eventExpected =>
       'function $detail expects an Event column',
-    FormulaErrorCode.multipleNotCombinable =>
-      'a function applied to several columns gives several results, which '
-          'cannot be combined: keep a single column there',
     FormulaErrorCode.cyclic => 'it depends on itself',
     FormulaErrorCode.brokenColumn =>
       'it cites column "$detail", whose own formula is in error',

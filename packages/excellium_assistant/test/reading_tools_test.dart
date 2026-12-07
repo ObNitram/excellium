@@ -521,7 +521,7 @@ void main() {
       await book.service.setCalcCell(
         await book.column('Durée'),
         0,
-        '=Somme(Budget; Durée)',
+        '=Somme(Durée)',
       );
 
       final output = await book.run('read_rows', {
@@ -544,11 +544,8 @@ void main() {
         {
           'column_id': await book.columnId('Durée'),
           'line': 1,
-          'content': '=Somme(Budget; Durée)',
-          'result': [
-            {'label': 'Budget', 'value': 2650.5},
-            {'label': 'Durée', 'value': '13 h 30 min'},
-          ],
+          'content': '=Somme(Durée)',
+          'result': '13 h 30 min',
         },
       ]);
     });

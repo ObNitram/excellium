@@ -186,9 +186,10 @@ enum FormulaErrorCode {
   /// condition. [FormulaError.detail]: the function name.
   conditionExpected,
 
-  /// A function chooses among values of different natures, such as a date and
-  /// a duration. [FormulaError.detail]: the function name.
-  mixedResults,
+  /// A function is given values of different natures, which it chooses among
+  /// (`Si`) or puts together (`Max(Échéance; Durée)`).
+  /// [FormulaError.detail]: the function name.
+  mixedNatures,
 
   /// An operation that makes no sense on dates: a sum, a product, two dates
   /// added together.
@@ -201,10 +202,6 @@ enum FormulaErrorCode {
   /// A function was given something else than an Event column.
   /// [FormulaError.detail]: the function name.
   eventExpected,
-
-  /// A multiple result (a function applied to several columns) used in a
-  /// calculation.
-  multipleNotCombinable,
 
   /// The formula depends on itself.
   cyclic,
@@ -274,39 +271,6 @@ final class FormulaColumn extends FormulaOutcome {
 
   @override
   String toString() => 'FormulaColumn($values, ${unit.name})';
-}
-
-/// Several named values, for example `Somme(Budget; Durée)`.
-final class FormulaMultiple extends FormulaOutcome {
-  const FormulaMultiple(this.parts);
-
-  final List<FormulaPart> parts;
-
-  @override
-  String toString() => 'FormulaMultiple($parts)';
-}
-
-@immutable
-final class FormulaPart {
-  const FormulaPart(this.label, this.value, [this.unit = FormulaUnit.number]);
-
-  /// What the value relates to, usually a column name.
-  final String label;
-  final double? value;
-  final FormulaUnit unit;
-
-  @override
-  bool operator ==(Object other) =>
-      other is FormulaPart &&
-      other.label == label &&
-      other.value == value &&
-      other.unit == unit;
-
-  @override
-  int get hashCode => Object.hash(label, value, unit);
-
-  @override
-  String toString() => '$label=$value';
 }
 
 enum FormulaFunctionKind {

@@ -185,22 +185,12 @@ void main() {
       expect(scalar('Somme(Budget) - 1000'), 3300);
     });
 
-    test('plusieurs colonnes donnent un résultat par colonne', () {
-      final outcome = run('somme(budget; Durée)');
-      expect(outcome, isA<FormulaMultiple>());
-      expect((outcome as FormulaMultiple).parts, const [
-        FormulaPart('Budget', 4300),
-        FormulaPart('Durée', 22.5, FormulaUnit.duration),
-      ]);
+    test('plusieurs colonnes se résument ensemble, comme dans Excel', () {
+      expect(scalar('somme(budget; Quantité)'), 4321);
+      expect(scalar('Max(Budget * 2; Quantité)'), 2400);
+      expect(scalar('Nombre(Budget; Échéance)'), 9);
+      expect(scalar('Somme(Budget; Quantité) * 2'), 8642);
     });
-
-    test(
-      'un résultat multiple s\'étiquette par le texte d\'une expression',
-      () {
-        final outcome = run('Max(Budget * 2; Avancement)') as FormulaMultiple;
-        expect(outcome.parts.map((p) => p.label), ['Budget * 2', 'Avancement']);
-      },
-    );
 
     test('une colonne vide ne donne pas de valeur', () {
       expect(scalar('Somme(Vide)'), isNull);
@@ -271,10 +261,11 @@ void main() {
       expect(error('Échéance * 2').code, FormulaErrorCode.datesNotComputable);
     });
 
-    test('un résultat multiple ne se combine pas', () {
+    test('des colonnes de natures différentes ne se résument pas ensemble', () {
+      expect(error('Somme(Budget; Durée)').code, FormulaErrorCode.mixedNatures);
       expect(
-        error('Somme(Budget; Durée) * 2').code,
-        FormulaErrorCode.multipleNotCombinable,
+        error('Max(Échéance; Budget)').code,
+        FormulaErrorCode.mixedNatures,
       );
     });
 

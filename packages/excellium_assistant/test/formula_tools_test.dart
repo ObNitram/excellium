@@ -151,7 +151,7 @@ void main() {
       );
       expect(
         await rejectionOf('Somme(Budget; Avancement) + 1'),
-        contains('gives several results, which cannot be combined'),
+        contains('function Somme is given values of different natures'),
       );
       expect(
         await rejectionOf('Budget # 2'),

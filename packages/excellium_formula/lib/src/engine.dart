@@ -66,7 +66,6 @@ final class ExcelliumFormulaEngine implements FormulaEngine {
       return switch (_Evaluation(this, source, scope).value(tree)) {
         _SingleValue(:final value, :final unit) => FormulaScalar(value, unit),
         _ValuePerRow(:final values, :final unit) => FormulaColumn(values, unit),
-        _NamedResults(:final parts) => FormulaMultiple(parts),
         _NonNumericColumn(:final name) ||
         _PeriodPerRow(:final name) ||
         _TextPerRow(
@@ -129,12 +128,6 @@ final class _SingleText extends _Value {
   final String written;
 }
 
-final class _NamedResults extends _Value {
-  const _NamedResults(this.parts);
-
-  final List<FormulaPart> parts;
-}
-
 /// An Event column: only the functions that read events, and counting, accept
 /// it.
 final class _PeriodPerRow extends _Value {
@@ -191,7 +184,6 @@ final class _Evaluation {
 
   /// A number or a date, single or one per row.
   _Value _computable(_Value value) => switch (value) {
-    _NamedResults() => fail(FormulaErrorCode.multipleNotCombinable),
     _NonNumericColumn(:final name) ||
     _PeriodPerRow(:final name) ||
     _TextPerRow(:final name) => fail(FormulaErrorCode.notNumeric, name),
@@ -211,7 +203,6 @@ final class _Evaluation {
   }
 
   _Value _date(FormulaFunction function, _Value value) {
-    if (value is _NamedResults) fail(FormulaErrorCode.multipleNotCombinable);
     if ((value is _SingleValue || value is _ValuePerRow) &&
         _unitOf(value) == FormulaUnit.date) {
       return value;
@@ -376,7 +367,6 @@ final class _Evaluation {
   /// A text compares only with a text.
   _Value _texts(_Value value) => switch (value) {
     _TextPerRow() || _SingleText() => value,
-    _NamedResults() => fail(FormulaErrorCode.multipleNotCombinable),
     _ => fail(FormulaErrorCode.notComparable),
   };
 
@@ -433,7 +423,7 @@ final class _Evaluation {
           return periods.length;
         case _NonNumericColumn(:final filled):
           return filled.length;
-        case _SingleValue() || _SingleText() || _NamedResults():
+        case _SingleValue() || _SingleText():
           break;
       }
     }
@@ -526,8 +516,8 @@ final class _Evaluation {
     };
   }
 
-  /// A column function gives one result per argument, unless it takes
-  /// parameters after its column.
+  /// As in Excel, a column function given several arguments reduces all their
+  /// values together: `Max(Devis; Facture)` is the largest of both columns.
   _Value _columnCall(ColumnFunction function, CallNode node) {
     if (function.parametersAfterColumn.isNotEmpty) {
       return _columnCallWithParameters(function, node);
@@ -535,14 +525,21 @@ final class _Evaluation {
     if (node.arguments.isEmpty) {
       fail(FormulaErrorCode.wrongArgumentCount, function.name);
     }
-    final parts = <FormulaPart>[];
-    for (final argument in node.arguments) {
-      final result = _reduce(function, value(argument));
-      parts.add(FormulaPart(_label(argument), result.value, result.unit));
-    }
-    return parts.length == 1
-        ? _SingleValue(parts.single.value, parts.single.unit)
-        : _NamedResults(parts);
+    final inputs = [
+      for (final argument in node.arguments)
+        _columnInput(function, value(argument)),
+    ];
+    final units = {for (final (input: _, :unit) in inputs) unit};
+    if (units.length > 1) fail(FormulaErrorCode.mixedNatures, function.name);
+    final combined = ColumnInput(
+      numbers: [for (final (:input, unit: _) in inputs) ...input.numbers],
+      cellCount: inputs.fold(0, (count, part) => count + part.input.cellCount),
+      filledCount: inputs.fold(
+        0,
+        (count, part) => count + part.input.filledCount,
+      ),
+    );
+    return _SingleValue(_computeFinite(function, combined), units.single);
   }
 
   /// `Grande.Valeur(Prix; 2)`: a single column, then parameters, each written
@@ -589,8 +586,6 @@ final class _Evaluation {
     _Value value,
   ) {
     switch (value) {
-      case _NamedResults():
-        fail(FormulaErrorCode.multipleNotCombinable);
       case _SingleText(:final written):
         fail(FormulaErrorCode.textNotComputable, written);
       case _NonNumericColumn(:final name, filled: final filledCells):
@@ -732,7 +727,6 @@ final class _Evaluation {
 
   /// [value] on [rows] only; a single value is repeated on each of them.
   _Value _onlyRows(_Value value, List<int> rows) => switch (value) {
-    _NamedResults() => fail(FormulaErrorCode.multipleNotCombinable),
     _SingleText() => value,
     _SingleValue(value: final single, :final unit) => _ValuePerRow([
       for (final _ in rows) single,
@@ -798,7 +792,6 @@ final class _Evaluation {
   /// 1 or 0 on each row: a number counts as true when it is not zero, an
   /// empty value as false.
   _Value _condition(FormulaFunction function, _Value value) {
-    if (value is _NamedResults) fail(FormulaErrorCode.multipleNotCombinable);
     if ((value is! _SingleValue && value is! _ValuePerRow) ||
         _unitOf(value) == FormulaUnit.date) {
       fail(FormulaErrorCode.conditionExpected, function.name);
@@ -815,7 +808,6 @@ final class _Evaluation {
   _Value _filledPerRow(_Value value) {
     double? filled(bool isFilled) => isFilled ? 1 : null;
     return switch (value) {
-      _NamedResults() => fail(FormulaErrorCode.multipleNotCombinable),
       _SingleValue(value: final single) => _SingleValue(filled(single != null)),
       _SingleText(:final text) => _SingleValue(filled(text != null)),
       _ValuePerRow(:final values) => _ValuePerRow([
@@ -846,7 +838,7 @@ final class _Evaluation {
         others.single != FormulaUnit.date) {
       return others.single;
     }
-    fail(FormulaErrorCode.mixedResults, function.name);
+    fail(FormulaErrorCode.mixedNatures, function.name);
   }
 
   _Value _argument(
@@ -865,9 +857,6 @@ final class _Evaluation {
     }
     final events = value(node.arguments.single);
     if (events is! _PeriodPerRow) {
-      if (events is _NamedResults) {
-        fail(FormulaErrorCode.multipleNotCombinable);
-      }
       fail(FormulaErrorCode.eventExpected, function.name);
     }
     return _ValuePerRow([
@@ -884,19 +873,6 @@ final class _Evaluation {
         ? _scope.nowWithTheTimeOfDay
         : _scope.now;
     return _SingleValue(_finiteOrNull(function.compute(now)), function.unit);
-  }
-
-  /// The exact name of the column when the argument is one, otherwise the text
-  /// as written.
-  String _label(Node argument) {
-    if (argument is NameNode) {
-      final column = _scope.column(argument.name);
-      if (column is FormulaSeries && column.name.isNotEmpty) return column.name;
-      if (column is FormulaLabels) return column.name;
-      if (column is FormulaTexts) return column.name;
-      if (column is FormulaPeriods) return column.name;
-    }
-    return _source.substring(argument.start, argument.end).trim();
   }
 }
 

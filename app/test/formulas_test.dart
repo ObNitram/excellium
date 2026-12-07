@@ -279,15 +279,12 @@ void main() {
       await book.service.setCalcCell(
         await book.column('Budget'),
         2,
-        '=Somme(Budget; Durée)',
+        '=Somme(Budget; Budget × 2)',
       );
       await openCalcs(tester);
 
       expect(textIn(calcCell(2, 'Budget'), '53,33 %'), findsOneWidget);
-      expect(
-        textIn(calcCell(3, 'Budget'), 'Budget 2 650 · Durée 13 h 30 min'),
-        findsOneWidget,
-      );
+      expect(textIn(calcCell(3, 'Budget'), '7 950'), findsOneWidget);
     });
 
     testWidgets('un calcul incorrect affiche #ERREUR et un message', (

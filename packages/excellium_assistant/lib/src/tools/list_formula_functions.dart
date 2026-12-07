@@ -43,12 +43,13 @@ const String _formulaSyntax =
     'Quantité × Prix. A function that applies to a whole column gives the '
     'same value on every row. '
     'A calc cell, below the table, holds either a label or a calculation '
-    'over the whole table, which starts with "=": =Somme(Budget). A '
-    'function given several columns there gives one result per column: '
-    '=Somme(Budget; Durée); a function that takes a parameter after its '
-    'column takes a single column: Grande.Valeur(Budget; 2). To compare '
-    'columns on each row, use Max.Ligne and Min.Ligne: Max(Devis; Facture) '
-    'gives one result per column.';
+    'over the whole table, which starts with "=": =Somme(Budget). As in '
+    'Excel, a function that applies to a whole column, given several '
+    'columns of the same nature, puts their values together: Max(Devis; '
+    'Facture) is the largest value of both columns. One that takes a '
+    'parameter after its column takes a single column: '
+    'Grande.Valeur(Budget; 2). To compare columns on each row, use Max.Ligne '
+    'and Min.Ligne.';
 
 AssistantTool listFormulaFunctions(WorkbookToolContext context) =>
     AssistantTool(

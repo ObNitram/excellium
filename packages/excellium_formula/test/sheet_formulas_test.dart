@@ -151,16 +151,16 @@ void main() {
       expect(values.values, isEmpty);
     });
 
-    test('un résultat multiple est refusé', () {
-      final multi = col(
-        'Multi',
+    test('des colonnes de natures différentes sont refusées ensemble', () {
+      final mixed = col(
+        'Mélange',
         ColumnType.formula,
         formula: 'Somme(Budget; Durée)',
       );
 
       expect(
-        formulas([multi]).column(multi.id).error?.code,
-        FormulaErrorCode.multipleNotCombinable,
+        formulas([mixed]).column(mixed.id).error?.code,
+        FormulaErrorCode.mixedNatures,
       );
     });
 
