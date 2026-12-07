@@ -42,9 +42,7 @@ class CellView extends ConsumerWidget {
     final style = resolveStyle(
       column,
       row,
-      column.type == ColumnType.formula
-          ? ref.watch(sheetFormulasProvider(row.sheetId)).column(column.id).unit
-          : null,
+      watchedDisplayedColumnType(ref, column),
     );
     // The selected cell of a type entered with the keyboard turns into an input
     // field.
@@ -234,97 +232,115 @@ class CellView extends ConsumerWidget {
       );
 
   Widget _content(WidgetRef ref, ResolvedStyle style) {
-    final value = row[column.id];
     switch (column.type) {
-      case ColumnType.boolean:
-        return _boolean(ref, style, value is BoolValue && value.value);
-
-      case ColumnType.percent:
-        if (value is NumberValue &&
-            style.percentDisplay == PercentDisplay.bar) {
-          final ratio = (value.number / 100).clamp(0, 1).toDouble();
-          return Row(
-            children: [
-              Expanded(
-                child: Container(
-                  key: const Key('percent-bar'),
-                  height: 8,
-                  alignment: Alignment.centerLeft,
-                  decoration: BoxDecoration(
-                    color: AppColors.headerLine,
-                    borderRadius: BorderRadius.circular(4),
-                  ),
-                  child: FractionallySizedBox(
-                    widthFactor: ratio,
-                    heightFactor: 1,
-                    child: Container(
-                      decoration: BoxDecoration(
-                        color: AppColors.accent,
-                        borderRadius: BorderRadius.circular(4),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 6),
-              ConstrainedBox(
-                constraints: const BoxConstraints(minWidth: 32),
-                child: Text(
-                  _number(value, column.type, style),
-                  textAlign: TextAlign.right,
-                  style: _textStyle(
-                    style,
-                    color: AppColors.textSubtle,
-                  ).copyWith(fontSize: 11),
-                ),
-              ),
-            ],
-          );
-        }
-        return _text(_number(value, column.type, style), style);
-
       case ColumnType.singleCategory:
       case ColumnType.multiCategory:
       case ColumnType.reference:
         return _chips(ref, _choiceLabels(ref), style);
 
       case ColumnType.formula:
-        // An empty row has no computed value.
-        final computed = ref.watch(sheetFormulasProvider(row.sheetId));
-        final values = computed.column(column.id);
-        if (values.hasError) {
+        final formulas = ref.watch(sheetFormulasProvider(row.sheetId));
+        if (formulas.column(column.id).hasError) {
+          // An empty row has no computed value.
           return row.isEmpty
               ? const SizedBox.shrink()
               : _text(formulaErrorMark, style, color: AppColors.danger);
         }
-        // A numeric result follows the chosen decimals and symbol, a duration
-        // the chosen display, like a Duration column; a date keeps its own
-        // presentation.
-        final cell = formulaAsCell(values.values[row.id], values.unit);
-        if (cell == null) return const SizedBox.shrink();
-        if (cell.value case BoolValue(value: final checked)) {
-          return _computedBoolean(style, checked);
-        }
-        return _text(switch (cell.value) {
-          NumberValue() => _number(cell.value, cell.type, style),
-          DurationValue() => _duration(cell.value, style),
-          _ => formatCell(cell.value, cell.type),
-        }, style);
-
-      case ColumnType.number:
-      case ColumnType.quantity:
-        return _text(_number(value, column.type, style), style);
+        final computed = computedCell(formulas, column, row);
+        if (computed == null) return const SizedBox.shrink();
+        return _value(
+          ref,
+          style,
+          computed.value,
+          computed.type,
+          changeable: false,
+        );
 
       case ColumnType.text:
-        return _text(formatCell(value, column.type), style, opensLinks: true);
-
-      case ColumnType.duration:
-        return _text(_duration(value, style), style);
-
+      case ColumnType.number:
+      case ColumnType.percent:
+      case ColumnType.quantity:
+      case ColumnType.boolean:
       case ColumnType.date:
       case ColumnType.event:
-        return _text(formatCell(value, column.type), style);
+      case ColumnType.duration:
+        return _value(
+          ref,
+          style,
+          row[column.id],
+          column.type,
+          changeable: true,
+        );
     }
+  }
+
+  /// [value] as a column of [type] shows it, whether it was entered or is the
+  /// result of a formula. Only an entered value is [changeable] in the cell.
+  Widget _value(
+    WidgetRef ref,
+    ResolvedStyle style,
+    CellValue? value,
+    ColumnType type, {
+    required bool changeable,
+  }) => switch (type) {
+    ColumnType.boolean => _boolean(
+      ref,
+      style,
+      value is BoolValue && value.value,
+      changeable: changeable,
+    ),
+    ColumnType.percent
+        when value is NumberValue &&
+            style.percentDisplay == PercentDisplay.bar =>
+      _percentBar(value, style),
+    ColumnType.number ||
+    ColumnType.percent ||
+    ColumnType.quantity => _text(_number(value, type, style), style),
+    ColumnType.text => _text(formatCell(value, type), style, opensLinks: true),
+    ColumnType.duration => _text(_duration(value, style), style),
+    _ => _text(formatCell(value, type), style),
+  };
+
+  /// [value] in points: 100 fills the bar.
+  Widget _percentBar(NumberValue value, ResolvedStyle style) {
+    final ratio = (value.number / 100).clamp(0, 1).toDouble();
+    return Row(
+      children: [
+        Expanded(
+          child: Container(
+            key: const Key('percent-bar'),
+            height: 8,
+            alignment: Alignment.centerLeft,
+            decoration: BoxDecoration(
+              color: AppColors.headerLine,
+              borderRadius: BorderRadius.circular(4),
+            ),
+            child: FractionallySizedBox(
+              widthFactor: ratio,
+              heightFactor: 1,
+              child: Container(
+                decoration: BoxDecoration(
+                  color: AppColors.accent,
+                  borderRadius: BorderRadius.circular(4),
+                ),
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(width: 6),
+        ConstrainedBox(
+          constraints: const BoxConstraints(minWidth: 32),
+          child: Text(
+            _number(value, ColumnType.percent, style),
+            textAlign: TextAlign.right,
+            style: _textStyle(
+              style,
+              color: AppColors.textSubtle,
+            ).copyWith(fontSize: 11),
+          ),
+        ),
+      ],
+    );
   }
 
   String _duration(CellValue? value, ResolvedStyle style) => formatCell(
@@ -411,19 +427,13 @@ class CellView extends ConsumerWidget {
           ),
         );
 
-  /// Like a Boolean cell, but it cannot be changed: a formula computes it.
-  Widget _computedBoolean(ResolvedStyle style, bool checked) =>
-      switch (style.boolDisplay) {
-        BoolDisplay.checkbox => AppCheckbox(value: checked),
-        BoolDisplay.toggle => AppSwitch(value: checked),
-        BoolDisplay.text => _text(
-          checked ? 'Vrai' : 'Faux',
-          style,
-          color: checked ? AppColors.text : AppColors.textMuted,
-        ),
-      };
-
-  Widget _boolean(WidgetRef ref, ResolvedStyle style, bool checked) {
+  /// The result of a formula, not [changeable], cannot be checked by hand.
+  Widget _boolean(
+    WidgetRef ref,
+    ResolvedStyle style,
+    bool checked, {
+    required bool changeable,
+  }) {
     void toggle(bool next) {
       // The keyboard follows, to move on from the cell.
       ref
@@ -434,20 +444,23 @@ class CellView extends ConsumerWidget {
       });
     }
 
+    final text = _text(
+      checked ? 'Vrai' : 'Faux',
+      style,
+      color: checked ? AppColors.text : AppColors.textMuted,
+    );
     switch (style.boolDisplay) {
       case BoolDisplay.checkbox:
-        return AppCheckbox(value: checked, onChanged: toggle);
-      case BoolDisplay.toggle:
-        return AppSwitch(value: checked, onChanged: toggle);
-      case BoolDisplay.text:
-        return AppInkWell(
-          onTap: () => toggle(!checked),
-          child: _text(
-            checked ? 'Vrai' : 'Faux',
-            style,
-            color: checked ? AppColors.text : AppColors.textMuted,
-          ),
+        return AppCheckbox(
+          value: checked,
+          onChanged: changeable ? toggle : null,
         );
+      case BoolDisplay.toggle:
+        return AppSwitch(value: checked, onChanged: changeable ? toggle : null);
+      case BoolDisplay.text:
+        return changeable
+            ? AppInkWell(onTap: () => toggle(!checked), child: text)
+            : text;
     }
   }
 }

@@ -72,8 +72,22 @@ AssistantTool listFormulaFunctions(WorkbookToolContext context) =>
                 FormulaFunctionKind.row => 'each row',
                 FormulaFunctionKind.value => 'nothing, gives one value',
               },
+              'gives': _resultText(function.result),
               'example': function.example,
             },
         ],
       },
     );
+
+String _resultText(FormulaResultType result) => switch (result) {
+  FormulaResultType(unit: final unit?, :final keepsTheTimeOfDay) =>
+    switch (unit) {
+      FormulaUnit.number => 'a number',
+      FormulaUnit.percent => 'a percentage',
+      FormulaUnit.duration => 'a duration',
+      FormulaUnit.date => keepsTheTimeOfDay ? 'a date and time' : 'a date',
+      FormulaUnit.boolean => 'true or false',
+    },
+  FormulaResultType(:final sameAsParameter) =>
+    'the same type as its argument "$sameAsParameter"',
+};

@@ -1,6 +1,8 @@
 import 'package:excellium_core/excellium_core.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../shared/app_icons.dart';
+import 'grid_providers.dart';
 
 extension ColumnTypeUi on ColumnType {
   String get label => switch (this) {
@@ -70,13 +72,51 @@ extension ColumnTypeUi on ColumnType {
   };
 }
 
-/// "Quantité (km)" for a Quantity column whose unit is chosen; otherwise the
-/// label of its type.
-String columnTypeLabel(ColumnDef column) => switch (column) {
-  ColumnDef(type: ColumnType.quantity, quantityUnit: final unit?) =>
-    '${ColumnType.quantity.label} (${unit.symbol})',
-  _ => column.type.label,
-};
+/// "Quantité (km)" for a Quantity column whose unit is chosen, "Formule
+/// (Durée)" for a Formula column whose formula gives [formulaUnit]; otherwise
+/// the label of its type.
+String columnTypeLabel(ColumnDef column, {FormulaUnit? formulaUnit}) =>
+    switch (column) {
+      ColumnDef(type: ColumnType.quantity, quantityUnit: final unit?) =>
+        '${ColumnType.quantity.label} (${unit.symbol})',
+      ColumnDef(type: ColumnType.formula) when formulaUnit != null =>
+        '${ColumnType.formula.label} (${formulaUnitLabel(formulaUnit)})',
+      _ => column.type.label,
+    };
+
+/// [columnTypeLabel], with what a Formula column gives as its formula is now.
+String watchedColumnTypeLabel(WidgetRef ref, ColumnDef column) =>
+    columnTypeLabel(
+      column,
+      formulaUnit: column.type == ColumnType.formula
+          ? ref.watch(
+              formulaResultUnitProvider((
+                sheetId: column.sheetId,
+                columnId: column.id,
+              )),
+            )
+          : null,
+    );
+
+/// Named as the column types that hold such values: "Durée".
+String formulaUnitLabel(FormulaUnit unit, {bool keepsTheTimeOfDay = false}) =>
+    switch (unit) {
+      FormulaUnit.date when keepsTheTimeOfDay => 'Date et heure',
+      _ => columnTypeOfFormulaResult(unit).label,
+    };
+
+/// The type [column] is displayed and styled as: a Formula column takes that
+/// of its result as its formula is now (a percentage gets a progress bar, as
+/// in a Percent column), and keeps its own while its formula gives nothing.
+ColumnType watchedDisplayedColumnType(WidgetRef ref, ColumnDef column) {
+  if (column.type != ColumnType.formula) return column.type;
+  final resultUnit = ref.watch(
+    formulaResultUnitProvider((sheetId: column.sheetId, columnId: column.id)),
+  );
+  return resultUnit == null
+      ? ColumnType.formula
+      : columnTypeOfFormulaResult(resultUnit);
+}
 
 /// Falls back to "Colonne A" when the column has no name.
 String columnTitle(ColumnDef column) => column.name.trim().isEmpty

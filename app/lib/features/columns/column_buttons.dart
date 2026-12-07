@@ -115,7 +115,7 @@ class _ColumnNameButtonState extends ConsumerState<ColumnNameButton> {
   }
 }
 
-class ColumnTypeButton extends StatelessWidget {
+class ColumnTypeButton extends ConsumerWidget {
   const ColumnTypeButton({
     super.key,
     required this.column,
@@ -130,12 +130,12 @@ class ColumnTypeButton extends StatelessWidget {
   final VoidCallback? after;
 
   @override
-  Widget build(BuildContext context) => Popover(
+  Widget build(BuildContext context, WidgetRef ref) => Popover(
     width: 288,
     anchorBuilder: (context, toggle, _) => DropButton(
       tooltip: 'Changer le type de la colonne',
       icon: column.type.icon,
-      label: columnTypeLabel(column),
+      label: watchedColumnTypeLabel(ref, column),
       color: AppColors.textMuted,
       onPressed: toggle,
     ),

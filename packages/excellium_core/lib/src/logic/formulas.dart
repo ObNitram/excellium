@@ -343,6 +343,16 @@ final class _Scope implements FormulaScope {
 double _inDays(DateTime moment) =>
     moment.millisecondsSinceEpoch / Duration.millisecondsPerDay;
 
+/// The column type that holds such values: a formula result is displayed and
+/// styled as in a column of this type.
+ColumnType columnTypeOfFormulaResult(FormulaUnit unit) => switch (unit) {
+  FormulaUnit.number => ColumnType.number,
+  FormulaUnit.percent => ColumnType.percent,
+  FormulaUnit.duration => ColumnType.duration,
+  FormulaUnit.date => ColumnType.date,
+  FormulaUnit.boolean => ColumnType.boolean,
+};
+
 /// Lets a formula result be displayed with the same rules as entered cells.
 /// Numbers are rounded to two decimals, durations to the second; a boolean is
 /// a checkbox. A date with a time (`Maintenant()`, the start of a meeting) is

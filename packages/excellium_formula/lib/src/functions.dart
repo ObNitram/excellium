@@ -29,14 +29,51 @@ sealed class FormulaFunction {
   /// Shown in the help: `Arrondi(valeur : Numérique; [décimales : Entier])`.
   List<FormulaParameterInfo> get signature;
 
+  /// Shown in the help after the signature. Each kind of function deduces it
+  /// from how it chooses the unit of its result.
+  FormulaResultType get result;
+
   FormulaFunctionInfo get info => FormulaFunctionInfo(
     name: name,
     kind: kind,
     example: example,
     description: description,
     signature: signature,
+    result: result,
   );
 }
+
+/// The units a function that takes them gives back unchanged keep the nature of
+/// [parameter]; otherwise, a single unit for all of them is the nature of the
+/// result.
+FormulaResultType _resultFromUnits(
+  FormulaParameterInfo parameter,
+  List<FormulaUnit> units,
+  FormulaUnit Function(FormulaUnit unit) unitFor,
+) {
+  final results = [for (final unit in units) unitFor(unit)];
+  final keepsTheUnit = [
+    for (final (index, unit) in units.indexed) results[index] == unit,
+  ].every((kept) => kept);
+  if (keepsTheUnit && units.length > 1) {
+    return FormulaResultType.sameAs(parameter.name);
+  }
+  return results.toSet().length == 1
+      ? FormulaResultType.fixed(results.first)
+      : FormulaResultType.sameAs(parameter.name);
+}
+
+/// What a value of [type] may be, for the functions that keep its unit.
+List<FormulaUnit> _unitsOf(FormulaParameterType type) => switch (type) {
+  FormulaParameterType.date => const [FormulaUnit.date],
+  FormulaParameterType.numericOrDate => const [
+    FormulaUnit.number,
+    FormulaUnit.percent,
+    FormulaUnit.duration,
+    FormulaUnit.date,
+  ],
+  _ => const [FormulaUnit.number, FormulaUnit.percent, FormulaUnit.duration],
+};
 
 final class ColumnInput {
   const ColumnInput({
@@ -107,6 +144,12 @@ abstract base class ColumnFunction extends FormulaFunction {
   /// fraction (`Produit`).
   FormulaUnit unitFor(FormulaUnit unit) => unit;
 
+  @override
+  FormulaResultType get result {
+    final column = signature.first;
+    return _resultFromUnits(column, _unitsOf(column.type), unitFor);
+  }
+
   /// Returns `null` if there is nothing to compute.
   double? compute(ColumnInput input);
 }
@@ -123,6 +166,11 @@ abstract base class ConditionalColumnFunction extends FormulaFunction {
 
   /// Without a column: counts the rows that meet the conditions (`Nombre.Si`).
   bool get countsRows => false;
+
+  @override
+  FormulaResultType get result => countsRows
+      ? const FormulaResultType.fixed(FormulaUnit.number)
+      : reduction.result;
 
   @override
   List<FormulaParameterInfo> get signature => [
@@ -172,6 +220,10 @@ abstract base class RowFunction extends FormulaFunction {
   /// otherwise.
   FormulaUnit unitFor(FormulaUnit unit) => unit;
 
+  @override
+  FormulaResultType get result =>
+      _resultFromUnits(valueParameter, _unitsOf(valueParameter.type), unitFor);
+
   /// Returns `null` when the value has no result, such as the square root of a
   /// negative number. A date is a number of days (see [FormulaUnit.date]).
   double? compute(double value, List<double> parameters);
@@ -193,6 +245,17 @@ abstract base class LogicalFunction extends FormulaFunction {
   /// [FormulaParameterType.numericOrDate] parameters (`Si`, `Choisir`).
   FormulaUnit? get unit => FormulaUnit.boolean;
 
+  /// Without a [unit], that of the first value it chooses among: `si vrai`
+  /// for `Si`.
+  @override
+  FormulaResultType get result {
+    if (unit case final unit?) return FormulaResultType.fixed(unit);
+    final firstValue = signature.firstWhere(
+      (parameter) => parameter.type == FormulaParameterType.numericOrDate,
+    );
+    return FormulaResultType.sameAs(firstValue.name);
+  }
+
   /// One value per argument, on the same row: a condition is 1 or 0, an empty
   /// one being 0; an argument of [FormulaParameterType.anyType] is 1 when it is
   /// filled; any other is `null` when it is empty.
@@ -213,6 +276,9 @@ abstract base class PeriodFunction extends FormulaFunction {
 
   FormulaUnit get unit;
 
+  @override
+  FormulaResultType get result => FormulaResultType.fixed(unit);
+
   double? compute(FormulaPeriod period);
 }
 
@@ -231,6 +297,10 @@ abstract base class ValueFunction extends FormulaFunction {
   /// True for `Maintenant()`: its result changes every minute, and the sheet
   /// is computed again for it.
   bool get readsTheTimeOfDay => false;
+
+  @override
+  FormulaResultType get result =>
+      FormulaResultType.fixed(unit, keepsTheTimeOfDay: readsTheTimeOfDay);
 
   /// [now] is on the wall clock of the user.
   double? compute(DateTime now);

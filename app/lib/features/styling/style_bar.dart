@@ -13,9 +13,9 @@ import '../../shared/segmented.dart';
 import '../../shared/workbook_fields.dart';
 import '../formulas/formula_text.dart';
 import '../grid/calc_pane.dart' show calcRowCount;
-import '../grid/column_type_ui.dart';
 import '../grid/grid_providers.dart';
 import 'colors.dart';
+import 'style_settings.dart';
 
 /// In the order of the mockup: undo and redo, zoom, display of the type, number
 /// format, font and size, bold, italic, underline and text color, fill and
@@ -168,14 +168,8 @@ class _Controls {
 
   List<Widget> groups(BuildContext context, WidgetRef ref) {
     final service = ref.read(workbookServiceProvider);
-    final type = column.type;
-    final formulaUnit = type == ColumnType.formula
-        ? ref
-              .watch(sheetFormulasProvider(column.sheetId))
-              .column(column.id)
-              .unit
-        : null;
-    final style = resolveStyle(column, row, formulaUnit);
+    final settings = StyleSettings.watch(ref, column, row);
+    final style = settings.style;
     void apply(CellStyle patch) {
       final target = row;
       if (target == null) {
@@ -185,24 +179,8 @@ class _Controls {
       }
     }
 
-    final isNumber = type == ColumnType.number;
-    final showsDurations =
-        type == ColumnType.duration || formulaUnit == FormulaUnit.duration;
-    final showsBooleans =
-        type == ColumnType.boolean || formulaUnit == FormulaUnit.boolean;
-    final hasDecimals =
-        isNumber || type == ColumnType.percent || type == ColumnType.quantity;
-    final hasText =
-        type.hasTextStyle ||
-        (type == ColumnType.boolean && style.boolDisplay == BoolDisplay.text);
-    final canWrap =
-        type == ColumnType.text ||
-        type == ColumnType.event ||
-        type == ColumnType.multiCategory ||
-        type == ColumnType.reference;
-
     return [
-      if (type == ColumnType.percent)
+      if (settings.choosesPercentDisplay)
         _Labelled(
           label: 'Affichage',
           child: Segmented<PercentDisplay>(
@@ -222,7 +200,7 @@ class _Controls {
             ],
           ),
         ),
-      if (showsBooleans)
+      if (settings.choosesBoolDisplay)
         _Labelled(
           label: 'Affichage',
           child: Segmented<BoolDisplay>(
@@ -247,7 +225,7 @@ class _Controls {
             ],
           ),
         ),
-      if (showsDurations)
+      if (settings.choosesDurationParts)
         _Labelled(
           label: 'Affichage',
           child: _DurationPartButtons(
@@ -255,9 +233,9 @@ class _Controls {
             apply: apply,
           ),
         ),
-      if (hasDecimals)
+      if (settings.choosesDecimals)
         _Buttons([
-          if (isNumber) ...[
+          if (settings.choosesNumberFormat) ...[
             IconBtn(
               tooltip: 'Format monétaire',
               on: style.numberFormat == NumberDisplay.currency,
@@ -270,10 +248,13 @@ class _Controls {
               ),
               child: const Text('€', style: TextStyle(fontSize: 14)),
             ),
+            // Turns the column into a Percent column: a Formula column keeps
+            // its type, its formula decides whether it gives a percentage.
             IconBtn(
               tooltip: 'Format pourcentage (toute la colonne)',
-              onPressed: () =>
-                  service.changeColumnType(column, ColumnType.percent),
+              onPressed: column.type == ColumnType.number
+                  ? () => service.changeColumnType(column, ColumnType.percent)
+                  : null,
               child: const Text('%', style: TextStyle(fontSize: 14)),
             ),
           ],
@@ -307,9 +288,10 @@ class _Controls {
               style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500),
             ),
           ),
-          if (isNumber) _NumberFormats(style: style, apply: apply),
+          if (settings.choosesNumberFormat)
+            _NumberFormats(style: style, apply: apply),
         ]),
-      if (hasText) ...[
+      if (settings.choosesTextStyle) ...[
         _Buttons([
           _FontButton(style: style, apply: apply),
           _SizeButton(style: style, apply: apply),
@@ -382,7 +364,7 @@ class _Controls {
           on: style.align == TextAlignment.right,
           onPressed: () => apply(const CellStyle(align: TextAlignment.right)),
         ),
-        if (canWrap)
+        if (settings.choosesWrap)
           IconBtn(
             tooltip: 'Retour à la ligne automatique',
             icon: AppIcons.wrap,
@@ -390,7 +372,7 @@ class _Controls {
             onPressed: () => apply(CellStyle(wrap: !style.wrap)),
           ),
       ]),
-      if (isNumber) _FunctionsButton(column: column),
+      if (settings.choosesNumberFormat) _FunctionsButton(column: column),
     ];
   }
 
@@ -401,9 +383,15 @@ class _Controls {
     final rows = row == null
         ? ref.read(rowsProvider(column.sheetId)).value ?? const <SheetRow>[]
         : [row!];
+    final formulas = ref.read(sheetFormulasProvider(column.sheetId));
+    // A computed value counts as it is shown, rounded.
+    CellValue? displayedValue(SheetRow candidate) =>
+        column.type == ColumnType.formula
+        ? computedCell(formulas, column, candidate)?.value
+        : candidate[column.id];
     var most = 0;
     for (final candidate in rows) {
-      if (candidate[column.id] case NumberValue(:final number)) {
+      if (displayedValue(candidate) case NumberValue(:final number)) {
         final text = formatNumber(number);
         final comma = text.indexOf(',');
         if (comma >= 0 && text.length - comma - 1 > most) {

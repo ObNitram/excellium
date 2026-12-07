@@ -78,6 +78,53 @@ void main() {
       expect(text.percentDisplay, PercentDisplay.value);
     });
 
+    test('une colonne Formule prend les valeurs par défaut du type de son '
+        'résultat', () {
+      final formula = col('f', ColumnType.formula, 0);
+
+      expect(resolveStyle(formula).align, TextAlignment.right);
+      expect(
+        resolveStyle(
+          formula,
+          null,
+          columnTypeOfFormulaResult(FormulaUnit.boolean),
+        ).align,
+        resolveStyle(col('b', ColumnType.boolean, 0)).align,
+      );
+      // The style chosen for the column still takes precedence.
+      expect(
+        resolveStyle(
+          col(
+            'f',
+            ColumnType.formula,
+            0,
+            style: const CellStyle(align: TextAlignment.left),
+          ),
+          null,
+          ColumnType.boolean,
+        ).align,
+        TextAlignment.left,
+      );
+    });
+
+    test('le résultat d\'une formule a le type de la colonne qui tient de '
+        'telles valeurs', () {
+      expect(columnTypeOfFormulaResult(FormulaUnit.number), ColumnType.number);
+      expect(
+        columnTypeOfFormulaResult(FormulaUnit.percent),
+        ColumnType.percent,
+      );
+      expect(
+        columnTypeOfFormulaResult(FormulaUnit.duration),
+        ColumnType.duration,
+      );
+      expect(columnTypeOfFormulaResult(FormulaUnit.date), ColumnType.date);
+      expect(
+        columnTypeOfFormulaResult(FormulaUnit.boolean),
+        ColumnType.boolean,
+      );
+    });
+
     test('police, taille, couleurs, bordure et format par défaut', () {
       const column = ColumnDef(
         id: ColumnId('c'),

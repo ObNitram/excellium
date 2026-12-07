@@ -1,5 +1,6 @@
 import 'package:excellium_app/features/columns/column_header.dart';
 import 'package:excellium_app/features/grid/cell_view.dart';
+import 'package:excellium_app/features/styling/style_bar.dart';
 import 'package:excellium_app/shared/controls.dart';
 import 'package:excellium_app/shared/name_field.dart';
 import 'package:excellium_app/shared/drag_data.dart';
@@ -535,6 +536,117 @@ void main() {
         (await book.column('Avancement')).style.percentDisplay,
         PercentDisplay.bar,
       );
+    });
+
+    group('colonne Formule', () {
+      Future<void> addFormula(String name, String formula) async {
+        final column = await book.store.columns.addColumn(
+          book.tasks.id,
+          name: name,
+          type: ColumnType.formula,
+        );
+        await book.service.setFormula(column, formula);
+      }
+
+      Future<void> selectColumn(WidgetTester tester, String name) async {
+        await tester.tap(find.text(name).first);
+        await tester.pumpAndSettle();
+      }
+
+      /// The tooltips and texts of the style bar, in order: what it offers.
+      List<String> styleBarOffer(WidgetTester tester) => [
+        for (final element
+            in find
+                .descendant(
+                  of: find.byType(StyleBar),
+                  matching: find.byWidgetPredicate(
+                    (widget) => widget is Tooltip || widget is Text,
+                  ),
+                )
+                .evaluate())
+          switch (element.widget) {
+            Tooltip(:final message) => 'tooltip: $message',
+            Text(:final data) => 'text: $data',
+            _ => '',
+          },
+      ];
+
+      testWidgets('elle offre les réglages du type de son résultat', (
+        tester,
+      ) async {
+        await addFormula('Reste', 'Avancement + 10 %');
+        await addFormula('Coût', 'Budget × 1,2');
+        await openTasks(tester);
+
+        // A percentage, as in a Percent column.
+        await selectColumn(tester, 'Reste');
+        await tester.tap(find.text('Barre de progression'));
+        await tester.pumpAndSettle();
+        expect(
+          find.descendant(
+            of: cell('J1'),
+            matching: find.byKey(const Key('percent-bar')),
+          ),
+          findsOneWidget,
+        );
+        expect(find.byKey(const Key('percent-bar')), findsNWidgets(3));
+        expect(
+          (await book.column('Reste')).style.percentDisplay,
+          PercentDisplay.bar,
+        );
+
+        // A number, as in a Number column. Its formula, not the button,
+        // decides whether it gives a percentage.
+        await selectColumn(tester, 'Coût');
+        expect(find.text('Barre de progression'), findsNothing);
+        expect(find.byTooltip('Format monétaire'), findsOneWidget);
+        expect(find.byTooltip('Fonctions'), findsOneWidget);
+        expect(
+          tester
+              .widget<IconBtn>(
+                find.ancestor(
+                  of: find.byTooltip('Format pourcentage (toute la colonne)'),
+                  matching: find.byType(IconBtn),
+                ),
+              )
+              .onPressed,
+          isNull,
+        );
+      });
+
+      testWidgets('une formule booléenne se règle exactement comme une '
+          'colonne Booléen', (tester) async {
+        await addFormula('Cher', 'Budget > 700');
+        await openTasks(tester);
+
+        await selectColumn(tester, 'Validé');
+        final booleanColumnOffer = styleBarOffer(tester);
+        await selectColumn(tester, 'Cher');
+        expect(styleBarOffer(tester), booleanColumnOffer);
+        expect(find.text('Interrupteur'), findsOneWidget);
+        // Computed, its box cannot be checked by hand.
+        expect(
+          tester
+              .widget<AppCheckbox>(
+                find.descendant(
+                  of: cell('J1'),
+                  matching: find.byType(AppCheckbox),
+                ),
+              )
+              .onChanged,
+          isNull,
+        );
+
+        // Displayed as text, both offer the text style.
+        await tester.tap(find.text('Vrai / Faux'));
+        await tester.pumpAndSettle();
+        final formulaAsTextOffer = styleBarOffer(tester);
+        await selectColumn(tester, 'Validé');
+        await tester.tap(find.text('Vrai / Faux'));
+        await tester.pumpAndSettle();
+        expect(styleBarOffer(tester), formulaAsTextOffer);
+        expect(find.byTooltip('Gras'), findsOneWidget);
+      });
     });
   });
 

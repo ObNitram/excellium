@@ -745,6 +745,41 @@ final sheetFormulasProvider = Provider.family<SheetFormulas, SheetId>((
   );
 });
 
+/// What a Formula column gives, shown with its type ("Formule (Durée)"):
+/// `null` while its formula is empty or rejected, and for any other column.
+final formulaResultUnitProvider =
+    Provider.family<FormulaUnit?, ({SheetId sheetId, ColumnId columnId})>((
+      ref,
+      key,
+    ) {
+      final columns = ref.watch(columnsProvider(key.sheetId)).value;
+      final column = columns
+          ?.where((column) => column.id == key.columnId)
+          .firstOrNull;
+      if (column == null ||
+          column.type != ColumnType.formula ||
+          column.formula.trim().isEmpty) {
+        return null;
+      }
+      final values = ref
+          .watch(sheetFormulasProvider(key.sheetId))
+          .column(key.columnId);
+      return values.hasError ? null : values.unit;
+    });
+
+/// The result of the Formula [column] for [row], as a cell of the type of the
+/// result; `null` when the formula gives nothing there, or is in error.
+({CellValue value, ColumnType type})? computedCell(
+  SheetFormulas formulas,
+  ColumnDef column,
+  SheetRow row,
+) {
+  final values = formulas.column(column.id);
+  return values.hasError
+      ? null
+      : formulaAsCell(values.values[row.id], values.unit);
+}
+
 Duration _untilTheNextMinute(DateTime now) =>
     const Duration(minutes: 1) -
     Duration(

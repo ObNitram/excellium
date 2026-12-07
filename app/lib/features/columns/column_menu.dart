@@ -65,7 +65,9 @@ class _ColumnMenuState extends ConsumerState<ColumnMenu> {
     final columnCount = ref.watch(columnsProvider(sheetId)).value?.length ?? 1;
     final types = {for (final column in columns) column.type};
     // "Quantité (m)" when they share the unit too.
-    final typeLabels = {for (final column in columns) columnTypeLabel(column)};
+    final typeLabels = {
+      for (final column in columns) watchedColumnTypeLabel(ref, column),
+    };
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
@@ -247,7 +249,7 @@ class _ColumnMenuState extends ConsumerState<ColumnMenu> {
         _typeSectionToggle(
           icon: column.type.icon,
           labelPrefix: 'Type : ',
-          label: columnTypeLabel(column),
+          label: watchedColumnTypeLabel(ref, column),
         ),
         if (_typeSectionUnfolded)
           ColumnTypeList(columns: [column], close: widget.close),

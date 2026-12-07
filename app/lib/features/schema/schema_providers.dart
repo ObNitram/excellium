@@ -35,12 +35,20 @@ final workbookSchemaProvider = Provider<WorkbookSchema?>((ref) {
   final sheets = ref.watch(sheetsProvider).value;
   if (sheets == null) return null;
   final tables = <SchemaTable>[];
+  final formulaResultUnits = <ColumnId, FormulaUnit>{};
   for (final sheet in sheets) {
     final columns = ref.watch(columnsProvider(sheet.id)).value;
     if (columns == null) return null;
     tables.add(SchemaTable(sheet, columns));
+    for (final column in columns) {
+      if (column.type != ColumnType.formula) continue;
+      final unit = ref.watch(
+        formulaResultUnitProvider((sheetId: sheet.id, columnId: column.id)),
+      );
+      if (unit != null) formulaResultUnits[column.id] = unit;
+    }
   }
-  return WorkbookSchema(tables);
+  return WorkbookSchema(tables, formulaResultUnits: formulaResultUnits);
 });
 
 /// Where the user put the tables, by their top left corner, in the coordinates

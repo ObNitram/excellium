@@ -324,7 +324,7 @@ final class FormulaParameterInfo {
   final FormulaParameterType type;
   final bool optional;
 
-  /// Can be given again, for one result each: `Somme(Budget; Durée)`.
+  /// Can be given again: `Somme(Budget; Quantité)`, `Et(A; B; C)`.
   final bool repeatable;
 
   @override
@@ -339,6 +339,42 @@ final class FormulaParameterInfo {
   int get hashCode => Object.hash(name, type, optional, repeatable);
 }
 
+/// What a function gives: always the same nature (`Nombre` gives a number),
+/// or that of one of its arguments (`Somme(Durée)` gives a duration).
+@immutable
+final class FormulaResultType {
+  const FormulaResultType.fixed(
+    FormulaUnit this.unit, {
+    this.keepsTheTimeOfDay = false,
+  }) : sameAsParameter = null;
+
+  /// [sameAsParameter] is the name of a parameter of the signature.
+  const FormulaResultType.sameAs(String this.sameAsParameter)
+    : unit = null,
+      keepsTheTimeOfDay = false;
+
+  final FormulaUnit? unit;
+  final String? sameAsParameter;
+
+  /// A date with its time, to the minute: `Maintenant()`.
+  final bool keepsTheTimeOfDay;
+
+  @override
+  bool operator ==(Object other) =>
+      other is FormulaResultType &&
+      other.unit == unit &&
+      other.sameAsParameter == sameAsParameter &&
+      other.keepsTheTimeOfDay == keepsTheTimeOfDay;
+
+  @override
+  int get hashCode => Object.hash(unit, sameAsParameter, keepsTheTimeOfDay);
+
+  @override
+  String toString() => unit != null
+      ? 'FormulaResultType.fixed(${unit!.name})'
+      : 'FormulaResultType.sameAs($sameAsParameter)';
+}
+
 /// Meant for the input help.
 @immutable
 final class FormulaFunctionInfo {
@@ -348,6 +384,7 @@ final class FormulaFunctionInfo {
     this.example = '',
     this.description = '',
     this.signature = const [],
+    this.result = const FormulaResultType.fixed(FormulaUnit.number),
   });
 
   final String name;
@@ -362,6 +399,8 @@ final class FormulaFunctionInfo {
   /// Its parameters in order, the column or the value first.
   final List<FormulaParameterInfo> signature;
 
+  final FormulaResultType result;
+
   @override
   bool operator ==(Object other) =>
       other is FormulaFunctionInfo &&
@@ -372,11 +411,18 @@ final class FormulaFunctionInfo {
       const ListEquality<FormulaParameterInfo>().equals(
         other.signature,
         signature,
-      );
+      ) &&
+      other.result == result;
 
   @override
-  int get hashCode =>
-      Object.hash(name, kind, example, description, Object.hashAll(signature));
+  int get hashCode => Object.hash(
+    name,
+    kind,
+    example,
+    description,
+    Object.hashAll(signature),
+    result,
+  );
 }
 
 abstract interface class FormulaEngine {

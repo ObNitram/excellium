@@ -22,12 +22,30 @@ void main() {
       expect(functions.first, {
         'name': 'Somme',
         'applies_to': 'a whole column, to one value',
+        'gives': 'the same type as its argument "colonne"',
         'example': 'Somme(Budget)',
       });
       expect(
         functions.firstWhere((function) => function['name'] == 'Arrondi'),
         containsPair('applies_to', 'each row'),
       );
+    });
+
+    test('dit ce que donne chaque fonction', () async {
+      final output = await book.run('list_formula_functions');
+
+      final gives = {
+        for (final function
+            in (output['functions']! as List).cast<Map<String, Object?>>())
+          function['name']: function['gives'],
+      };
+      expect(gives['Nombre'], 'a number');
+      expect(gives['Durée'], 'a duration');
+      expect(gives['Aujourdhui'], 'a date');
+      expect(gives['Maintenant'], 'a date and time');
+      expect(gives['Et'], 'true or false');
+      expect(gives['Arrondi'], 'the same type as its argument "valeur"');
+      expect(gives.values, everyElement(isA<String>()));
     });
 
     test('explique la syntaxe : crochets, point-virgule, signe égal des '

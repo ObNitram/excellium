@@ -1,15 +1,14 @@
 import 'dart:math' as math;
 
 import 'package:excellium_core/excellium_core.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/theme.dart';
-import '../../shared/app_icons.dart';
-import '../../shared/app_ink_well.dart';
 import '../../shared/popover.dart';
 import '../formulas/formula_text.dart';
 import '../grid/column_type_ui.dart';
-import 'formula_signature.dart';
+import 'formula_entry.dart';
 
 sealed class FormulaSuggestion {
   const FormulaSuggestion();
@@ -350,7 +349,7 @@ class _FormulaSuggestionPanelState extends State<FormulaSuggestionPanel> {
   }
 }
 
-class _SuggestionItem extends StatelessWidget {
+class _SuggestionItem extends ConsumerWidget {
   const _SuggestionItem({
     required this.suggestion,
     required this.highlighted,
@@ -358,105 +357,20 @@ class _SuggestionItem extends StatelessWidget {
   });
 
   final FormulaSuggestion suggestion;
-
-  /// Only the highlighted function shows its description and its signature.
   final bool highlighted;
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) {
-    final suggestion = this.suggestion;
-    final (icon, typeLabel) = switch (suggestion) {
-      FunctionSuggestion() => (AppIcons.formula, null),
-      ColumnSuggestion(:final column) => (
-        column.type.icon,
-        columnTypeLabel(column),
+  Widget build(BuildContext context, WidgetRef ref) => FormulaEntryTile(
+    entry: switch (suggestion) {
+      FunctionSuggestion(:final function) => FormulaEntry.function(function),
+      ColumnSuggestion(:final column) => FormulaEntry.column(
+        column,
+        typeLabel: watchedColumnTypeLabel(ref, column),
       ),
-    };
-    final function = suggestion is FunctionSuggestion
-        ? suggestion.function
-        : null;
-    final showsDetail = highlighted && function != null;
-
-    return Semantics(
-      button: true,
-      selected: highlighted,
-      label: '${suggestion.label}, ${typeLabel ?? 'fonction'}',
-      excludeSemantics: true,
-      child: Material(
-        color: highlighted ? AppColors.hover : Colors.transparent,
-        borderRadius: BorderRadius.circular(6),
-        child: AppInkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(6),
-          child: Padding(
-            padding: EdgeInsets.fromLTRB(10, 0, 10, showsDetail ? 8 : 0),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                SizedBox(
-                  height: 32,
-                  child: Row(
-                    children: [
-                      AppIcon(icon, size: 14, color: AppColors.textMuted),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Text(
-                          suggestion.label,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: AppText.mono.copyWith(
-                            fontSize: 13,
-                            color: AppColors.text,
-                          ),
-                        ),
-                      ),
-                      if (typeLabel != null) ...[
-                        const SizedBox(width: 10),
-                        Text(
-                          typeLabel,
-                          style: const TextStyle(
-                            fontSize: 12,
-                            color: AppColors.textMuted,
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-                if (showsDetail)
-                  Padding(
-                    padding: const EdgeInsets.only(left: 24),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        if (function.description.isNotEmpty) ...[
-                          Text(function.description, style: AppText.help),
-                          const SizedBox(height: 4),
-                        ],
-                        Text.rich(_signatureSpan(function)),
-                      ],
-                    ),
-                  ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// `Arrondi(valeur : Numérique; [décimales : Entier])`, as in the list of
-/// every function.
-TextSpan _signatureSpan(FormulaFunctionInfo function) {
-  final style = AppText.mono.copyWith(color: AppColors.text);
-  return TextSpan(
-    style: style,
-    children: [
-      TextSpan(text: function.name),
-      formulaParametersSpan(function, style: style),
-    ],
+    },
+    highlighted: highlighted,
+    onTap: onTap,
   );
 }
 

@@ -1,3 +1,4 @@
+import 'package:excellium_app/features/editing/formula_entry.dart';
 import 'package:excellium_app/shared/app_icons.dart';
 import 'package:excellium_core/excellium_core.dart';
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
@@ -106,7 +107,8 @@ void main() {
         tester.getTopLeft(suggested('Abs')).dy,
         lessThan(tester.getTopLeft(suggested('Avancement')).dy),
       );
-      // Only the highlighted function, the first, shows its description.
+      // Every function shows its signature and its description, as in the
+      // list of every function.
       expect(
         suggested(
           'Arrondit chaque valeur à l\'entier, ou au nombre de décimales '
@@ -116,15 +118,53 @@ void main() {
       );
       expect(
         suggested(
-          'Arrondi(valeur\u00a0:\u00a0Numérique; '
-          '[décimales\u00a0:\u00a0Entier])',
+          '(valeur\u00a0:\u00a0Numérique; '
+          '[décimales\u00a0:\u00a0Entier]) '
+          '→\u00a0même\u00a0type\u00a0que\u00a0valeur',
         ),
-        findsOneWidget,
+        // Arrondi, Arrondi.Sup and Arrondi.Inf.
+        findsNWidgets(3),
       );
       expect(
         suggested('Retire le signe de chaque valeur : -3 devient 3.'),
-        findsNothing,
+        findsOneWidget,
       );
+    }, variant: desktop);
+
+    testWidgets('une suggestion s\'affiche comme dans la liste des fonctions '
+        'ou des colonnes', (tester) async {
+      await openFormulaColumn(tester);
+      final panel = find.byKey(const Key('popover-panel'));
+      // Everything a tile shows.
+      Object shownIn(Finder area, String name) {
+        final entry = tester
+            .widgetList<FormulaEntryTile>(
+              find.descendant(
+                of: area,
+                matching: find.byType(FormulaEntryTile),
+              ),
+            )
+            .map((tile) => tile.entry)
+            .firstWhere((entry) => entry.name == name);
+        return (
+          entry.icon,
+          entry.name,
+          entry.parameters?.toPlainText(),
+          entry.typeLabel,
+          entry.description,
+        );
+      }
+
+      await type(tester, 'A');
+      final suggestedFunction = shownIn(suggestions, 'Arrondi');
+      final suggestedColumn = shownIn(suggestions, 'Avancement');
+      await type(tester, '');
+
+      await click(tester, find.byTooltip('Toutes les fonctions'));
+      expect(shownIn(panel, 'Arrondi'), suggestedFunction);
+      await closePanel(tester);
+      await click(tester, find.byTooltip('Toutes les colonnes'));
+      expect(shownIn(panel, 'Avancement'), suggestedColumn);
     }, variant: desktop);
 
     testWidgets('les flèches choisissent ; Tab ou Entrée accepte ; Échap '
@@ -276,10 +316,10 @@ void main() {
       ]) {
         expect(inPanel(text), findsOneWidget, reason: text);
       }
-      // The parameters of Nombre and Nombre.Vide, after their name, without a
-      // line break inside a parameter.
+      // The parameters of Nombre and Nombre.Vide, after their name, then what
+      // they give, without a line break inside a parameter or a type.
       expect(
-        inPanel('(colonne\u00a0:\u00a0Tout\u00a0type;\u00a0…)'),
+        inPanel('(colonne\u00a0:\u00a0Tout\u00a0type;\u00a0…) →\u00a0Nombre'),
         findsNWidgets(2),
       );
       expect(

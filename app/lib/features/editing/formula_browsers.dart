@@ -1,15 +1,14 @@
 import 'package:excellium_core/excellium_core.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/theme.dart';
 import '../../shared/app_icons.dart';
-import '../../shared/app_ink_well.dart';
 import '../../shared/controls.dart';
 import '../../shared/popover.dart';
-import '../formulas/formula_text.dart';
 import '../grid/column_type_ui.dart';
-import 'formula_signature.dart';
+import 'formula_entry.dart';
 
 /// Next to the formula field: opens the list of every function, grouped by
 /// kind, searchable by name or description.
@@ -43,13 +42,7 @@ class FormulaFunctionsButton extends StatelessWidget {
             if (function.kind == kind)
               _BrowserEntry(
                 value: function,
-                icon: AppIcons.formula,
-                name: function.name,
-                parameters: formulaParametersSpan(
-                  function,
-                  style: _entryNameStyle,
-                ),
-                description: function.description,
+                shown: FormulaEntry.function(function),
                 group: switch (kind) {
                   FormulaFunctionKind.column => 'Résumer une colonne',
                   FormulaFunctionKind.row => 'Transformer chaque valeur',
@@ -64,7 +57,7 @@ class FormulaFunctionsButton extends StatelessWidget {
 
 /// Next to the formula field: opens the list of the columns a formula may
 /// cite, in the order of the sheet, searchable by name or type.
-class FormulaColumnsButton extends StatelessWidget {
+class FormulaColumnsButton extends ConsumerWidget {
   const FormulaColumnsButton({
     super.key,
     required this.columns,
@@ -77,7 +70,7 @@ class FormulaColumnsButton extends StatelessWidget {
   final ValueChanged<ColumnDef> onChosen;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     return _BrowserButton<ColumnDef>(
       tooltip: 'Toutes les colonnes',
       icon: AppIcons.columns,
@@ -88,13 +81,12 @@ class FormulaColumnsButton extends StatelessWidget {
       onChosen: onChosen,
       entries: [
         for (final column in columns)
-          _BrowserEntry(
-            value: column,
-            icon: column.type.icon,
-            name: formulaReference(column),
-            typeLabel: columnTypeLabel(column),
-            searchedTexts: [column.label, columnTypeLabel(column)],
-          ),
+          if (watchedColumnTypeLabel(ref, column) case final typeLabel)
+            _BrowserEntry(
+              value: column,
+              shown: FormulaEntry.column(column, typeLabel: typeLabel),
+              searchedTexts: [column.label, typeLabel],
+            ),
       ],
     );
   }
@@ -103,32 +95,16 @@ class FormulaColumnsButton extends StatelessWidget {
 final class _BrowserEntry<T> {
   const _BrowserEntry({
     required this.value,
-    required this.icon,
-    required this.name,
+    required this.shown,
     required this.searchedTexts,
-    this.parameters,
-    this.typeLabel = '',
-    this.description = '',
     this.group,
   });
 
   final T value;
-  final AppIconData icon;
-
-  /// As written in a formula.
-  final String name;
+  final FormulaEntry shown;
 
   /// Matched by the search, case and accents ignored.
   final List<String> searchedTexts;
-
-  /// Right after [name], those of a function: `(valeur : Numérique)`.
-  final TextSpan? parameters;
-
-  /// In plain text, on the right of [name].
-  final String typeLabel;
-
-  /// Under [name].
-  final String description;
 
   /// A title above the first entry of each group.
   final String? group;
@@ -316,8 +292,8 @@ class _BrowserState<T> extends State<_Browser<T>> {
     _BrowserEntry<T> entry,
     int highlighted,
   ) {
-    final item = _BrowserItem(
-      entry: entry,
+    final item = FormulaEntryTile(
+      entry: entry.shown,
       highlighted: index == highlighted,
       onTap: () => widget.onChosen(entry.value),
     );
@@ -333,106 +309,3 @@ class _BrowserState<T> extends State<_Browser<T>> {
     );
   }
 }
-
-class _BrowserItem extends StatelessWidget {
-  const _BrowserItem({
-    required this.entry,
-    required this.highlighted,
-    required this.onTap,
-  });
-
-  final _BrowserEntry<Object?> entry;
-  final bool highlighted;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final entry = this.entry;
-    final hasDescription = entry.description.isNotEmpty;
-    return Semantics(
-      button: true,
-      selected: highlighted,
-      label: [
-        entry.name + (entry.parameters?.toPlainText() ?? ''),
-        if (entry.typeLabel.isNotEmpty) entry.typeLabel,
-        if (hasDescription) entry.description,
-      ].join(', '),
-      excludeSemantics: true,
-      child: Material(
-        color: highlighted ? AppColors.hover : Colors.transparent,
-        borderRadius: BorderRadius.circular(6),
-        child: AppInkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(6),
-          child: Padding(
-            padding: hasDescription
-                ? const EdgeInsets.fromLTRB(10, 7, 10, 8)
-                : const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.only(top: 2),
-                  child: AppIcon(
-                    entry.icon,
-                    size: 14,
-                    color: AppColors.textMuted,
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      if (entry.parameters case final parameters?)
-                        // Parameters too long for the line continue under
-                        // the opening parenthesis.
-                        Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(entry.name, style: _entryNameStyle),
-                            Expanded(child: Text.rich(parameters)),
-                          ],
-                        )
-                      else
-                        Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                entry.name,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: _entryNameStyle,
-                              ),
-                            ),
-                            const SizedBox(width: 10),
-                            if (entry.typeLabel.isNotEmpty)
-                              Text(
-                                entry.typeLabel,
-                                style: const TextStyle(
-                                  fontSize: 12,
-                                  color: AppColors.textMuted,
-                                ),
-                              ),
-                          ],
-                        ),
-                      if (hasDescription) ...[
-                        const SizedBox(height: 3),
-                        Text(entry.description, style: AppText.help),
-                      ],
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-final _entryNameStyle = AppText.mono.copyWith(
-  fontSize: 13,
-  color: AppColors.text,
-);

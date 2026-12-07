@@ -137,6 +137,28 @@ void main() {
       expect(textIn(cell('J2'), '1 700'), findsOneWidget);
     });
 
+    testWidgets('son type est celui de son résultat, tant que sa formule en '
+        'donne un', (tester) async {
+      final column = await addFormula('Durée + Durée');
+      await openTasks(tester);
+      Finder typeButton(String label) => find.descendant(
+        of: find.byTooltip('Changer le type de la colonne'),
+        matching: find.text(label),
+      );
+
+      await click(tester, find.text('Reste').first);
+      expect(typeButton('Formule (Durée)'), findsOneWidget);
+      await openColumnMenu(tester, 'Reste');
+      expect(inPanel('Type : Formule (Durée)'), findsOneWidget);
+      await closePanel(tester);
+
+      // In error, the formula gives nothing.
+      await book.service.setFormula(column, 'Durée +');
+      await tester.pumpAndSettle();
+      expect(typeButton('Formule'), findsOneWidget);
+      expect(find.text('Formule (Durée)'), findsNothing);
+    });
+
     testWidgets('la formule se saisit caractère par caractère sans perdre '
         'le focus', (tester) async {
       await addFormula('');

@@ -12,10 +12,10 @@ import '../assistant/api_key_dialog.dart';
 import '../assistant/assistant_chat.dart';
 import '../columns/delete_column.dart';
 import '../files/workbook_file_actions.dart';
-import '../grid/column_type_ui.dart';
 import '../grid/grid_providers.dart';
 import '../grid/sheet_grid.dart' show deleteRows;
 import '../schema/schema_providers.dart';
+import '../styling/style_settings.dart';
 import '../views/view_providers.dart';
 import 'sheet_actions.dart';
 import 'workbook_providers.dart';
@@ -394,7 +394,11 @@ List<Widget> _format(
   final cell = watch.watch(selectedCellProvider);
   final selection = watch.watch(selectionProvider);
   final target = column != null && !(selection is CellSelected && cell == null);
-  final style = column == null ? null : resolveStyle(column, cell?.row);
+  // The same settings as the style bar.
+  final settings = column == null
+      ? null
+      : StyleSettings.watch(watch, column, cell?.row);
+  final style = settings?.style;
   final service = act.read(workbookServiceProvider);
   VoidCallback? apply(CellStyle patch) {
     if (!target) return null;
@@ -408,7 +412,7 @@ List<Widget> _format(
     };
   }
 
-  final text = column?.type.hasTextStyle ?? false;
+  final text = settings?.choosesTextStyle ?? false;
   return [
     _item(
       label: 'Gras',

@@ -1,7 +1,6 @@
 import '../model/column.dart';
 import '../model/row.dart';
 import '../model/style.dart';
-import '../ports/formula.dart';
 
 typedef ResolvedStyle = ({
   bool bold,
@@ -27,36 +26,33 @@ typedef ResolvedStyle = ({
   int? decimals,
 });
 
-/// A Formula column that gives checkboxes ([formulaUnit]) centers them, like
-/// a Boolean column.
-TextAlignment defaultAlignment(ColumnType type, {FormulaUnit? formulaUnit}) =>
-    switch (type) {
-      ColumnType.formula when formulaUnit == FormulaUnit.boolean =>
-        TextAlignment.center,
-      ColumnType.number ||
-      ColumnType.percent ||
-      ColumnType.quantity ||
-      ColumnType.date ||
-      ColumnType.duration ||
-      ColumnType.formula => TextAlignment.right,
-      ColumnType.boolean => TextAlignment.center,
-      _ => TextAlignment.left,
-    };
+TextAlignment defaultAlignment(ColumnType type) => switch (type) {
+  ColumnType.number ||
+  ColumnType.percent ||
+  ColumnType.quantity ||
+  ColumnType.date ||
+  ColumnType.duration ||
+  ColumnType.formula => TextAlignment.right,
+  ColumnType.boolean => TextAlignment.center,
+  _ => TextAlignment.left,
+};
 
 /// The cell style takes precedence. Without [row], returns the style of the
-/// column alone. [formulaUnit] is the unit of the results of a Formula column.
+/// column alone. [displayedType] is the type the values are shown as, when it
+/// is not that of [column]: the type of the results of a Formula column (see
+/// `columnTypeOfFormulaResult`), whose checkboxes are centered as in a Boolean
+/// column.
 ResolvedStyle resolveStyle(
   ColumnDef column, [
   SheetRow? row,
-  FormulaUnit? formulaUnit,
+  ColumnType? displayedType,
 ]) {
   final style = column.style.merge(row?.styles[column.id]);
   return (
     bold: style.bold ?? false,
     italic: style.italic ?? false,
     underline: style.underline ?? false,
-    align:
-        style.align ?? defaultAlignment(column.type, formulaUnit: formulaUnit),
+    align: style.align ?? defaultAlignment(displayedType ?? column.type),
     boolDisplay: style.boolDisplay ?? BoolDisplay.checkbox,
     percentDisplay: style.percentDisplay ?? PercentDisplay.value,
     durationDisplay: style.durationDisplay ?? DurationDisplay.automatic,

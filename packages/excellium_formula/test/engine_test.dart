@@ -449,6 +449,51 @@ void main() {
         );
       }
     });
+
+    test('chaque fonction dit ce qu\'elle donne, déduit de sa définition', () {
+      FormulaResultType resultOf(String name) => engine.functions
+          .firstWhere((function) => function.name == name)
+          .result;
+      const number = FormulaResultType.fixed(FormulaUnit.number);
+      const date = FormulaResultType.fixed(FormulaUnit.date);
+
+      // Always the same nature.
+      expect(resultOf('Nombre'), number);
+      expect(resultOf('Nombre.Si'), number);
+      expect(resultOf('Racine'), number);
+      expect(resultOf('Fin.Mois'), date);
+      expect(resultOf('Aujourdhui'), date);
+      expect(
+        resultOf('Maintenant'),
+        const FormulaResultType.fixed(
+          FormulaUnit.date,
+          keepsTheTimeOfDay: true,
+        ),
+      );
+      expect(
+        resultOf('Durée'),
+        const FormulaResultType.fixed(FormulaUnit.duration),
+      );
+      expect(
+        resultOf('Et'),
+        const FormulaResultType.fixed(FormulaUnit.boolean),
+      );
+      // The nature of an argument: Somme(Durée) is a duration.
+      expect(resultOf('Somme'), const FormulaResultType.sameAs('colonne'));
+      expect(resultOf('Somme.Si'), const FormulaResultType.sameAs('colonne'));
+      expect(resultOf('Arrondi'), const FormulaResultType.sameAs('valeur'));
+      expect(resultOf('Si'), const FormulaResultType.sameAs('si vrai'));
+
+      // A function added to the engine has nothing more to declare.
+      expect(
+        const _Range().info.result,
+        const FormulaResultType.sameAs('colonne'),
+      );
+      expect(
+        const _Double().info.result,
+        const FormulaResultType.sameAs('valeur'),
+      );
+    });
   });
 }
 

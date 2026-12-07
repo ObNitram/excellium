@@ -8,11 +8,17 @@ import '../grid/column_type_ui.dart';
 /// between two tables.
 @immutable
 final class WorkbookSchema {
-  WorkbookSchema(Iterable<SchemaTable> tables)
-    : tables = List.unmodifiable(tables);
+  WorkbookSchema(
+    Iterable<SchemaTable> tables, {
+    Map<ColumnId, FormulaUnit> formulaResultUnits = const {},
+  }) : tables = List.unmodifiable(tables),
+       formulaResultUnits = Map.unmodifiable(formulaResultUnits);
 
   /// In tab order.
   final List<SchemaTable> tables;
+
+  /// What each Formula column gives, when its formula is filled and accepted.
+  final Map<ColumnId, FormulaUnit> formulaResultUnits;
 
   /// A Reference column that is not linked yet, or whose sheet is gone, is
   /// only an attribute.
@@ -40,7 +46,12 @@ final class WorkbookSchema {
   /// The type of an attribute, in the UML way: for a reference, the linked
   /// table and how many of its rows a cell may hold.
   String typeLabel(ColumnDef column) {
-    if (column.type != ColumnType.reference) return columnTypeLabel(column);
+    if (column.type != ColumnType.reference) {
+      return columnTypeLabel(
+        column,
+        formulaUnit: formulaResultUnits[column.id],
+      );
+    }
     final linked = switch (column.reference?.targetSheetId) {
       null => null,
       final linkedSheetId => table(linkedSheetId),
