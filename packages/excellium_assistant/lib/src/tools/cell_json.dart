@@ -8,7 +8,8 @@ import 'column_types.dart';
 const String cellValuesReadFormat =
     'Values: a string for text, a number for number and percent cells (12.5 '
     'means 12.5 %), a number in the unit of the column for quantity cells '
-    '(get_workbook_structure gives it), "YYYY-MM-DD" for a date, '
+    '(get_workbook_structure gives it), "YYYY-MM-DD" for a date '
+    '("YYYY-MM-DDTHH:MM" for a computed date with a time), '
     '"YYYY-MM-DD/YYYY-MM-DD" for an event over whole days (last day '
     'included), "YYYY-MM-DDTHH:MM/YYYY-MM-DDTHH:MM" for an event with times, '
     '"1 j 2 h 30 min" for a duration (days, hours, minutes and seconds, '

@@ -62,6 +62,9 @@ final class _Scope implements FormulaScope {
   DateTime get now => DateTime(2026, 12, 7, 10);
 
   @override
+  DateTime get nowWithTheTimeOfDay => now;
+
+  @override
   int get rowCount => 6;
 }
 
@@ -132,14 +135,7 @@ void main() {
     });
 
     test('une expression entre colonnes se calcule ligne à ligne', () {
-      expect(column('Budget * (100 - Avancement) / 100'), [
-        480,
-        850,
-        260,
-        0,
-        270,
-        0,
-      ]);
+      expect(column('Budget * (1 - Avancement)'), [480, 850, 260, 0, 270, 0]);
     });
 
     test('une cellule vide donne une ligne sans valeur', () {
@@ -184,7 +180,7 @@ void main() {
     test('une fonction sur une expression', () {
       expect(
         scalar('Somme(Budget * Avancement) / Somme(Budget)'),
-        closeTo(56.74, 0.01),
+        closeTo(0.5674, 0.0001),
       );
       expect(scalar('Somme(Budget) - 1000'), 3300);
     });
@@ -391,6 +387,11 @@ void main() {
         'Produit',
         'Écartype',
         'Var',
+        'Grande.Valeur',
+        'Petite.Valeur',
+        'Centile',
+        'Quartile',
+        'Nombre.Vide',
         'Arrondi',
         'Arrondi.Sup',
         'Arrondi.Inf',
@@ -407,6 +408,9 @@ void main() {
         'Ln',
         'Log',
         'Log10',
+        'Max.Ligne',
+        'Min.Ligne',
+        'Pi',
         'Date',
         'Jour',
         'Mois',
@@ -424,6 +428,7 @@ void main() {
         'Fin',
         'Durée',
         'Aujourdhui',
+        'Maintenant',
         'Si',
         'Si.Conditions',
         'Et',

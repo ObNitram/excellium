@@ -101,7 +101,7 @@ void main() {
     testWidgets('ses cellules affichent le résultat de la formule', (
       tester,
     ) async {
-      await addFormula('Budget × (100 - Avancement) / 100');
+      await addFormula('Budget × (1 - Avancement)');
       await openTasks(tester);
 
       expect(textIn(cell('J1'), '480'), findsOneWidget);
@@ -213,7 +213,7 @@ void main() {
     });
 
     testWidgets('elle se trie et se filtre sur ses valeurs', (tester) async {
-      final reste = await addFormula('Budget × (100 - Avancement) / 100');
+      final reste = await addFormula('Budget × (1 - Avancement)');
       await openTasks(tester);
       List<int> shown() => [
         for (final row in container.read(visibleRowsProvider(book.tasks.id)))
@@ -234,7 +234,7 @@ void main() {
     testWidgets('une formule peut citer une autre colonne Formule', (
       tester,
     ) async {
-      await addFormula('Budget × (100 - Avancement) / 100');
+      await addFormula('Budget × (1 - Avancement)');
       await addFormula('Arrondi(Reste / Somme(Reste) * 100)', name: 'Part');
       await openTasks(tester);
 

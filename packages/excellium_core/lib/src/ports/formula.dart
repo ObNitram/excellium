@@ -126,9 +126,13 @@ abstract interface class FormulaScope {
   /// there is no such column.
   FormulaOperand? column(String name);
 
-  /// When the formula is computed, on the wall clock: what `Aujourdhui()`
-  /// gives.
+  /// When the formula is computed, on the wall clock: `Aujourdhui()` keeps its
+  /// day.
   DateTime get now;
+
+  /// The same moment, read by `Maintenant()`, which keeps its time: reading it
+  /// tells the sheet that its results change every minute.
+  DateTime get nowWithTheTimeOfDay;
 
   /// The number of rows the formula is computed on: the length of the series
   /// of every column.

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:excellium_core/excellium_core.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -724,15 +726,32 @@ final sheetFormulasProvider = Provider.family<SheetFormulas, SheetId>((
   ref,
   sheetId,
 ) {
+  final now = ref.watch(clockProvider)();
+  Timer? untilTheNextMinute;
+  ref.onDispose(() => untilTheNextMinute?.cancel());
   return SheetFormulas(
     engine: ref.watch(formulaEngineProvider),
     columns: ref.watch(columnsProvider(sheetId)).value ?? const [],
     rows: ref.watch(rowsProvider(sheetId)).value ?? const [],
     // Read when the sheet changes: Aujourdhui() moves to the next day with the
     // first change after midnight.
-    now: ref.watch(clockProvider)(),
+    now: now,
+    // Maintenant() is computed again at every minute, as long as a formula
+    // shown reads it: only then does the sheet start the timer.
+    onTimeOfDayRead: () => untilTheNextMinute ??= Timer(
+      _untilTheNextMinute(now),
+      ref.invalidateSelf,
+    ),
   );
 });
+
+Duration _untilTheNextMinute(DateTime now) =>
+    const Duration(minutes: 1) -
+    Duration(
+      seconds: now.second,
+      milliseconds: now.millisecond,
+      microseconds: now.microsecond,
+    );
 
 /// Display setting, only kept for the session. The pane is initially folded, so
 /// that all the room goes to the table.

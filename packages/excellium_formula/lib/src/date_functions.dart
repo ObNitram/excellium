@@ -21,6 +21,7 @@ const List<FormulaFunction> dateFunctions = [
   EventEndFunction(),
   EventDurationFunction(),
   TodayFunction(),
+  NowFunction(),
 ];
 
 const _date = FormulaParameterInfo('date', FormulaParameterType.date);
@@ -540,6 +541,35 @@ final class TodayFunction extends ValueFunction {
   @override
   double? compute(DateTime now) =>
       _inDays(DateTime.utc(now.year, now.month, now.day));
+}
+
+/// Kept to the minute, as the sheet is computed again every minute for it.
+final class NowFunction extends ValueFunction {
+  const NowFunction();
+
+  @override
+  String get name => 'Maintenant';
+
+  @override
+  List<String> get aliases => const ['NOW'];
+
+  @override
+  String get example => 'Maintenant()';
+
+  @override
+  String get description =>
+      'Donne la date et l\'heure, à la minute ; le résultat se met à jour '
+      'chaque minute.';
+
+  @override
+  FormulaUnit get unit => FormulaUnit.date;
+
+  @override
+  bool get readsTheTimeOfDay => true;
+
+  @override
+  double? compute(DateTime now) =>
+      _inDays(DateTime.utc(now.year, now.month, now.day, now.hour, now.minute));
 }
 
 /// Reads one part of a date, or of a moment: the day, the hour…

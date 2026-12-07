@@ -82,6 +82,7 @@ final class SheetFormulas {
     required this.columns,
     required List<SheetRow> rows,
     required this.now,
+    this.onTimeOfDayRead,
   }) : _nonEmptyRows = [
          for (final row in rows)
            if (!row.isEmpty) row,
@@ -91,9 +92,13 @@ final class SheetFormulas {
   final List<ColumnDef> columns;
   final List<SheetRow> _nonEmptyRows;
 
-  /// What `Aujourdhui()` gives, read once: every formula of the sheet sees the
-  /// same day.
+  /// What `Aujourdhui()` and `Maintenant()` give, read once: every formula of
+  /// the sheet sees the same moment.
   final DateTime now;
+
+  /// Called whenever a formula reads the time of [now] (`Maintenant()`), so
+  /// that the sheet can be computed again at the next minute.
+  final void Function()? onTimeOfDayRead;
 
   final Map<ColumnId, FormulaColumnValues> _cache = {};
   final Set<ColumnId> _resolving = {};
@@ -328,6 +333,12 @@ final class _Scope implements FormulaScope {
   DateTime get now => _owner.now;
 
   @override
+  DateTime get nowWithTheTimeOfDay {
+    _owner.onTimeOfDayRead?.call();
+    return _owner.now;
+  }
+
+  @override
   int get rowCount => _nonEmptyRows.length;
 }
 
@@ -337,7 +348,9 @@ double _inDays(DateTime moment) =>
 
 /// Lets a formula result be displayed with the same rules as entered cells.
 /// Numbers are rounded to two decimals, durations to the second; a boolean is
-/// a checkbox.
+/// a checkbox. A date with a time (`Maintenant()`, the start of a meeting) is
+/// shown to the minute as an event that ends when it starts, the cell value
+/// that holds a single moment.
 ({CellValue value, ColumnType type})? formulaAsCell(
   double? value,
   FormulaUnit unit,
@@ -361,11 +374,18 @@ double _inDays(DateTime moment) =>
         type: ColumnType.duration,
       );
     case FormulaUnit.date:
-      final day = DateTime.fromMillisecondsSinceEpoch(
-        (value * Duration.millisecondsPerDay).round(),
+      final minutesSinceEpoch = (value * Duration.minutesPerDay).round();
+      final moment = DateTime.fromMillisecondsSinceEpoch(
+        minutesSinceEpoch * Duration.millisecondsPerMinute,
         isUtc: true,
       );
-      return (value: DateValue.fromDateTime(day), type: ColumnType.date);
+      if (minutesSinceEpoch % Duration.minutesPerDay != 0) {
+        return (
+          value: EventValue.timed(moment, moment),
+          type: ColumnType.event,
+        );
+      }
+      return (value: DateValue.fromDateTime(moment), type: ColumnType.date);
     case FormulaUnit.boolean:
       return (value: BoolValue(value != 0), type: ColumnType.boolean);
   }

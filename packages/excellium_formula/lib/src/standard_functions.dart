@@ -21,6 +21,11 @@ const List<FormulaFunction> standardFunctions = [
   ProductFunction(),
   StandardDeviationFunction(),
   VarianceFunction(),
+  LargestFunction(),
+  SmallestFunction(),
+  PercentileFunction(),
+  QuartileFunction(),
+  CountBlankFunction(),
   RoundFunction(),
   RoundAwayFromZeroFunction(),
   RoundTowardZeroFunction(),
@@ -37,6 +42,9 @@ const List<FormulaFunction> standardFunctions = [
   NaturalLogarithmFunction(),
   LogarithmFunction(),
   DecimalLogarithmFunction(),
+  RowMaxFunction(),
+  RowMinFunction(),
+  PiFunction(),
   ...dateFunctions,
   ...logicalFunctions,
 ];
@@ -288,6 +296,165 @@ final class VarianceFunction extends ColumnFunction {
 
   @override
   double? compute(ColumnInput input) => _sampleVariance(input.numbers);
+}
+
+/// The rank counts the repeated values: in 5, 5 and 3, the second largest is
+/// 5. A decimal rank is rounded up; nothing comes out of a rank below 1 or
+/// beyond the number of values.
+final class LargestFunction extends ColumnFunction {
+  const LargestFunction();
+
+  @override
+  String get name => 'Grande.Valeur';
+
+  @override
+  List<String> get aliases => const ['LARGE'];
+
+  @override
+  String get example => 'Grande.Valeur(Budget; 2)';
+
+  @override
+  String get description =>
+      'Donne la valeur de la colonne au rang donné en partant de la plus '
+      'grande : 1 pour la plus grande, 2 pour la suivante.';
+
+  @override
+  bool get acceptsDates => true;
+
+  @override
+  List<FormulaParameterInfo> get parametersAfterColumn => const [
+    FormulaParameterInfo('rang', FormulaParameterType.integer),
+  ];
+
+  @override
+  double? compute(ColumnInput input) =>
+      _valueOfRank(input, countedFromTheLargest: true);
+}
+
+/// The counterpart of [LargestFunction], from the smallest value.
+final class SmallestFunction extends ColumnFunction {
+  const SmallestFunction();
+
+  @override
+  String get name => 'Petite.Valeur';
+
+  @override
+  List<String> get aliases => const ['SMALL'];
+
+  @override
+  String get example => 'Petite.Valeur(Échéance; 3)';
+
+  @override
+  String get description =>
+      'Donne la valeur de la colonne au rang donné en partant de la plus '
+      'petite : 1 pour la plus petite, 2 pour la suivante.';
+
+  @override
+  bool get acceptsDates => true;
+
+  @override
+  List<FormulaParameterInfo> get parametersAfterColumn => const [
+    FormulaParameterInfo('rang', FormulaParameterType.integer),
+  ];
+
+  @override
+  double? compute(ColumnInput input) =>
+      _valueOfRank(input, countedFromTheLargest: false);
+}
+
+/// Inclusive, as CENTILE in Excel: 0 gives the minimum, 1 the maximum, and
+/// between two values the result is interpolated. Nothing outside 0 to 1.
+final class PercentileFunction extends ColumnFunction {
+  const PercentileFunction();
+
+  @override
+  String get name => 'Centile';
+
+  @override
+  List<String> get aliases => const ['Centile.Inclure', 'PERCENTILE'];
+
+  @override
+  String get example => 'Centile(Budget; 90 %)';
+
+  @override
+  String get description =>
+      'Donne la valeur sous laquelle se trouve la part donnée de la colonne : '
+      'avec 90 % (ou 0,9), 90 % des valeurs sont au-dessous.';
+
+  @override
+  List<FormulaParameterInfo> get parametersAfterColumn => const [
+    FormulaParameterInfo('part', FormulaParameterType.numeric),
+  ];
+
+  @override
+  double? compute(ColumnInput input) {
+    final fraction = input.parameters.first;
+    if (fraction < 0 || fraction > 1) return null;
+    return _percentile(input.numbers, fraction);
+  }
+}
+
+/// As QUARTILE in Excel: the quarter is truncated, and 0 and 4 give the
+/// minimum and the maximum. Nothing outside 0 to 4.
+final class QuartileFunction extends ColumnFunction {
+  const QuartileFunction();
+
+  @override
+  String get name => 'Quartile';
+
+  @override
+  List<String> get aliases => const ['Quartile.Inclure'];
+
+  @override
+  String get example => 'Quartile(Durée; 3)';
+
+  @override
+  String get description =>
+      'Donne le quartile demandé de la colonne : 1 pour le premier quart, 2 '
+      'pour la médiane, 3 pour le troisième quart.';
+
+  @override
+  List<FormulaParameterInfo> get parametersAfterColumn => const [
+    FormulaParameterInfo('quart', FormulaParameterType.integer),
+  ];
+
+  @override
+  double? compute(ColumnInput input) {
+    final quarter = withFifteenSignificantDigits(input.parameters.first)
+        .truncate();
+    if (quarter < 0 || quarter > 4) return null;
+    return _percentile(input.numbers, quarter / 4);
+  }
+}
+
+/// Over the rows the formula is computed on, so that it completes
+/// [CountFunction]: on a Boolean column, which counts the checked boxes, it
+/// counts the unchecked ones.
+final class CountBlankFunction extends ColumnFunction {
+  const CountBlankFunction();
+
+  @override
+  String get name => 'Nombre.Vide';
+
+  @override
+  List<String> get aliases => const ['Nb.Vide', 'COUNTBLANK'];
+
+  @override
+  String get example => 'Nombre.Vide(Échéance)';
+
+  @override
+  String get description =>
+      'Compte les cases vides de la colonne, quel que soit leur type.';
+
+  @override
+  bool get needsNumbers => false;
+
+  @override
+  FormulaUnit unitFor(FormulaUnit unit) => FormulaUnit.number;
+
+  @override
+  double? compute(ColumnInput input) =>
+      (input.cellCount - input.filledCount).toDouble();
 }
 
 /// `Arrondi(x)` rounds to the integer, `Arrondi(x; n)` to n decimals.
@@ -736,6 +903,114 @@ final class DecimalLogarithmFunction extends RowFunction {
   double? compute(double value, List<double> parameters) => value <= 0
       ? null
       : withFifteenSignificantDigits(math.log(value) / math.ln10);
+}
+
+/// Ignores the empty values; nothing when they are all empty. Its values are
+/// of a single nature, as those of `Si`: `Max.Ligne(Échéance; Aujourdhui())`.
+final class RowMaxFunction extends LogicalFunction {
+  const RowMaxFunction();
+
+  @override
+  String get name => 'Max.Ligne';
+
+  @override
+  String get example => 'Max.Ligne(Devis; Facture)';
+
+  @override
+  String get description =>
+      'Donne, sur chaque ligne, la plus grande des valeurs remplies : '
+      'nombres, durées ou dates.';
+
+  @override
+  List<FormulaParameterInfo> get signature => const [
+    FormulaParameterInfo(
+      'valeur',
+      FormulaParameterType.numericOrDate,
+      repeatable: true,
+    ),
+  ];
+
+  @override
+  FormulaUnit? get unit => null;
+
+  @override
+  double? compute(List<double?> arguments) => arguments.nonNulls.fold<double?>(
+    null,
+    (largest, value) => largest == null ? value : math.max(largest, value),
+  );
+}
+
+/// The counterpart of [RowMaxFunction].
+final class RowMinFunction extends LogicalFunction {
+  const RowMinFunction();
+
+  @override
+  String get name => 'Min.Ligne';
+
+  @override
+  String get example => 'Min.Ligne(Échéance; Aujourdhui() + 7)';
+
+  @override
+  String get description =>
+      'Donne, sur chaque ligne, la plus petite des valeurs remplies : '
+      'nombres, durées ou dates.';
+
+  @override
+  List<FormulaParameterInfo> get signature => const [
+    FormulaParameterInfo(
+      'valeur',
+      FormulaParameterType.numericOrDate,
+      repeatable: true,
+    ),
+  ];
+
+  @override
+  FormulaUnit? get unit => null;
+
+  @override
+  double? compute(List<double?> arguments) => arguments.nonNulls.fold<double?>(
+    null,
+    (smallest, value) => smallest == null ? value : math.min(smallest, value),
+  );
+}
+
+final class PiFunction extends ValueFunction {
+  const PiFunction();
+
+  @override
+  String get name => 'Pi';
+
+  @override
+  String get example => 'Pi() × Diamètre';
+
+  @override
+  String get description => 'Donne le nombre π, environ 3,14159.';
+
+  @override
+  FormulaUnit get unit => FormulaUnit.number;
+
+  @override
+  double? compute(DateTime now) => math.pi;
+}
+
+/// [countedFromTheLargest] tells `Grande.Valeur` from `Petite.Valeur`.
+double? _valueOfRank(ColumnInput input, {required bool countedFromTheLargest}) {
+  final rank = withFifteenSignificantDigits(input.parameters.first).ceil();
+  final count = input.numbers.length;
+  if (rank < 1 || rank > count) return null;
+  final sorted = [...input.numbers]..sort();
+  return countedFromTheLargest ? sorted[count - rank] : sorted[rank - 1];
+}
+
+/// Interpolated between the two values around [fraction] of the way from the
+/// smallest to the largest; `null` without values.
+double? _percentile(List<double> numbers, double fraction) {
+  if (numbers.isEmpty) return null;
+  final sorted = [...numbers]..sort();
+  final position = withFifteenSignificantDigits(fraction * (sorted.length - 1));
+  final below = position.floor();
+  final above = math.min(below + 1, sorted.length - 1);
+  return sorted[below] + (position - below) * (sorted[above] - sorted[below]);
 }
 
 double _sum(List<double> numbers) =>

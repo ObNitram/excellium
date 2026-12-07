@@ -4,8 +4,15 @@ import '../assistant_tool.dart';
 import '../workbook_tool_context.dart';
 
 const String _formulaSyntax =
-    'A formula combines numbers, columns, the operators + - × / (* is '
-    'accepted for ×), parentheses and functions. A column is cited by its '
+    'A formula combines numbers, columns, the operators + - × / ^ (* is '
+    'accepted for ×), parentheses and functions. The power reads as in '
+    'mathematics: -2^2 is -4, 2^3^2 is 2^9. A number written in the formula '
+    'may be followed by %: 20 % is a percentage. A percentage keeps its '
+    'points while the result stays a percentage (Avancement + 10 %, '
+    'Moyenne(Avancement)) and in a comparison, where a number written alone '
+    'is in points (Avancement >= 50); when it becomes a plain number, it '
+    'counts as its fraction, as in Excel: Prix × 20 % is Prix × 0,2, 1 + TVA '
+    'is 1,2 for a VAT of 20 %. A column is cited by its '
     'name, in square brackets when the name has spaces or punctuation '
     '([Prix unitaire]), or by its letter; case and accents do not matter. '
     'The arguments of a function are separated by semicolons: '
@@ -29,14 +36,19 @@ const String _formulaSyntax =
     'Échéance + 1j12h; the difference of two dates is a duration: '
     'Échéance - Aujourdhui(). A duration multiplied or divided by a number '
     'stays a duration: 1h30 × Quantité. An Event column is read with '
-    'Début, Fin and Durée. '
+    'Début, Fin and Durée. Maintenant() gives the date and the time, to the '
+    'minute, and is computed again every minute; a computed date with a time '
+    'shows it. '
     'A formula column holds one formula, computed for each row: '
     'Quantité × Prix. A function that applies to a whole column gives the '
     'same value on every row. '
     'A calc cell, below the table, holds either a label or a calculation '
     'over the whole table, which starts with "=": =Somme(Budget). A '
     'function given several columns there gives one result per column: '
-    '=Somme(Budget; Durée).';
+    '=Somme(Budget; Durée); a function that takes a parameter after its '
+    'column takes a single column: Grande.Valeur(Budget; 2). To compare '
+    'columns on each row, use Max.Ligne and Min.Ligne: Max(Devis; Facture) '
+    'gives one result per column.';
 
 AssistantTool listFormulaFunctions(WorkbookToolContext context) =>
     AssistantTool(

@@ -1,12 +1,14 @@
+import 'dart:math' as math;
+
 import 'package:excellium_core/excellium_core.dart';
 
 import 'functions.dart';
 import 'standard_functions.dart';
 import 'syntax.dart';
 
-/// Language: numbers (decimal comma), durations, texts in quotes, column names
-/// (in brackets if they contain spaces), `+ - × /`, comparisons, parentheses
-/// and functions. The functions are those of [functions]: passing others to the
+/// Language: numbers (decimal comma), percentages (`20 %`), durations, texts in
+/// quotes, column names (in brackets if they contain spaces), `+ - × / ^`,
+/// comparisons, parentheses and functions. The functions are those of [functions]: passing others to the
 /// constructor is enough to extend the language.
 final class ExcelliumFormulaEngine implements FormulaEngine {
   ExcelliumFormulaEngine({List<FormulaFunction> functions = standardFunctions})
@@ -156,11 +158,7 @@ final class _Evaluation {
       _source.substring(start, end),
     ),
     NameNode(:final name) => _column(name),
-    NegateNode(:final operand) => _arithmetic(
-      TokenKind.minus,
-      const _SingleValue(0),
-      value(operand),
-    ),
+    NegateNode(:final operand) => _negate(value(operand)),
     BinaryNode(:final operator, :final left, :final right)
         when comparisonOperators.contains(operator) =>
       _compare(operator, value(left), value(right)),
@@ -235,54 +233,73 @@ final class _Evaluation {
         FormulaUnit.duration,
       );
     }
-    final (:unit, :scaleOfLeft, :scaleOfRight) = _arithmeticUnit(
+    final (:unit, :divisorOfLeft, :divisorOfRight) = _arithmeticUnit(
       operator,
       unitOfLeft,
       unitOfRight,
     );
-    double? apply(double? x, double? y) {
-      if (x == null || y == null) return null;
-      final left = x * scaleOfLeft;
-      final right = y * scaleOfRight;
+    double? apply(double x, double y) {
+      final left = x / divisorOfLeft;
+      final right = y / divisorOfRight;
       return switch (operator) {
         TokenKind.plus => left + right,
         TokenKind.minus => left - right,
         TokenKind.times => left * right,
+        TokenKind.power => withFifteenSignificantDigits(
+          math.pow(left, right).toDouble(),
+        ),
         _ => right == 0 ? null : left / right,
       };
     }
 
-    return _rowByRow([a, b], (values) => apply(values[0], values[1]), unit);
+    // A negative number raised to a fractional power, or an overflow, gives
+    // nothing to show, like a division by zero.
+    return _rowByRow(
+      [a, b],
+      (values) => _finiteOrNull(apply(values[0], values[1])),
+      unit,
+    );
+  }
+
+  /// Keeps the unit: `-2h` is a duration, `-5 %` a percentage.
+  _Value _negate(_Value operand) {
+    final computable = _computable(operand);
+    final unit = _numberIfBoolean(_unitOf(computable));
+    if (unit == FormulaUnit.date) fail(FormulaErrorCode.datesNotComputable);
+    return _rowByRow([computable], (values) => -values.single, unit);
   }
 
   /// A sum or a difference keeps the common unit (durations, percentages). A
   /// duration multiplied or divided by a number stays a duration; any other
-  /// product or quotient gives a plain number. A date plus or minus a number
-  /// of days, or a duration, is a date (the difference of two dates is handled
-  /// before). The scales turn the hours of a duration into days.
-  ({FormulaUnit unit, double scaleOfLeft, double scaleOfRight}) _arithmeticUnit(
-    TokenKind operator,
-    FormulaUnit left,
-    FormulaUnit right,
-  ) {
+  /// product, quotient or power gives a plain number. A date plus or minus a
+  /// number of days, or a duration, is a date (the difference of two dates is
+  /// handled before). The divisors turn the hours of a duration into days, and
+  /// the points of a percentage that does not stay one into its fraction:
+  /// `Prix × 20 %` is `Prix × 0,2`, and `1 + TVA` is 1,2 for 20 %, as in Excel.
+  ({FormulaUnit unit, double divisorOfLeft, double divisorOfRight})
+  _arithmeticUnit(TokenKind operator, FormulaUnit left, FormulaUnit right) {
     final additive = operator == TokenKind.plus || operator == TokenKind.minus;
     if (left != FormulaUnit.date && right != FormulaUnit.date) {
+      if (additive && left == right) {
+        return (unit: left, divisorOfLeft: 1, divisorOfRight: 1);
+      }
+      final leftAsNumber = _numberIfPercent(left);
+      final rightAsNumber = _numberIfPercent(right);
       final scalesADuration = switch (operator) {
         TokenKind.times =>
-          (left == FormulaUnit.duration && right == FormulaUnit.number) ||
-              (left == FormulaUnit.number && right == FormulaUnit.duration),
+          (leftAsNumber == FormulaUnit.duration &&
+                  rightAsNumber == FormulaUnit.number) ||
+              (leftAsNumber == FormulaUnit.number &&
+                  rightAsNumber == FormulaUnit.duration),
         TokenKind.divide =>
-          left == FormulaUnit.duration && right == FormulaUnit.number,
+          leftAsNumber == FormulaUnit.duration &&
+              rightAsNumber == FormulaUnit.number,
         _ => false,
       };
       return (
-        unit: (additive && left == right)
-            ? left
-            : scalesADuration
-            ? FormulaUnit.duration
-            : FormulaUnit.number,
-        scaleOfLeft: 1,
-        scaleOfRight: 1,
+        unit: scalesADuration ? FormulaUnit.duration : FormulaUnit.number,
+        divisorOfLeft: _pointsPerWholeOf(left),
+        divisorOfRight: _pointsPerWholeOf(right),
       );
     }
     final dateOnTheLeft = left == FormulaUnit.date;
@@ -296,15 +313,28 @@ final class _Evaluation {
     if (!shiftsTheDate || !allowedOperator) {
       fail(FormulaErrorCode.datesNotComputable);
     }
-    final scaleOfOther = other == FormulaUnit.duration
-        ? 1 / Duration.hoursPerDay
+    final divisorOfOther = other == FormulaUnit.duration
+        ? Duration.hoursPerDay.toDouble()
         : 1.0;
     return (
       unit: FormulaUnit.date,
-      scaleOfLeft: dateOnTheLeft ? 1 : scaleOfOther,
-      scaleOfRight: dateOnTheLeft ? scaleOfOther : 1,
+      divisorOfLeft: dateOnTheLeft ? 1 : divisorOfOther,
+      divisorOfRight: dateOnTheLeft ? divisorOfOther : 1,
     );
   }
+
+  FormulaUnit _numberIfPercent(FormulaUnit unit) =>
+      unit == FormulaUnit.percent ? FormulaUnit.number : unit;
+
+  /// 100 for a percentage, which then counts as its fraction; 1 otherwise.
+  double _pointsPerWholeOf(FormulaUnit unit) =>
+      unit == FormulaUnit.percent ? 100 : 1;
+
+  /// [value] as a plain number when it is a percentage: 0,2 for 20 %.
+  _Value _fractionIfPercent(_Value value) =>
+      _unitOf(value) == FormulaUnit.percent
+      ? _rowByRow([value], (values) => values.single / 100, FormulaUnit.number)
+      : value;
 
   /// True or false on every row, never empty: an empty value only equals
   /// another empty value, and is neither below nor above anything. Texts are
@@ -496,8 +526,12 @@ final class _Evaluation {
     };
   }
 
-  /// A column function gives one result per argument.
+  /// A column function gives one result per argument, unless it takes
+  /// parameters after its column.
   _Value _columnCall(ColumnFunction function, CallNode node) {
+    if (function.parametersAfterColumn.isNotEmpty) {
+      return _columnCallWithParameters(function, node);
+    }
     if (node.arguments.isEmpty) {
       fail(FormulaErrorCode.wrongArgumentCount, function.name);
     }
@@ -511,77 +545,124 @@ final class _Evaluation {
         : _NamedResults(parts);
   }
 
+  /// `Grande.Valeur(Prix; 2)`: a single column, then parameters, each written
+  /// in the formula or taken from a column, row by row. A percentage counts
+  /// as its fraction: `Centile(Prix; 90 %)`.
+  _Value _columnCallWithParameters(ColumnFunction function, CallNode node) {
+    final parametersAfterColumn = function.parametersAfterColumn;
+    final parameterCount = node.arguments.length - 1;
+    final requiredCount = parametersAfterColumn
+        .where((parameter) => !parameter.optional)
+        .length;
+    if (parameterCount < requiredCount ||
+        parameterCount > parametersAfterColumn.length) {
+      fail(FormulaErrorCode.wrongArgumentCount, function.name);
+    }
+    final (:input, :unit) = _columnInput(function, value(node.arguments.first));
+    final parameters = [
+      for (final (index, argument) in node.arguments.skip(1).indexed)
+        _fractionIfPercent(
+          _argument(function, parametersAfterColumn[index], argument),
+        ),
+    ];
+    // A parameter taken from a column often repeats its values: each set of
+    // them is computed once.
+    final resultsByParameters = <String, double?>{};
+    return _rowByRow(
+      parameters,
+      (values) => resultsByParameters.putIfAbsent(
+        values.join(';'),
+        () => _computeFinite(function, input.withParameters(values)),
+      ),
+      unit,
+    );
+  }
+
   _SingleValue _reduce(ColumnFunction function, _Value value) {
+    final (:input, :unit) = _columnInput(function, value);
+    return _SingleValue(_computeFinite(function, input), unit);
+  }
+
+  /// What [function] reduces of [value], and the unit of its result.
+  ({ColumnInput input, FormulaUnit unit}) _columnInput(
+    ColumnFunction function,
+    _Value value,
+  ) {
     switch (value) {
       case _NamedResults():
         fail(FormulaErrorCode.multipleNotCombinable);
-
-      case _NonNumericColumn(:final name, :final filled):
-        if (function.needsNumbers) fail(FormulaErrorCode.notNumeric, name);
-        return _SingleValue(
-          _computeFinite(
-            function,
-            ColumnInput(
-              numbers: const [],
-              filledCount: filled.where((isFilled) => isFilled).length,
-            ),
-          ),
-          function.unitFor(FormulaUnit.number),
-        );
-
-      case _TextPerRow(:final name, :final texts):
-        if (function.needsNumbers) fail(FormulaErrorCode.notNumeric, name);
-        return _SingleValue(
-          _computeFinite(
-            function,
-            ColumnInput(numbers: const [], filledCount: texts.nonNulls.length),
-          ),
-          function.unitFor(FormulaUnit.number),
-        );
-
       case _SingleText(:final written):
         fail(FormulaErrorCode.textNotComputable, written);
-
+      case _NonNumericColumn(:final name, filled: final filledCells):
+        return _countedOnly(
+          function,
+          name,
+          cellCount: filledCells.length,
+          filledCount: filledCells.where((isFilled) => isFilled).length,
+        );
+      case _TextPerRow(:final name, :final texts):
+        return _countedOnly(
+          function,
+          name,
+          cellCount: texts.length,
+          filledCount: texts.nonNulls.length,
+        );
       case _PeriodPerRow(:final name, :final periods):
-        if (function.needsNumbers) fail(FormulaErrorCode.notNumeric, name);
-        return _SingleValue(
-          _computeFinite(
-            function,
-            ColumnInput(
-              numbers: const [],
-              filledCount: periods.nonNulls.length,
-            ),
-          ),
-          function.unitFor(FormulaUnit.number),
+        return _countedOnly(
+          function,
+          name,
+          cellCount: periods.length,
+          filledCount: periods.nonNulls.length,
         );
-
-      case _SingleValue(value: final number, :final unit):
-        _checkDates(function, unit);
-        final numbers = [?number];
-        return _SingleValue(
-          _computeFinite(
-            function,
-            ColumnInput(numbers: numbers, filledCount: numbers.length),
-          ),
-          function.unitFor(_numberIfBoolean(unit)),
-        );
-
+      case _SingleValue(value: final single, :final unit):
+        return _numbersInput(function, [single], unit);
       case _ValuePerRow(:final values, :final unit, :final filled):
-        _checkDates(function, unit);
-        final numbers = values.nonNulls.toList();
-        return _SingleValue(
-          _computeFinite(
-            function,
-            ColumnInput(
-              numbers: numbers,
-              filledCount: filled == null
-                  ? numbers.length
-                  : filled.where((f) => f).length,
-            ),
-          ),
-          function.unitFor(_numberIfBoolean(unit)),
-        );
+        return _numbersInput(function, values, unit, filled: filled);
     }
+  }
+
+  /// A column that is neither numbers nor dates: only counted.
+  ({ColumnInput input, FormulaUnit unit}) _countedOnly(
+    ColumnFunction function,
+    String name, {
+    required int cellCount,
+    required int filledCount,
+  }) {
+    if (function.needsNumbers) fail(FormulaErrorCode.notNumeric, name);
+    return (
+      input: ColumnInput(
+        numbers: const [],
+        cellCount: cellCount,
+        filledCount: filledCount,
+      ),
+      unit: function.unitFor(FormulaUnit.number),
+    );
+  }
+
+  /// A percentage that becomes a plain number counts as its fraction:
+  /// `Produit(Taux)`.
+  ({ColumnInput input, FormulaUnit unit}) _numbersInput(
+    ColumnFunction function,
+    List<double?> values,
+    FormulaUnit unit, {
+    List<bool>? filled,
+  }) {
+    _checkDates(function, unit);
+    final resultUnit = function.unitFor(_numberIfBoolean(unit));
+    final divisor = resultUnit == FormulaUnit.percent
+        ? 1
+        : _pointsPerWholeOf(unit);
+    final numbers = [for (final number in values.nonNulls) number / divisor];
+    return (
+      input: ColumnInput(
+        numbers: numbers,
+        cellCount: values.length,
+        filledCount: filled == null
+            ? numbers.length
+            : filled.where((isFilled) => isFilled).length,
+      ),
+      unit: resultUnit,
+    );
   }
 
   /// An overflow gives nothing to show, like a division by zero.
@@ -609,11 +690,18 @@ final class _Evaluation {
         if (index < node.arguments.length)
           _argument(function, parameter, node.arguments[index]),
     ];
+    final unit = function.unitFor(_numberIfBoolean(_unitOf(operands.first)));
+    // A percentage that stays one keeps its points, with the parameters
+    // written alone: `Plafond(Avancement; 5)` rounds up to 5 %. One that
+    // becomes a plain number counts as its fraction: `Puissance(Taux; 2)`.
     return _rowByRow(
-      operands,
+      [
+        for (final operand in operands)
+          unit == FormulaUnit.percent ? operand : _fractionIfPercent(operand),
+      ],
       (values) =>
           _finiteOrNull(function.compute(values.first, values.sublist(1))),
-      function.unitFor(_numberIfBoolean(_unitOf(operands.first))),
+      unit,
     );
   }
 
@@ -792,10 +880,10 @@ final class _Evaluation {
     if (node.arguments.isNotEmpty) {
       fail(FormulaErrorCode.wrongArgumentCount, function.name);
     }
-    return _SingleValue(
-      _finiteOrNull(function.compute(_scope.now)),
-      function.unit,
-    );
+    final now = function.readsTheTimeOfDay
+        ? _scope.nowWithTheTimeOfDay
+        : _scope.now;
+    return _SingleValue(_finiteOrNull(function.compute(now)), function.unit);
   }
 
   /// The exact name of the column when the argument is one, otherwise the text

@@ -23,6 +23,10 @@ enum TokenKind {
   minus,
   times,
   divide,
+  power,
+
+  /// After a number written in the formula: `20 %`.
+  percent,
   open,
   close,
   separator,
@@ -80,7 +84,8 @@ final class NumberNode extends Node {
     this.unit = FormulaUnit.number,
   });
 
-  /// A number of hours when [unit] is [FormulaUnit.duration].
+  /// A number of hours when [unit] is [FormulaUnit.duration], of points when
+  /// it is [FormulaUnit.percent] (20 for `20 %`).
   final double value;
   final FormulaUnit unit;
 }
@@ -169,6 +174,8 @@ const _symbols = {
   '×': TokenKind.times,
   '/': TokenKind.divide,
   '÷': TokenKind.divide,
+  '^': TokenKind.power,
+  '%': TokenKind.percent,
   '(': TokenKind.open,
   ')': TokenKind.close,
   ';': TokenKind.separator,
@@ -291,14 +298,17 @@ List<Token> tokenize(String source) {
 }
 
 /// A comparison is not chained: `A < B < C` is refused, `(A < B) = Vrai()` is
-/// not.
+/// not. The power reads as in mathematics, not as in Excel: `-2^2` is -4, and
+/// `2^3^2` is 2^9.
 ///
 /// ```
 /// formula    := comparison
 /// comparison := expression (('=' | '<>' | '<' | '<=' | '>' | '>=') expression)?
 /// expression := term (('+' | '-') term)*
-/// term       := factor (('×' | '/') factor)*
-/// factor     := '-' factor | number | duration | text | name
+/// term       := signed (('×' | '/') signed)*
+/// signed     := '-' signed | power
+/// power      := factor ('^' signed)?
+/// factor     := number '%'? | duration | text | name
 ///             | name '(' arguments? ')' | '(' comparison ')'
 /// arguments  := comparison (';' comparison)*
 /// ```
@@ -348,27 +358,54 @@ final class Parser {
   }
 
   Node _term() {
-    var left = _factor();
+    var left = _signed();
     while (_at(TokenKind.times) || _at(TokenKind.divide)) {
       final operator = _tokens[_position++].kind;
-      final right = _factor();
+      final right = _signed();
       left = BinaryNode(operator, left, right, left.start, right.end);
     }
     return left;
+  }
+
+  Node _signed() {
+    final token = _current;
+    if (token?.kind != TokenKind.minus) return _power();
+    _position++;
+    final operand = _signed();
+    return NegateNode(operand, token!.start, operand.end);
+  }
+
+  /// The exponent may be signed and raised in turn: `2^-1`, `2^3^2`.
+  Node _power() {
+    final base = _factor();
+    if (!_at(TokenKind.power)) return base;
+    _position++;
+    final exponent = _signed();
+    return BinaryNode(
+      TokenKind.power,
+      base,
+      exponent,
+      base.start,
+      exponent.end,
+    );
   }
 
   Node _factor() {
     final token = _current;
     if (token == null) fail(FormulaErrorCode.incomplete);
     switch (token.kind) {
-      case TokenKind.minus:
-        _position++;
-        final operand = _factor();
-        return NegateNode(operand, token.start, operand.end);
-
       case TokenKind.number:
         _position++;
-        return NumberNode(token.number, token.start, token.end);
+        if (!_at(TokenKind.percent)) {
+          return NumberNode(token.number, token.start, token.end);
+        }
+        final percentSign = _tokens[_position++];
+        return NumberNode(
+          token.number,
+          token.start,
+          percentSign.end,
+          unit: FormulaUnit.percent,
+        );
 
       case TokenKind.duration:
         _position++;
@@ -407,8 +444,11 @@ final class Parser {
         return CallNode(token.text, arguments, token.start, end);
 
       case TokenKind.plus:
+      case TokenKind.minus:
       case TokenKind.times:
       case TokenKind.divide:
+      case TokenKind.power:
+      case TokenKind.percent:
       case TokenKind.close:
       case TokenKind.separator:
       case TokenKind.equal:

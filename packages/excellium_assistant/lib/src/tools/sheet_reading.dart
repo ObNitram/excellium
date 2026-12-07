@@ -79,10 +79,14 @@ final class SheetReading {
   }
 }
 
-/// `null` when there is nothing to compute.
+/// `null` when there is nothing to compute. A date with a time, which the
+/// application shows as an event that ends when it starts, is a single
+/// moment: "YYYY-MM-DDTHH:MM".
 Object? formulaResultJson(double? value, FormulaUnit unit) {
   final computed = formulaAsCell(value, unit);
-  return computed == null
-      ? null
-      : cellValueToJson(computed.value, computed.type);
+  return switch (computed?.value) {
+    null => null,
+    final EventValue moment => moment.iso.split('/').first,
+    final shown => cellValueToJson(shown, computed!.type),
+  };
 }

@@ -83,7 +83,7 @@ void main() {
       final reste = col(
         'Reste',
         ColumnType.formula,
-        formula: 'Budget × (100 - Avancement) / 100',
+        formula: 'Budget × (1 - Avancement)',
       );
       final values = formulas([reste]).column(reste.id);
 
@@ -111,7 +111,7 @@ void main() {
       final reste = col(
         'Reste',
         ColumnType.formula,
-        formula: 'Budget * (100 - Avancement) / 100',
+        formula: 'Budget * (1 - Avancement)',
       );
       final double_ = col('Double', ColumnType.formula, formula: 'Reste * 2');
       final sheet = formulas([reste, double_]);
@@ -291,7 +291,7 @@ void main() {
       final reste = col(
         'Reste',
         ColumnType.formula,
-        formula: 'Budget * (100 - Avancement) / 100',
+        formula: 'Budget * (1 - Avancement)',
       );
       final sheet = formulas([reste]);
       final enCours = [rows[0], rows[2]];

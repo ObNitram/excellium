@@ -39,17 +39,38 @@ sealed class FormulaFunction {
 }
 
 final class ColumnInput {
-  const ColumnInput({required this.numbers, required this.filledCount});
+  const ColumnInput({
+    required this.numbers,
+    required this.cellCount,
+    required this.filledCount,
+    this.parameters = const [],
+  });
 
   /// Without the empty cells.
   final List<double> numbers;
 
+  /// Empty or not: one per row the formula is computed on.
+  final int cellCount;
+
   /// Numeric or not.
   final int filledCount;
+
+  /// The values of [ColumnFunction.parametersAfterColumn], on one row; a
+  /// percentage is given as its fraction.
+  final List<double> parameters;
+
+  ColumnInput withParameters(List<double> parameters) => ColumnInput(
+    numbers: numbers,
+    cellCount: cellCount,
+    filledCount: filledCount,
+    parameters: parameters,
+  );
 }
 
 /// Reduces a whole column to a single value (`Somme`, `Moyenne`…). When called
-/// with several columns, gives one result per column.
+/// with several columns, gives one result per column; with
+/// [parametersAfterColumn], it takes a single column, then its parameters
+/// (`Grande.Valeur(Prix; 2)`).
 abstract base class ColumnFunction extends FormulaFunction {
   const ColumnFunction();
 
@@ -63,6 +84,11 @@ abstract base class ColumnFunction extends FormulaFunction {
   /// True if the function makes sense on dates (a minimum, a maximum).
   bool get acceptsDates => false;
 
+  /// Of type [FormulaParameterType.numeric] or [FormulaParameterType.integer];
+  /// the optional ones come last. Each one is written in the formula or taken
+  /// from a column, row by row.
+  List<FormulaParameterInfo> get parametersAfterColumn => const [];
+
   @override
   List<FormulaParameterInfo> get signature => [
     FormulaParameterInfo(
@@ -72,10 +98,13 @@ abstract base class ColumnFunction extends FormulaFunction {
           : acceptsDates
           ? FormulaParameterType.numericOrDate
           : FormulaParameterType.numeric,
-      repeatable: true,
+      repeatable: parametersAfterColumn.isEmpty,
     ),
+    ...parametersAfterColumn,
   ];
 
+  /// A percentage whose result is not a percentage reaches [compute] as its
+  /// fraction (`Produit`).
   FormulaUnit unitFor(FormulaUnit unit) => unit;
 
   /// Returns `null` if there is nothing to compute.
@@ -138,7 +167,9 @@ abstract base class RowFunction extends FormulaFunction {
   ];
 
   /// A rounding keeps the unit of the value (a duration stays a duration); a
-  /// square root or a logarithm gives a plain number.
+  /// square root or a logarithm gives a plain number. A percentage reaches
+  /// [compute] in points when the result stays a percentage, as its fraction
+  /// otherwise.
   FormulaUnit unitFor(FormulaUnit unit) => unit;
 
   /// Returns `null` when the value has no result, such as the square root of a
@@ -185,7 +216,7 @@ abstract base class PeriodFunction extends FormulaFunction {
   double? compute(FormulaPeriod period);
 }
 
-/// Takes no argument (`Aujourdhui()`).
+/// Takes no argument (`Aujourdhui()`, `Pi()`).
 abstract base class ValueFunction extends FormulaFunction {
   const ValueFunction();
 
@@ -196,6 +227,10 @@ abstract base class ValueFunction extends FormulaFunction {
   List<FormulaParameterInfo> get signature => const [];
 
   FormulaUnit get unit;
+
+  /// True for `Maintenant()`: its result changes every minute, and the sheet
+  /// is computed again for it.
+  bool get readsTheTimeOfDay => false;
 
   /// [now] is on the wall clock of the user.
   double? compute(DateTime now);

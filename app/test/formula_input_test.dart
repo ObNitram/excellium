@@ -273,12 +273,15 @@ void main() {
         'Arrondi',
         'Abs',
         'Additionne les nombres de la colonne.',
-        // The parameters of Nombre, after its name, without a line break
-        // inside a parameter.
-        '(colonne\u00a0:\u00a0Tout\u00a0type;\u00a0…)',
       ]) {
         expect(inPanel(text), findsOneWidget, reason: text);
       }
+      // The parameters of Nombre and Nombre.Vide, after their name, without a
+      // line break inside a parameter.
+      expect(
+        inPanel('(colonne\u00a0:\u00a0Tout\u00a0type;\u00a0…)'),
+        findsNWidgets(2),
+      );
       expect(
         tester.getTopLeft(inPanel('Nombre')).dy,
         lessThan(tester.getTopLeft(inPanel('TRANSFORMER CHAQUE VALEUR')).dy),
