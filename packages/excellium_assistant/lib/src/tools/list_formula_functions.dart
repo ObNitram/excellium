@@ -59,7 +59,26 @@ const String _formulaSyntax =
     'Facture) is the largest value of both columns. One that takes a '
     'parameter after its column takes a single column: '
     'Grande.Valeur(Budget; 2). To compare columns on each row, use Max.Ligne '
-    'and Min.Ligne.';
+    'and Min.Ligne. '
+    'A dot follows a Reference column to the row it points to, in its linked '
+    'sheet: Responsable.Salaire, [Chef de projet].[Date d\'entrée], and goes '
+    'on from sheet to sheet: Responsable.Équipe.Nom. A sheet that has a '
+    'Reference column pointing to this sheet is cited by its name, and gives '
+    'the rows that point to each row: in Équipe, Nombre(Tâches), '
+    'Somme(Tâches.Budget); when it points here through several Reference '
+    'columns, the one to follow is named right after it: '
+    'Somme(Tâches.Relecteur.Budget). A column wins over a sheet of the same '
+    'name. When a row may have several linked rows (a Reference column that '
+    'allows several, or a sheet that points here), each row holds a list: '
+    'the functions that apply to a whole column summarize the list of each '
+    'row, Somme(Projets.Budget), Nombre(Projets), Joindre.Texte(", "; Vrai; '
+    'Projets.Nom); a list alone shows its values separated by commas; any '
+    'other calculation on it is rejected. Somme(Budget) still sums the whole '
+    'column. A Several categories or Reference column enters a text as its '
+    'cell shows it, its values separated by commas: Contient(Étiquettes; '
+    '"Urgent"), Responsable = "Alice". Nombre.Éléments(Étiquettes) counts '
+    'the values of each cell, Nombre.Éléments(Projets) the linked rows; '
+    'Nombre(Étiquettes) counts the filled cells of the column.';
 
 AssistantTool listFormulaFunctions(WorkbookToolContext context) =>
     AssistantTool(

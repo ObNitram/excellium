@@ -28,10 +28,23 @@ String formulaErrorMessage(FormulaError error) {
       'Le texte $detail n\'entre pas dans un calcul : comparez-le, joignez-le '
           'avec &, ou lisez-y un nombre avec Cnum.',
     FormulaErrorCode.notText =>
-      '« $detail » ne s\'écrit pas en texte : comptez ses cases avec '
+      '« $detail » n\'est liée à aucune feuille : comptez ses cases avec '
           'Nombre($detail).',
     FormulaErrorCode.invalidPattern =>
       'L\'expression régulière donnée à $detail ne se lit pas.',
+    FormulaErrorCode.notAReference =>
+      '« $detail » n\'est pas une colonne Référence liée à une feuille : '
+          'aucun point ne peut la suivre.',
+    FormulaErrorCode.unknownLinkedColumn =>
+      'La feuille liée n\'a pas de colonne « $detail ».',
+    FormulaErrorCode.sheetNotLinked =>
+      'La feuille « $detail » n\'a pas de colonne Référence vers celle-ci.',
+    FormulaErrorCode.ambiguousLink =>
+      'La feuille « $detail » pointe vers celle-ci par plusieurs colonnes '
+          'Référence : écrivez juste après « $detail. » celle à suivre.',
+    FormulaErrorCode.listNeedsSummary =>
+      '« $detail » donne plusieurs valeurs par ligne : résumez-les, par '
+          'exemple avec Somme($detail) ou Nombre($detail).',
     FormulaErrorCode.missingQuote =>
       'Il manque le guillemet qui ferme le texte.',
     FormulaErrorCode.notComparable =>

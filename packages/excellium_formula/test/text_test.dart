@@ -67,6 +67,9 @@ final class _Scope implements FormulaScope {
   FormulaOperand? column(String name) => _columns[normalizeFormulaName(name)];
 
   @override
+  FormulaOperand? linked(List<String> path) => null;
+
+  @override
   DateTime get now => DateTime(2026, 12, 7);
 
   @override

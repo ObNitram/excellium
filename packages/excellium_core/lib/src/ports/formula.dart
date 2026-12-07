@@ -8,8 +8,9 @@ import 'package:meta/meta.dart';
 /// replaced without touching the rest.
 ///
 /// The engine knows neither sheets nor cells. It receives a text and a
-/// [FormulaScope] that gives it a series of values for a column name, and
-/// returns a [FormulaOutcome].
+/// [FormulaScope] that gives it a series of values for a column name, or for a
+/// path of names that follows Reference columns ([FormulaLinks]), and returns
+/// a [FormulaOutcome].
 
 /// - [duration]: the value is a number of hours.
 /// - [date]: the value is a number of days since January 1, 1970, UTC; a time
@@ -63,17 +64,58 @@ final class FormulaTexts extends FormulaOperand {
   final String name;
 }
 
-/// A column whose values the engine does not read (several categories,
-/// reference): its non-empty cells can only be counted.
+/// A column whose cells hold several values (several categories, a
+/// reference): its cells are counted, tested, and enter a text as they are
+/// displayed, `Design, Urgent`; they are not computed.
 final class FormulaLabels extends FormulaOperand {
-  const FormulaLabels(this.filled, {required this.name});
+  const FormulaLabels(this.filled, {required this.name, this.elements});
 
   final List<bool> filled;
 
   /// Displayed name of the column, for error messages.
   final String name;
 
+  /// What each cell shows: its categories, or the labels of its linked rows;
+  /// empty for an empty cell. `null` when they are unknown: the column can
+  /// then only be counted.
+  final List<List<String>>? elements;
+
   int get filledCount => filled.where((f) => f).length;
+}
+
+/// The rows of another sheet linked to each row, through Reference columns
+/// (`Responsable.Salaire`), or by those that point to it (`Tâches.Budget`,
+/// read from the sheet the tasks point to), and their values in one column.
+final class FormulaLinks extends FormulaOperand {
+  const FormulaLinks(
+    this.linkedRows,
+    this.values, {
+    required this.atMostOne,
+    required this.name,
+  });
+
+  /// For each row, the positions in [values] of its linked rows.
+  final List<List<int>> linkedRows;
+
+  /// One value per row of the linked sheet, as a column of it gives them
+  /// ([FormulaSeries], [FormulaTexts]…).
+  final FormulaOperand values;
+
+  /// Each row has at most one linked row: every Reference column followed
+  /// allows only one. Otherwise, each row has a list of values, which the
+  /// functions that summarize a column summarize row by row
+  /// (`Somme(Projets.Budget)`).
+  final bool atMostOne;
+
+  /// The path, as written: `Responsable.Salaire`.
+  final String name;
+}
+
+/// A path of names that does not lead anywhere: [error] says why.
+final class FormulaUnresolved extends FormulaOperand {
+  const FormulaUnresolved(this.error);
+
+  final FormulaError error;
 }
 
 /// An Event column: the period of each row, `null` when the cell is empty.
@@ -129,6 +171,13 @@ abstract interface class FormulaScope {
   /// [name] is either a column name or a column letter. Returns `null` when
   /// there is no such column.
   FormulaOperand? column(String name);
+
+  /// [path], names written with dots between them (`Responsable.Salaire`):
+  /// the first names a Reference column of the sheet, or a sheet whose rows
+  /// point to it (`Tâches.Budget`), and the next ones are read in the sheet
+  /// reached. A path of one name is a sheet name (`Tâches`). Returns `null`
+  /// when its first name designates nothing.
+  FormulaOperand? linked(List<String> path);
 
   /// When the formula is computed, on the wall clock: `Aujourdhui()` keeps its
   /// day.
@@ -188,6 +237,28 @@ enum FormulaErrorCode {
   /// A regular expression that cannot be read (`Regex.Test(Code; "[")`).
   /// [FormulaError.detail]: the function name.
   invalidPattern,
+
+  /// A dot after a column that is not a Reference column linked to a sheet:
+  /// `Statut.Nom`. [FormulaError.detail]: the column name.
+  notAReference,
+
+  /// The sheet reached by a path has no column of this name.
+  /// [FormulaError.detail]: the name as written.
+  unknownLinkedColumn,
+
+  /// A path starts with a sheet that has no Reference column pointing to the
+  /// sheet it is read from. [FormulaError.detail]: the sheet name.
+  sheetNotLinked,
+
+  /// A path starts with a sheet that points to the sheet it is read from
+  /// through several Reference columns, without naming the one to follow.
+  /// [FormulaError.detail]: the sheet name.
+  ambiguousLink,
+
+  /// Several values per row (`Projets.Budget`, when a project list is linked
+  /// to each row) used where one is expected: they must be summarized.
+  /// [FormulaError.detail]: the path as written.
+  listNeedsSummary,
 
   /// The closing quote of a text is missing.
   missingQuote,
@@ -481,6 +552,15 @@ abstract interface class FormulaEngine {
     required String from,
     required String to,
   });
+
+  /// [source] with the names it cites given by [rename], which receives each
+  /// path of names (`Responsable.Salaire` as `[Responsable, Salaire]`, a
+  /// single column as a path of one) and returns its new names, or `null` to
+  /// keep it. A formula that cannot be read is returned unchanged.
+  String renamePaths(
+    String source,
+    List<String>? Function(List<String> path) rename,
+  );
 }
 
 bool sameFormulaValues(List<double?> a, List<double?> b) =>

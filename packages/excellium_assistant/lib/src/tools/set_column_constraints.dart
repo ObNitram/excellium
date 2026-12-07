@@ -48,6 +48,7 @@ AssistantTool setColumnConstraints(
       columns: await context.columns(column.sheetId),
       rows: await context.rows(column.sheetId),
       now: context.clock(),
+      linkedSheets: await context.service.linkedSheetsOf(column.sheetId),
     );
     if (!type.acceptsConstraints) {
       throw ToolRejection(

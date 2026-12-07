@@ -113,6 +113,60 @@ void main() {
       );
     });
 
+    test(
+      'suit une référence vers la ligne liée d\'une autre feuille',
+      () async {
+        final output = await book.run('set_column_formula', {
+          'column_id': await book.columnId('Double'),
+          'formula': 'Responsable.Pôle',
+        });
+
+        expect(output['computed_row_count'], 2);
+        final rows =
+            (await book.run('read_rows', {
+                  'sheet_id': book.tasks.id.value,
+                }))['rows']!
+                as List;
+        expect(
+          [for (final row in rows) ((row as Map)['values']! as List).last],
+          ['Design', 'Développement', null],
+        );
+      },
+    );
+
+    test('résume, sur chaque ligne, les lignes d\'une autre feuille qui '
+        'pointent vers elle', () async {
+      await book.run('add_column', {
+        'sheet_id': book.team.id.value,
+        'name': 'Suivi',
+        'type': 'formula',
+      });
+      final column = await book.columnId('Suivi', book.team);
+
+      final output = await book.run('set_column_formula', {
+        'column_id': column,
+        'formula': 'Joindre.Texte(", "; Vrai; Tâches)',
+      });
+
+      expect(output['computed_row_count'], 2);
+      final rows =
+          (await book.run('read_rows', {
+                'sheet_id': book.team.id.value,
+              }))['rows']!
+              as List;
+      expect(
+        [for (final row in rows) ((row as Map)['values']! as List).last],
+        ['Maquette', 'Import CSV', null],
+      );
+      expect(
+        await book.rejection('set_column_formula', {
+          'column_id': column,
+          'formula': 'Tâches.Budget + 1',
+        }),
+        contains('"Tâches.Budget" gives several values per row'),
+      );
+    });
+
     test('une formule vide laisse la colonne sans valeur', () async {
       final output = await book.run('set_column_formula', {
         'column_id': await book.columnId('Double'),
@@ -209,8 +263,18 @@ void main() {
         contains('the text Majuscule(Tâche) does not enter a calculation'),
       );
       expect(
-        await rejectionOf('Étiquettes & "!"'),
-        contains('column "Étiquettes" holds several categories'),
+        await rejectionOf('Statut.Nom'),
+        contains('column "Statut" is not a Reference column'),
+      );
+      expect(
+        await rejectionOf('Responsable.Âge'),
+        contains('the linked sheet has no column "Âge"'),
+      );
+      expect(
+        await rejectionOf('Nombre(Équipe)'),
+        contains(
+          'sheet "Équipe" has no Reference column pointing to this sheet',
+        ),
       );
       expect(
         await rejectionOf('Regex.Test(Tâche; "(")'),

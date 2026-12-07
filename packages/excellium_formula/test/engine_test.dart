@@ -59,6 +59,9 @@ final class _Scope implements FormulaScope {
   FormulaOperand? column(String name) => _columns[normalizeFormulaName(name)];
 
   @override
+  FormulaOperand? linked(List<String> path) => null;
+
+  @override
   DateTime get now => DateTime(2026, 12, 7, 10);
 
   @override
@@ -461,6 +464,7 @@ void main() {
         'Regex.Test',
         'Regex.Extraire',
         'Regex.Remplacer',
+        'Nombre.Éléments',
       ]);
     });
 

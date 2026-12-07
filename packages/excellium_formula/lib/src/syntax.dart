@@ -30,6 +30,9 @@ enum TokenKind {
 
   /// Puts two texts together: `Prénom & " " & Nom`.
   ampersand,
+
+  /// Between the names of a path: `Responsable.Salaire`.
+  dot,
   open,
   close,
   separator,
@@ -104,6 +107,14 @@ final class NameNode extends Node {
   const NameNode(this.name, super.start, super.end);
 
   final String name;
+}
+
+/// Names written with dots between them, which follow Reference columns:
+/// `Responsable.Salaire`, `Tâches.Budget`.
+final class PathNode extends Node {
+  const PathNode(this.names, super.start, super.end);
+
+  final List<String> names;
 }
 
 final class NegateNode extends Node {
@@ -181,6 +192,7 @@ const _symbols = {
   '^': TokenKind.power,
   '%': TokenKind.percent,
   '&': TokenKind.ampersand,
+  '.': TokenKind.dot,
   '(': TokenKind.open,
   ')': TokenKind.close,
   ';': TokenKind.separator,
@@ -316,7 +328,7 @@ List<Token> tokenize(String source) {
 /// term       := signed (('×' | '/') signed)*
 /// signed     := '-' signed | power
 /// power      := factor ('^' signed)?
-/// factor     := number '%'? | duration | text | name
+/// factor     := number '%'? | duration | text | name ('.' name)*
 ///             | name '(' arguments? ')' | '(' comparison ')'
 /// arguments  := comparison (';' comparison)*
 /// ```
@@ -452,6 +464,7 @@ final class Parser {
 
       case TokenKind.name:
         _position++;
+        if (_at(TokenKind.dot)) return _path(token);
         if (!_at(TokenKind.open)) {
           return NameNode(token.text, token.start, token.end);
         }
@@ -474,6 +487,7 @@ final class Parser {
       case TokenKind.power:
       case TokenKind.percent:
       case TokenKind.ampersand:
+      case TokenKind.dot:
       case TokenKind.close:
       case TokenKind.separator:
       case TokenKind.equal:
@@ -487,6 +501,27 @@ final class Parser {
           _source.substring(token.start, token.end),
         );
     }
+  }
+
+  /// The names after [first], each preceded by a dot.
+  PathNode _path(Token first) {
+    final names = [first.text];
+    var end = first.end;
+    while (_at(TokenKind.dot)) {
+      _position++;
+      final name = _current;
+      if (name == null) fail(FormulaErrorCode.incomplete);
+      if (name.kind != TokenKind.name) {
+        fail(
+          FormulaErrorCode.unexpectedToken,
+          _source.substring(name.start, name.end),
+        );
+      }
+      _position++;
+      names.add(name.text);
+      end = name.end;
+    }
+    return PathNode(names, first.start, end);
   }
 
   /// Returns the end offset of the closing parenthesis.

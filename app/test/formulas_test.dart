@@ -109,6 +109,24 @@ void main() {
       expect(textIn(cell('J3'), '0'), findsOneWidget);
     });
 
+    testWidgets('elles suivent une référence jusqu\'à la ligne liée, et ses '
+        'changements', (tester) async {
+      await addFormula('Responsable.Pôle & " · " & Étiquettes');
+      await openTasks(tester);
+
+      expect(textIn(cell('J1'), 'Design · Design, Urgent'), findsOneWidget);
+      expect(textIn(cell('J2'), 'Développement · Technique'), findsOneWidget);
+
+      await book.store.rows.setCell(
+        (await book.rows(book.team)).first.id,
+        (await book.column('Pôle', book.team)).id,
+        const TextValue('Produit'),
+      );
+      await tester.pumpAndSettle();
+
+      expect(textIn(cell('J1'), 'Produit · Design, Urgent'), findsOneWidget);
+    });
+
     testWidgets('le type se choisit dans le menu, la formule dans la barre '
         'd\'édition', (tester) async {
       await book.store.columns.addColumn(book.tasks.id, name: 'Double');

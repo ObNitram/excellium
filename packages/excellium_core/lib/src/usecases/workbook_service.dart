@@ -1,6 +1,7 @@
 import '../logic/categories.dart';
 import '../logic/cell_input.dart';
 import '../logic/constraints.dart';
+import '../logic/formula_paths.dart';
 import '../logic/formulas.dart';
 import '../model/cell_value.dart';
 import '../model/column.dart';
@@ -188,7 +189,15 @@ final class WorkbookService {
           other.name.toLowerCase() == trimmed.toLowerCase(),
     );
     if (taken) return false;
-    await _change(() => _store.sheets.renameSheet(sheet.id, trimmed));
+    await _change(
+      () => _store.transaction(() async {
+        await _rewriteFormulasOfTheWorkbook(
+          renamedSheet: sheet,
+          newName: trimmed,
+        );
+        await _store.sheets.renameSheet(sheet.id, trimmed);
+      }),
+    );
     return true;
   }
 
@@ -378,12 +387,16 @@ final class WorkbookService {
       // Like a cell typed in an empty row: the columns left empty are not
       // refused, they are pointed out.
       for (final MapEntry(key: columnId, :value) in values.entries) {
+        final column = columns[columnId]!;
         _refuseBrokenConstraint(
-          columns[columnId]!,
+          column,
           filled,
           value,
           sheetRows: rows,
           sheetColumns: columns.values.toList(),
+          linkedSheets: column.constraints.refusesByComputedBound
+              ? await linkedSheetsOf(sheetId)
+              : LinkedSheets.none,
         );
       }
       target ??= await _store.rows.addRow(sheetId);
@@ -530,45 +543,78 @@ final class WorkbookService {
 
   /// An empty name restores the letter. If the name is unchanged, the history
   /// is left untouched.
-  /// The formulas, group calcs, calc cells and computed bounds of the sheet
-  /// that cite the column take its new name.
+  /// The formulas, group calcs, calc cells and computed bounds of the workbook
+  /// that cite the column take its new name, through a link too
+  /// (`Responsable.Salaire`).
   Future<void> renameColumn(ColumnDef column, String name) async {
     final trimmed = name.trim();
     if (trimmed == column.name) return;
     await _change(
       () => _store.transaction(() async {
+        // Without a name, the column is cited by its letter, which stays;
+        // a column whose name is cleared is then cited by its letter.
+        if (column.name.trim().isNotEmpty) {
+          await _rewriteFormulasOfTheWorkbook(
+            renamedColumn: column,
+            newName: trimmed.isEmpty ? column.letter : trimmed,
+          );
+        }
         await _updateColumn(
           column,
           (current) => current.copyWith(name: trimmed),
         );
-        final engine = _formulaEngine;
-        // Without a name, the column is cited by its letter, which stays.
-        if (engine == null || column.name.trim().isEmpty) return;
-        String renamed(String formula) =>
-            engine.renameColumn(formula, from: column.name, to: trimmed);
-        String renamedCalc(String content) {
-          final prefix = content.indexOf(calcPrefix);
-          if (prefix < 0 || content.substring(0, prefix).trim().isNotEmpty) {
-            return content;
-          }
-          return content.substring(0, prefix + calcPrefix.length) +
-              renamed(content.substring(prefix + calcPrefix.length));
-        }
-
-        for (final other in await _store.columns.getColumns(column.sheetId)) {
-          final updated = other.copyWith(
-            formula: renamed(other.formula),
-            constraints: other.constraints.withFormulasRewritten(renamed),
-            groupCalc: renamedCalc(other.groupCalc),
-            calcCells: {
-              for (final MapEntry(:key, :value) in other.calcCells.entries)
-                key: renamedCalc(value),
-            },
-          );
-          if (updated != other) await _store.columns.updateColumn(updated);
-        }
       }),
     );
+  }
+
+  /// Writes [newName] in every formula, group calc, calc cell and computed
+  /// bound that cites [renamedColumn] or [renamedSheet], read with the names
+  /// before the change.
+  Future<void> _rewriteFormulasOfTheWorkbook({
+    ColumnDef? renamedColumn,
+    Sheet? renamedSheet,
+    required String newName,
+  }) async {
+    final engine = _formulaEngine;
+    if (engine == null) return;
+    final sheets = await _store.sheets.getSheets();
+    final columns = {
+      for (final sheet in sheets)
+        sheet.id: await _store.columns.getColumns(sheet.id),
+    };
+    for (final sheet in sheets) {
+      String renamed(String formula) => formulaWithNewName(
+        engine,
+        formula,
+        from: sheet.id,
+        sheets: sheets,
+        columnsOf: (sheetId) => columns[sheetId] ?? const [],
+        renamedColumn: renamedColumn,
+        renamedSheet: renamedSheet,
+        newName: newName,
+      );
+      String renamedCalc(String content) {
+        final prefix = content.indexOf(calcPrefix);
+        if (prefix < 0 || content.substring(0, prefix).trim().isNotEmpty) {
+          return content;
+        }
+        return content.substring(0, prefix + calcPrefix.length) +
+            renamed(content.substring(prefix + calcPrefix.length));
+      }
+
+      for (final column in columns[sheet.id]!) {
+        final updated = column.copyWith(
+          formula: renamed(column.formula),
+          constraints: column.constraints.withFormulasRewritten(renamed),
+          groupCalc: renamedCalc(column.groupCalc),
+          calcCells: {
+            for (final MapEntry(:key, :value) in column.calcCells.entries)
+              key: renamedCalc(value),
+          },
+        );
+        if (updated != column) await _store.columns.updateColumn(updated);
+      }
+    }
   }
 
   Future<void> resizeColumn(ColumnDef column, double width) async {
@@ -1018,6 +1064,29 @@ final class WorkbookService {
           ? await _store.rows.getRows(stored.sheetId)
           : const [],
       sheetColumns: sheetColumns,
+      linkedSheets: stored.constraints.refusesByComputedBound
+          ? await linkedSheetsOf(stored.sheetId)
+          : LinkedSheets.none,
+    );
+  }
+
+  /// What the formulas of [sheetId] may read in the other sheets of the
+  /// workbook.
+  /// What the formulas of [sheetId] read of the other sheets, through its
+  /// Reference columns or those that point to it: give it to `SheetFormulas`.
+  Future<LinkedSheets> linkedSheetsOf(SheetId sheetId) async {
+    final sheets = await _store.sheets.getSheets();
+    final columns = {
+      for (final sheet in sheets)
+        sheet.id: await _store.columns.getColumns(sheet.id),
+    };
+    return LinkedSheets(
+      sheets: sheets,
+      columns: columns,
+      rows: {
+        for (final linked in LinkedSheets.reachableFrom(sheetId, columns))
+          if (linked != sheetId) linked: await _store.rows.getRows(linked),
+      },
     );
   }
 
@@ -1029,6 +1098,7 @@ final class WorkbookService {
     CellValue? value, {
     required List<SheetRow> sheetRows,
     required List<ColumnDef> sheetColumns,
+    LinkedSheets linkedSheets = LinkedSheets.none,
   }) {
     final engine = _formulaEngine;
     final violation = constraintRefusingValue(
@@ -1043,6 +1113,7 @@ final class WorkbookService {
               columns: sheetColumns,
               rows: rows,
               now: _clock(),
+              linkedSheets: linkedSheets,
             ),
     );
     if (violation != null) {

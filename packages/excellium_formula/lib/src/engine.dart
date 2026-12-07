@@ -28,33 +28,61 @@ final class ExcelliumFormulaEngine implements FormulaEngine {
     for (final function in _functions) function.info,
   ];
 
+  /// Only the first name of a path is a column of the sheet: `Salaire` in
+  /// `Responsable.Salaire` belongs to the linked sheet, and keeps its name.
   @override
   String renameColumn(
     String source, {
     required String from,
     required String to,
   }) {
+    final renamed = normalizeFormulaName(from);
+    return renamePaths(
+      source,
+      (path) => normalizeFormulaName(path.first) == renamed
+          ? [to, ...path.skip(1)]
+          : null,
+    );
+  }
+
+  @override
+  String renamePaths(
+    String source,
+    List<String>? Function(List<String> path) rename,
+  ) {
     final List<Token> tokens;
     try {
       tokens = tokenize(source);
     } on FormulaException {
       return source;
     }
-    final renamed = normalizeFormulaName(from);
+    bool isAt(int index, TokenKind kind) =>
+        index < tokens.length && tokens[index].kind == kind;
     final result = StringBuffer();
     var copiedUpTo = 0;
-    for (final (index, token) in tokens.indexed) {
-      final callsAFunction =
-          index + 1 < tokens.length && tokens[index + 1].kind == TokenKind.open;
-      if (token.kind != TokenKind.name ||
-          callsAFunction ||
-          normalizeFormulaName(token.text) != renamed) {
+    var index = 0;
+    while (index < tokens.length) {
+      if (!isAt(index, TokenKind.name)) {
+        index++;
         continue;
       }
-      result
-        ..write(source.substring(copiedUpTo, token.start))
-        ..write(writtenName(to));
-      copiedUpTo = token.end;
+      final names = [tokens[index]];
+      index++;
+      while (isAt(index, TokenKind.dot) && isAt(index + 1, TokenKind.name)) {
+        names.add(tokens[index + 1]);
+        index += 2;
+      }
+      if (isAt(index, TokenKind.open)) continue;
+      final path = [for (final name in names) name.text];
+      final newNames = rename(path);
+      if (newNames == null) continue;
+      for (final (position, name) in names.indexed) {
+        if (newNames[position] == path[position]) continue;
+        result
+          ..write(source.substring(copiedUpTo, name.start))
+          ..write(writtenName(newNames[position]));
+        copiedUpTo = name.end;
+      }
     }
     return (result..write(source.substring(copiedUpTo))).toString();
   }
@@ -64,7 +92,7 @@ final class ExcelliumFormulaEngine implements FormulaEngine {
     if (source.trim().isEmpty) return const FormulaEmpty();
     try {
       final tree = Parser(source, tokenize(source)).parse();
-      return switch (_Evaluation(this, source, scope).value(tree)) {
+      return switch (_Evaluation(this, source, scope).result(tree)) {
         _SingleValue(:final value, :final unit) => FormulaScalar(value, unit),
         _ValuePerRow(:final values, :final unit) => FormulaColumn(values, unit),
         _TextPerRow(:final texts) => FormulaTextColumn([
@@ -73,6 +101,9 @@ final class ExcelliumFormulaEngine implements FormulaEngine {
         _SingleText(:final text) => FormulaTextScalar(_nonEmpty(text)),
         _NonNumericColumn(:final name) || _PeriodPerRow(:final name) =>
           FormulaFailure(FormulaError(FormulaErrorCode.notNumeric, name)),
+        _ListPerRow(:final name) => FormulaFailure(
+          FormulaError(FormulaErrorCode.listNeedsSummary, name),
+        ),
       };
     } on FormulaException catch (exception) {
       return FormulaFailure(exception.error);
@@ -101,10 +132,28 @@ final class _ValuePerRow extends _Value {
 }
 
 final class _NonNumericColumn extends _Value {
-  const _NonNumericColumn(this.name, this.filled);
+  const _NonNumericColumn(this.name, this.filled, {this.elements});
 
   final String name;
   final List<bool> filled;
+
+  /// As `FormulaLabels.elements`: when they are known, the cells enter a text
+  /// as they are displayed, `Design, Urgent`.
+  final List<List<String>>? elements;
+}
+
+/// Several values on each row: those of its [linkedRows] in [target], a
+/// column of the linked sheet (`Projets.Budget`). The functions that summarize
+/// a column summarize each list; it enters a text as its values separated by
+/// commas; nothing else computes it.
+final class _ListPerRow extends _Value {
+  const _ListPerRow(this.target, this.linkedRows, this.name);
+
+  final _Value target;
+  final List<List<int>> linkedRows;
+
+  /// The path, as written.
+  final String name;
 }
 
 /// The texts of a Text or Category column ([fromColumn]), or of a calculation
@@ -161,6 +210,10 @@ final class _Evaluation {
     NumberNode(:final value, :final unit) => _SingleValue(value, unit),
     TextNode(:final text) => _SingleText(_nonEmpty(text), _written(node)),
     NameNode(:final name) => _column(name),
+    PathNode(:final names) => switch (_scope.linked(names)) {
+      null => fail(FormulaErrorCode.unknownColumn, names.first),
+      final operand => _fromOperand(operand),
+    },
     NegateNode(:final operand) => _negate(value(operand)),
     BinaryNode(operator: TokenKind.ampersand) => _concatenate(node),
     BinaryNode(:final operator, :final left, :final right)
@@ -174,17 +227,35 @@ final class _Evaluation {
     CallNode() => _call(node),
   };
 
+  /// The value of the formula [tree]: a list, or a column of categories or
+  /// references, is shown as it is displayed.
+  _Value result(Node tree) => switch (value(tree)) {
+    final _ListPerRow list => _asText(list, tree),
+    final _NonNumericColumn labels when labels.elements != null => _asText(
+      labels,
+      tree,
+    ),
+    final other => other,
+  };
+
   /// The formula as written, from [node]: names a calculation in an error.
   String _written(Node node) => _source.substring(node.start, node.end);
 
   /// `Vrai` and `Faux` written alone, as in Excel, when no column has their
-  /// name.
-  _Value _column(String name) => switch (_scope.column(name)) {
-    null => switch (normalizeFormulaName(name)) {
-      'vrai' || 'true' => const _SingleValue(1, FormulaUnit.boolean),
-      'faux' || 'false' => const _SingleValue(0, FormulaUnit.boolean),
-      _ => fail(FormulaErrorCode.unknownColumn, name),
-    },
+  /// name; otherwise a sheet whose rows point to this one (`Tâches`).
+  _Value _column(String name) {
+    if (_scope.column(name) case final operand?) return _fromOperand(operand);
+    switch (normalizeFormulaName(name)) {
+      case 'vrai' || 'true':
+        return const _SingleValue(1, FormulaUnit.boolean);
+      case 'faux' || 'false':
+        return const _SingleValue(0, FormulaUnit.boolean);
+    }
+    if (_scope.linked([name]) case final operand?) return _fromOperand(operand);
+    fail(FormulaErrorCode.unknownColumn, name);
+  }
+
+  _Value _fromOperand(FormulaOperand operand) => switch (operand) {
     FormulaSeries(:final values, :final unit, :final filled) => _ValuePerRow(
       values,
       unit,
@@ -195,19 +266,34 @@ final class _Evaluation {
       name,
       fromColumn: true,
     ),
-    FormulaLabels(:final name, :final filled) => _NonNumericColumn(
-      name,
-      filled,
-    ),
+    FormulaLabels(:final name, :final filled, :final elements) =>
+      _NonNumericColumn(name, filled, elements: elements),
     FormulaPeriods(:final periods, :final name) => _PeriodPerRow(periods, name),
     FormulaBroken(:final name, :final cyclic) => fail(
       cyclic ? FormulaErrorCode.cyclic : FormulaErrorCode.brokenColumn,
+      name,
+    ),
+    FormulaUnresolved(:final error) => throw FormulaException(error),
+    FormulaLinks(
+      :final linkedRows,
+      :final values,
+      :final atMostOne,
+      :final name,
+    )
+        when atMostOne =>
+      _onlyRows(_fromOperand(values), [
+        for (final rows in linkedRows) rows.firstOrNull,
+      ], name: name),
+    FormulaLinks(:final linkedRows, :final values, :final name) => _ListPerRow(
+      _fromOperand(values),
+      linkedRows,
       name,
     ),
   };
 
   /// A number or a date, single or one per row.
   _Value _computable(_Value value) => switch (value) {
+    _ListPerRow(:final name) => fail(FormulaErrorCode.listNeedsSummary, name),
     _NonNumericColumn(:final name) ||
     _PeriodPerRow(:final name) ||
     _TextPerRow(
@@ -224,15 +310,20 @@ final class _Evaluation {
   /// [value] as texts, any other value written as displayed: `1200,5`,
   /// `60 %`, `04/12/2026`, `6 h 30 min`, `Vrai`. [node] is where it is
   /// written.
-  _Value _asText(_Value value, Node node) => switch (value) {
+  _Value _asText(_Value value, Node node) =>
+      _asWrittenText(value, _written(node));
+
+  /// As [_asText], with [written] naming the texts of a calculation. The
+  /// categories of a cell, or its linked rows, are separated by commas.
+  _Value _asWrittenText(_Value value, String written) => switch (value) {
     _TextPerRow() || _SingleText() => value,
     _SingleValue(value: final single, :final unit) => _SingleText(
       formulaValueAsText(single, unit),
-      _written(node),
+      written,
     ),
     _ValuePerRow(:final values, :final unit) => _TextPerRow(
       [for (final single in values) formulaValueAsText(single, unit)],
-      _written(node),
+      written,
       fromColumn: false,
     ),
     _PeriodPerRow(:final periods) => _TextPerRow(
@@ -240,10 +331,40 @@ final class _Evaluation {
         for (final period in periods)
           period == null ? null : formulaPeriodAsText(period),
       ],
-      _written(node),
+      written,
       fromColumn: false,
     ),
+    _NonNumericColumn(:final name, :final elements?) => _TextPerRow(
+      [for (final cell in elements) _nonEmpty(cell.join(', '))],
+      name,
+      fromColumn: true,
+    ),
     _NonNumericColumn(:final name) => fail(FormulaErrorCode.notText, name),
+    final _ListPerRow list => _listAsText(list),
+  };
+
+  _TextPerRow _listAsText(_ListPerRow list) {
+    final texts = _asWrittenText(list.target, list.name);
+    return _TextPerRow(
+      [
+        for (final rows in list.linkedRows)
+          _nonEmpty(_listedTexts(texts, rows).join(', ')),
+      ],
+      list.name,
+      fromColumn: false,
+    );
+  }
+
+  /// The non-empty texts of [texts] on [rows].
+  List<String> _listedTexts(_Value texts, List<int> rows) => [
+    for (final row in rows) ?_textAt(texts, row),
+  ];
+
+  /// A text, or a column whose cells enter a text as they are displayed.
+  bool _readsAsText(_Value value) => switch (value) {
+    _TextPerRow() || _SingleText() || _ListPerRow() => true,
+    _NonNumericColumn(:final elements) => elements != null,
+    _ => false,
   };
 
   /// `Prénom & " " & Nom`: an empty value counts as an empty text.
@@ -424,10 +545,7 @@ final class _Evaluation {
   /// another empty value, and is neither below nor above anything. Texts are
   /// compared without regard to case, numbers to 15 significant digits.
   _Value _compare(TokenKind operator, _Value left, _Value right) {
-    if (left is _TextPerRow ||
-        left is _SingleText ||
-        right is _TextPerRow ||
-        right is _SingleText) {
+    if (_readsAsText(left) || _readsAsText(right)) {
       final leftTexts = _texts(left);
       final rightTexts = _texts(right);
       return _truthPerRow([left, right], (row) {
@@ -457,8 +575,10 @@ final class _Evaluation {
     });
   }
 
-  /// A text compares only with a text.
+  /// A text compares only with a text; a list must first be summarized.
   _Value _texts(_Value value) => switch (value) {
+    _ListPerRow(:final name) => fail(FormulaErrorCode.listNeedsSummary, name),
+    _NonNumericColumn(elements: _?) => _asWrittenText(value, ''),
     _TextPerRow() || _SingleText() => value,
     _ => fail(FormulaErrorCode.notComparable),
   };
@@ -516,6 +636,8 @@ final class _Evaluation {
           return periods.length;
         case _NonNumericColumn(:final filled):
           return filled.length;
+        case _ListPerRow(:final linkedRows):
+          return linkedRows.length;
         case _SingleValue() || _SingleText():
           break;
       }
@@ -668,7 +790,8 @@ final class _Evaluation {
   }
 
   /// The value a `TextFunction` receives for [parameter] of type
-  /// [FormulaParameterType.anyType].
+  /// [FormulaParameterType.anyType]. The categories of a cell, or the values
+  /// of its linked rows, are a `List`.
   Object? _anyAt(_Value value, int row) {
     FormulaNumber? number(double? single, FormulaUnit unit) =>
         single == null ? null : FormulaNumber(single, unit);
@@ -678,7 +801,11 @@ final class _Evaluation {
       _ValuePerRow(:final values, :final unit) => number(values[row], unit),
       _SingleValue(value: final single, :final unit) => number(single, unit),
       _PeriodPerRow(:final periods) => periods[row] == null ? null : true,
+      _NonNumericColumn(:final elements?) => elements[row],
       _NonNumericColumn(:final filled) => filled[row] ? true : null,
+      _ListPerRow(:final target, :final linkedRows) => [
+        for (final linkedRow in linkedRows[row]) _anyAt(target, linkedRow),
+      ],
     };
   }
 
@@ -738,9 +865,20 @@ final class _Evaluation {
           argument,
         ),
     ];
+    final columns = [
+      for (final argument in node.arguments.skip(parameterCount))
+        switch (value(argument)) {
+          _ListPerRow(:final target, :final linkedRows, :final name) =>
+            _ListPerRow(_asWrittenText(target, name), linkedRows, name),
+          final other => _asText(other, argument),
+        },
+    ];
+    if (columns.any((column) => column is _ListPerRow)) {
+      return _textColumnCallPerRow(function, node, parameters, columns);
+    }
     final texts = <String>[];
-    for (final argument in node.arguments.skip(parameterCount)) {
-      switch (_asText(value(argument), argument)) {
+    for (final column in columns) {
+      switch (column) {
         case _TextPerRow(texts: final cells):
           texts.addAll([for (final cell in cells) cell ?? '']);
         case final single:
@@ -764,8 +902,45 @@ final class _Evaluation {
     );
   }
 
+  /// Given a list of linked values, a text column function reads, on each
+  /// row, that row's list, with the text of the other columns on that row:
+  /// `Joindre.Texte(", "; Vrai; Projets.Nom)`.
+  _Value _textColumnCallPerRow(
+    TextColumnFunction function,
+    CallNode node,
+    List<_TextArgument> parameters,
+    List<_Value> columns,
+  ) {
+    List<String> textsOn(int row) => [
+      for (final column in columns)
+        ...switch (column) {
+          _ListPerRow(:final target, :final linkedRows) => [
+            for (final linkedRow in linkedRows[row])
+              _textAt(target, linkedRow) ?? '',
+          ],
+          _TextPerRow(:final texts) => [texts[row] ?? ''],
+          _ => [_textAt(column, 0) ?? ''],
+        },
+    ];
+    return _perRow(
+      [for (final parameter in parameters) parameter.operand, ...columns],
+      (row) => switch (_textArgumentsAt(parameters, row)) {
+        null => null,
+        final values => _computeText(
+          function,
+          () => function.compute(textsOn(row), values),
+        ),
+      },
+      function.unit,
+      _written(node),
+    );
+  }
+
   /// As in Excel, a column function given several arguments reduces all their
   /// values together: `Max(Devis; Facture)` is the largest of both columns.
+  /// Given a list of linked values, it reduces, on each row, that row's list
+  /// with the values of the other arguments on that row:
+  /// `Somme(Projets.Budget)`.
   _Value _columnCall(ColumnFunction function, CallNode node) {
     if (function.parametersAfterColumn.isNotEmpty) {
       return _columnCallWithParameters(function, node);
@@ -773,10 +948,39 @@ final class _Evaluation {
     if (node.arguments.isEmpty) {
       fail(FormulaErrorCode.wrongArgumentCount, function.name);
     }
-    final inputs = [
-      for (final argument in node.arguments)
-        _columnInput(function, value(argument)),
-    ];
+    final arguments = [for (final argument in node.arguments) value(argument)];
+    final rowCount = arguments
+        .whereType<_ListPerRow>()
+        .firstOrNull
+        ?.linkedRows
+        .length;
+    if (rowCount == null) return _reduceTogether(function, arguments);
+    // Reducing no value at all checks the arguments, and gives the unit,
+    // even when there is no row.
+    final unit = _reduceTogether(function, [
+      for (final argument in arguments) _valuesOnRow(argument, null),
+    ]).unit;
+    return _ValuePerRow([
+      for (var row = 0; row < rowCount; row++)
+        _reduceTogether(function, [
+          for (final argument in arguments) _valuesOnRow(argument, row),
+        ]).value,
+    ], unit);
+  }
+
+  /// What a summary of [row] reads of [value]: the list of that row, or its
+  /// value on it; a single value as it is. No row reads nothing.
+  _Value _valuesOnRow(_Value value, int? row) => switch (value) {
+    _ListPerRow(:final target, :final linkedRows) => _onlyRows(
+      target,
+      row == null ? const [] : linkedRows[row],
+    ),
+    _SingleValue() || _SingleText() => value,
+    _ => _onlyRows(value, row == null ? const [] : [row]),
+  };
+
+  _SingleValue _reduceTogether(ColumnFunction function, List<_Value> values) {
+    final inputs = [for (final value in values) _columnInput(function, value)];
     final units = {for (final (input: _, :unit) in inputs) unit};
     if (units.length > 1) fail(FormulaErrorCode.mixedNatures, function.name);
     final combined = ColumnInput(
@@ -803,13 +1007,36 @@ final class _Evaluation {
         parameterCount > parametersAfterColumn.length) {
       fail(FormulaErrorCode.wrongArgumentCount, function.name);
     }
-    final (:input, :unit) = _columnInput(function, value(node.arguments.first));
+    final column = value(node.arguments.first);
+    final (:input, :unit) = _columnInput(
+      function,
+      column is _ListPerRow ? _valuesOnRow(column, null) : column,
+    );
     final parameters = [
       for (final (index, argument) in node.arguments.skip(1).indexed)
         _fractionIfPercent(
           _argument(function, parametersAfterColumn[index], argument),
         ),
     ];
+    if (column is _ListPerRow) {
+      double? computeOn(int row) {
+        final values = <double>[];
+        for (final parameter in parameters) {
+          final value = _numberAt(parameter, row);
+          if (value == null) return null;
+          values.add(value);
+        }
+        final (:input, unit: _) = _columnInput(
+          function,
+          _valuesOnRow(column, row),
+        );
+        return _computeFinite(function, input.withParameters(values));
+      }
+
+      return _ValuePerRow([
+        for (var row = 0; row < column.linkedRows.length; row++) computeOn(row),
+      ], unit);
+    }
     // A parameter taken from a column often repeats its values: each set of
     // them is computed once.
     final resultsByParameters = <String, double?>{};
@@ -834,6 +1061,8 @@ final class _Evaluation {
     _Value value,
   ) {
     switch (value) {
+      case _ListPerRow(:final name):
+        fail(FormulaErrorCode.listNeedsSummary, name);
       case _SingleText(:final written):
         fail(FormulaErrorCode.textNotComputable, written);
       case _NonNumericColumn(:final name, filled: final filledCells):
@@ -976,29 +1205,48 @@ final class _Evaluation {
     );
   }
 
-  /// [value] on [rows] only; a single value is repeated on each of them.
-  _Value _onlyRows(_Value value, List<int> rows) => switch (value) {
-    _SingleText() => value,
-    _SingleValue(value: final single, :final unit) => _ValuePerRow([
-      for (final _ in rows) single,
-    ], unit),
-    _ValuePerRow(:final values, :final unit, :final filled) => _ValuePerRow(
-      [for (final row in rows) values[row]],
-      unit,
-      filled: filled == null ? null : [for (final row in rows) filled[row]],
-    ),
-    _TextPerRow(:final texts, :final name, :final fromColumn) => _TextPerRow(
-      [for (final row in rows) texts[row]],
-      name,
-      fromColumn: fromColumn,
-    ),
-    _PeriodPerRow(:final periods, :final name) => _PeriodPerRow([
-      for (final row in rows) periods[row],
-    ], name),
-    _NonNumericColumn(:final filled, :final name) => _NonNumericColumn(name, [
-      for (final row in rows) filled[row],
-    ]),
-  };
+  /// [value] on [rows] only, `null` standing for an empty value; a single
+  /// value is repeated on each of them. [name] renames a column.
+  _Value _onlyRows(_Value value, List<int?> rows, {String? name}) {
+    List<T?> on<T extends Object>(List<T?> values) => [
+      for (final row in rows) row == null ? null : values[row],
+    ];
+    return switch (value) {
+      _SingleText() => value,
+      _SingleValue(value: final single, :final unit) => _ValuePerRow([
+        for (final _ in rows) single,
+      ], unit),
+      _ValuePerRow(:final values, :final unit, :final filled) => _ValuePerRow(
+        on(values),
+        unit,
+        filled: filled == null
+            ? null
+            : [for (final isFilled in on(filled)) isFilled ?? false],
+      ),
+      _TextPerRow(:final texts, name: final columnName, :final fromColumn) =>
+        _TextPerRow(on(texts), name ?? columnName, fromColumn: fromColumn),
+      _PeriodPerRow(:final periods, name: final columnName) => _PeriodPerRow(
+        on(periods),
+        name ?? columnName,
+      ),
+      _NonNumericColumn(
+        :final filled,
+        name: final columnName,
+        :final elements,
+      ) =>
+        _NonNumericColumn(
+          name ?? columnName,
+          [for (final isFilled in on(filled)) isFilled ?? false],
+          elements: elements == null
+              ? null
+              : [for (final cell in on(elements)) cell ?? const []],
+        ),
+      _ListPerRow(:final target, :final linkedRows, name: final path) =>
+        _ListPerRow(target, [
+          for (final rowsOfOne in on(linkedRows)) rowsOfOne ?? const [],
+        ], name ?? path),
+    };
+  }
 
   /// Each argument is read according to its parameter; the values it chooses
   /// among (`Si`) must be of the same nature.
@@ -1039,9 +1287,7 @@ final class _Evaluation {
         _ => _argument(function, parameter, argument),
       });
     }
-    if (chosenAmong.values.any(
-      (chosen) => chosen is _TextPerRow || chosen is _SingleText,
-    )) {
+    if (chosenAmong.values.any(_readsAsText)) {
       return _chooseAmongTexts(function, node, operands, chosenAmong);
     }
     final unitsOfValues = <FormulaUnit>[];
@@ -1101,6 +1347,9 @@ final class _Evaluation {
   /// 1 or 0 on each row: a number counts as true when it is not zero, an
   /// empty value as false.
   _Value _condition(FormulaFunction function, _Value value) {
+    if (value case _ListPerRow(:final name)) {
+      fail(FormulaErrorCode.listNeedsSummary, name);
+    }
     if ((value is! _SingleValue && value is! _ValuePerRow) ||
         _unitOf(value) == FormulaUnit.date) {
       fail(FormulaErrorCode.conditionExpected, function.name);
@@ -1113,7 +1362,8 @@ final class _Evaluation {
   }
 
   /// 1 where [value] is filled, `null` where it is empty: what `Estvide` reads,
-  /// whatever the type of the column.
+  /// whatever the type of the column. A list is filled when one of its values
+  /// is.
   _Value _filledPerRow(_Value value) {
     double? filled(bool isFilled) => isFilled ? 1 : null;
     return switch (value) {
@@ -1131,6 +1381,14 @@ final class _Evaluation {
       _NonNumericColumn(filled: final filledCells) => _ValuePerRow([
         for (final isFilled in filledCells) filled(isFilled),
       ], FormulaUnit.number),
+      _ListPerRow(:final target, :final linkedRows) => switch (_filledPerRow(
+        target,
+      )) {
+        final filledTargets => _ValuePerRow([
+          for (final rows in linkedRows)
+            filled(rows.any((row) => _numberAt(filledTargets, row) != null)),
+        ], FormulaUnit.number),
+      },
     };
   }
 

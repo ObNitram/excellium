@@ -9,7 +9,13 @@ typedef LinkedRow = ({int rowNumber, String label});
 /// not hold themselves, namely the values of the Formula columns and the rows
 /// the Reference columns point to.
 final class SheetReading {
-  SheetReading._(this.columns, this.rows, this.formulas, this.linkedRows);
+  SheetReading._(
+    this.columns,
+    this.rows,
+    this.formulas,
+    this.linkedRows,
+    this.linkedSheets,
+  );
 
   static Future<SheetReading> load(
     WorkbookToolContext context,
@@ -30,6 +36,7 @@ final class SheetReading {
         );
       }
     }
+    final linkedSheets = await context.service.linkedSheetsOf(sheetId);
     return SheetReading._(
       columns,
       rows,
@@ -38,8 +45,10 @@ final class SheetReading {
         columns: columns,
         rows: rows,
         now: context.clock(),
+        linkedSheets: linkedSheets,
       ),
       linkedRows,
+      linkedSheets,
     );
   }
 
@@ -49,6 +58,9 @@ final class SheetReading {
 
   /// The rows of the other sheets that the Reference columns may point to.
   final Map<RowId, LinkedRow> linkedRows;
+
+  /// What the formulas read of the other sheets.
+  final LinkedSheets linkedSheets;
 
   /// Filtered and sorted the way the grid shows them.
   List<SheetRow> rowsShownIn(ViewSpec view) => applyRowQuery(

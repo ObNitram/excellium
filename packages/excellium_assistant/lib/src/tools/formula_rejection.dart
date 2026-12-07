@@ -27,11 +27,25 @@ ToolRejection formulaRejection(FormulaError error) {
           '(Statut = "Fait"), join it with &, or give it to a text function; '
           'Cnum reads a number written in a text',
     FormulaErrorCode.notText =>
-      'column "$detail" holds several categories or references, which are '
-          'not read as a text: they can only be counted, with '
-          'Nombre($detail)',
+      'column "$detail" is a reference linked to no sheet: its cells can only '
+          'be counted, with Nombre($detail)',
     FormulaErrorCode.invalidPattern =>
       'function $detail is given a regular expression that cannot be read',
+    FormulaErrorCode.notAReference =>
+      'column "$detail" is not a Reference column linked to a sheet: no dot '
+          'can follow it',
+    FormulaErrorCode.unknownLinkedColumn =>
+      'the linked sheet has no column "$detail"',
+    FormulaErrorCode.sheetNotLinked =>
+      'sheet "$detail" has no Reference column pointing to this sheet',
+    FormulaErrorCode.ambiguousLink =>
+      'sheet "$detail" points to this sheet through several Reference '
+          'columns: name the one to follow right after the sheet, as in '
+          '$detail.<reference column>.<column>',
+    FormulaErrorCode.listNeedsSummary =>
+      '"$detail" gives several values per row (several linked rows): '
+          'summarize them, for example Somme($detail), Nombre($detail) or '
+          'Joindre.Texte(", "; Vrai; $detail)',
     FormulaErrorCode.missingQuote => 'a closing quote is missing',
     FormulaErrorCode.notComparable =>
       'two values of different natures are compared: a text compares with a '

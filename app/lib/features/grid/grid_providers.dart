@@ -210,6 +210,12 @@ class PendingSaves extends Notifier<List<PendingSave>> {
           columns: sheetColumns,
           rows: rows,
           now: ref.read(clockProvider)(),
+          linkedSheets: linkedSheetsOf(
+            row.sheetId,
+            sheets: ref.read(sheetsProvider).value ?? const [],
+            columnsOf: (sheetId) => ref.read(columnsProvider(sheetId)).value,
+            rowsOf: _rowsOnScreen,
+          ),
         ),
       );
       if (violation != null) {
@@ -722,6 +728,28 @@ final calcColumnProvider = Provider<ColumnDef?>((ref) {
   };
 });
 
+/// What the formulas of [sheetId] read of the other [sheets]: their columns,
+/// and the rows of those linked to it by Reference columns, one way or the
+/// other. [columnsOf] and [rowsOf] give `null` while they are loading.
+LinkedSheets linkedSheetsOf(
+  SheetId sheetId, {
+  required List<Sheet> sheets,
+  required List<ColumnDef>? Function(SheetId sheetId) columnsOf,
+  required List<SheetRow>? Function(SheetId sheetId) rowsOf,
+}) {
+  final columns = {
+    for (final sheet in sheets) sheet.id: columnsOf(sheet.id) ?? const [],
+  };
+  return LinkedSheets(
+    sheets: sheets,
+    columns: columns,
+    rows: {
+      for (final linked in LinkedSheets.reachableFrom(sheetId, columns))
+        if (linked != sheetId) linked: rowsOf(linked) ?? const [],
+    },
+  );
+}
+
 final sheetFormulasProvider = Provider.family<SheetFormulas, SheetId>((
   ref,
   sheetId,
@@ -741,6 +769,12 @@ final sheetFormulasProvider = Provider.family<SheetFormulas, SheetId>((
     onTimeOfDayRead: () => untilTheNextMinute ??= Timer(
       _untilTheNextMinute(now),
       ref.invalidateSelf,
+    ),
+    linkedSheets: linkedSheetsOf(
+      sheetId,
+      sheets: ref.watch(sheetsProvider).value ?? const [],
+      columnsOf: (linked) => ref.watch(columnsProvider(linked)).value,
+      rowsOf: (linked) => ref.watch(rowsProvider(linked)).value,
     ),
   );
 });

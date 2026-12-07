@@ -2,9 +2,12 @@ import '../model/cell_value.dart';
 import '../model/column.dart';
 import '../model/ids.dart';
 import '../model/row.dart';
+import '../model/sheet.dart';
 import '../ports/formula.dart';
 import 'cell_input.dart';
 import 'duration_text.dart';
+import 'formula_paths.dart';
+import 'references.dart';
 
 /// Ignores accents, case and surrounding spaces: `Échéance` and `echeance`
 /// refer to the same column.
@@ -97,6 +100,50 @@ final class CalcResult extends CalcCell {
 /// Bridges the model (columns, rows, cells) and the formula engine, which only
 /// knows series of numbers. Calculations only cover non-empty rows; an entirely
 /// empty row has no result.
+/// The rest of the workbook, as the formulas of a sheet see it: every sheet,
+/// and the columns and rows of those that its Reference columns reach, one way
+/// or the other (`Responsable.Salaire`, `Tâches.Budget`).
+final class LinkedSheets {
+  const LinkedSheets({
+    this.sheets = const [],
+    this.columns = const {},
+    this.rows = const {},
+  });
+
+  static const none = LinkedSheets();
+
+  final List<Sheet> sheets;
+  final Map<SheetId, List<ColumnDef>> columns;
+  final Map<SheetId, List<SheetRow>> rows;
+
+  /// [sheetId] and the sheets its formulas may read: those linked to it by a
+  /// Reference column, one way or the other, then those linked to them, and
+  /// so on. [columns] holds the columns of every sheet.
+  static Set<SheetId> reachableFrom(
+    SheetId sheetId,
+    Map<SheetId, List<ColumnDef>> columns,
+  ) {
+    SheetId? targetOf(ColumnDef column) => column.type == ColumnType.reference
+        ? column.reference?.targetSheetId
+        : null;
+    final reached = {sheetId};
+    final toVisit = [sheetId];
+    while (toVisit.isNotEmpty) {
+      final current = toVisit.removeLast();
+      final neighbours = {
+        for (final column in columns[current] ?? const <ColumnDef>[])
+          ?targetOf(column),
+        for (final MapEntry(key: other, value: otherColumns) in columns.entries)
+          if (otherColumns.any((column) => targetOf(column) == current)) other,
+      };
+      for (final next in neighbours) {
+        if (reached.add(next)) toVisit.add(next);
+      }
+    }
+    return reached;
+  }
+}
+
 final class SheetFormulas {
   SheetFormulas({
     required this.engine,
@@ -104,14 +151,40 @@ final class SheetFormulas {
     required List<SheetRow> rows,
     required this.now,
     this.onTimeOfDayRead,
+    this.linkedSheets = LinkedSheets.none,
   }) : _nonEmptyRows = [
          for (final row in rows)
            if (!row.isEmpty) row,
-       ];
+       ],
+       _sheets = {} {
+    if (_sheetId case final sheetId?) _sheets[sheetId] = this;
+  }
+
+  /// Those of another sheet of [owner]'s workbook, computed with it.
+  SheetFormulas._linked(SheetFormulas owner, SheetId sheetId)
+    : engine = owner.engine,
+      columns = owner.linkedSheets.columns[sheetId] ?? const [],
+      _nonEmptyRows = [
+        for (final row
+            in owner.linkedSheets.rows[sheetId] ?? const <SheetRow>[])
+          if (!row.isEmpty) row,
+      ],
+      now = owner.now,
+      onTimeOfDayRead = owner.onTimeOfDayRead,
+      linkedSheets = owner.linkedSheets,
+      _sheets = owner._sheets;
 
   final FormulaEngine engine;
   final List<ColumnDef> columns;
   final List<SheetRow> _nonEmptyRows;
+
+  /// What the formulas may read beyond this sheet; nothing by default.
+  final LinkedSheets linkedSheets;
+
+  /// The formulas of every sheet computed together, this one included: a
+  /// Formula column of another sheet read through a link is computed once,
+  /// and a loop across sheets is found like a loop within one.
+  final Map<SheetId, SheetFormulas> _sheets;
 
   /// What `Aujourdhui()` and `Maintenant()` give, read once: every formula of
   /// the sheet sees the same moment.
@@ -125,6 +198,121 @@ final class SheetFormulas {
   final Set<ColumnId> _resolving = {};
 
   List<FormulaFunctionInfo> get functions => engine.functions;
+
+  SheetId? get _sheetId => columns.firstOrNull?.sheetId;
+
+  SheetFormulas _formulasOf(SheetId sheetId) =>
+      _sheets[sheetId] ??= SheetFormulas._linked(this, sheetId);
+
+  List<ColumnDef> _columnsOf(SheetId sheetId) =>
+      sheetId == _sheetId ? columns : linkedSheets.columns[sheetId] ?? const [];
+
+  /// The labels of the rows of [sheetId], as a Reference column shows them;
+  /// `null` when that sheet is not known.
+  Map<RowId, String>? _labelsOfTheRowsOf(SheetId? sheetId) =>
+      sheetId == null ||
+          (sheetId != _sheetId && !linkedSheets.columns.containsKey(sheetId))
+      ? null
+      : _formulasOf(sheetId)._labels;
+
+  late final Map<RowId, String> _labels = {
+    for (final row in _nonEmptyRows) row.id: rowLabel(row, columns),
+  };
+
+  late final Map<RowId, SheetRow> _rowById = {
+    for (final row in _nonEmptyRows) row.id: row,
+  };
+
+  late final Map<RowId, int> _positionOf = {
+    for (final (position, row) in _nonEmptyRows.indexed) row.id: position,
+  };
+
+  final Map<ColumnId, Map<RowId, List<SheetRow>>> _pointingThrough = {};
+
+  /// The rows of this sheet linked from [rows] by their [reference] column.
+  List<SheetRow> _rowsLinkedFrom(List<SheetRow> rows, ColumnDef reference) =>
+      _distinct([
+        for (final row in rows)
+          if (row[reference.id] case ReferenceValue(:final rowIds))
+            for (final rowId in rowIds) ?_rowById[rowId],
+      ]);
+
+  /// For each row of the sheet [via] points to, the rows of this sheet that
+  /// point to it, in their order.
+  Map<RowId, List<SheetRow>> _rowsPointingThrough(ColumnDef via) =>
+      _pointingThrough.putIfAbsent(via.id, () {
+        final pointing = <RowId, List<SheetRow>>{};
+        for (final row in _nonEmptyRows) {
+          if (row[via.id] case ReferenceValue(:final rowIds)) {
+            for (final rowId in rowIds) {
+              (pointing[rowId] ??= []).add(row);
+            }
+          }
+        }
+        return pointing;
+      });
+
+  /// [path] read from [rows] of this sheet (see `FormulaScope.linked`).
+  FormulaOperand? _linked(List<String> path, List<SheetRow> rows) {
+    final sheetId = _sheetId;
+    if (sheetId == null) return null;
+    final (:steps, :error) = resolveFormulaPath(
+      path,
+      from: sheetId,
+      sheets: linkedSheets.sheets,
+      columnsOf: _columnsOf,
+    );
+    if (error != null) {
+      return error.code == FormulaErrorCode.unknownColumn
+          ? null
+          : FormulaUnresolved(error);
+    }
+    var reachedSheet = this;
+    var reached = [
+      for (final row in rows) [row],
+    ];
+    var atMostOne = true;
+    ColumnDef? valuesColumn;
+    for (final (index, step) in steps.indexed) {
+      switch (step) {
+        case FormulaColumnStep(:final column) when index == steps.length - 1:
+          valuesColumn = column;
+        case FormulaColumnStep(:final column):
+          final target = _formulasOf(column.reference!.targetSheetId!);
+          reached = [
+            for (final from in reached) target._rowsLinkedFrom(from, column),
+          ];
+          atMostOne =
+              atMostOne && column.reference!.cardinality == Cardinality.one;
+          reachedSheet = target;
+        case FormulaLinkingSheetStep(:final sheet, :final via):
+          final source = _formulasOf(sheet.id);
+          final pointing = source._rowsPointingThrough(via);
+          reached = [
+            for (final from in reached)
+              _distinct([for (final row in from) ...?pointing[row.id]]),
+          ];
+          atMostOne = false;
+          reachedSheet = source;
+      }
+    }
+    final name = path.join('.');
+    final linkedRows = reachedSheet._nonEmptyRows;
+    final positionOf = reachedSheet._positionOf;
+    return FormulaLinks(
+      [
+        for (final rowsOfOne in reached)
+          [for (final row in rowsOfOne) positionOf[row.id]!],
+      ],
+      valuesColumn == null
+          ? FormulaTexts([
+              for (final row in linkedRows) reachedSheet._labels[row.id],
+            ], name: name)
+          : reachedSheet._columnOperand(valuesColumn, linkedRows),
+      atMostOne: atMostOne,
+      name: name,
+    );
+  }
 
   FormulaColumnValues column(ColumnId columnId) {
     final cached = _cache[columnId];
@@ -226,24 +414,11 @@ final class SheetFormulas {
   }
 
   FormulaOperand? _operand(String name, List<SheetRow> rows) {
-    final key = normalizeFormulaName(name);
-    ColumnDef? column;
-    for (final candidate in columns) {
-      if (candidate.name.trim().isNotEmpty &&
-          normalizeFormulaName(candidate.name) == key) {
-        column = candidate;
-        break;
-      }
-    }
-    if (column == null) {
-      for (final candidate in columns) {
-        if (normalizeFormulaName(candidate.letter) == key) {
-          column = candidate;
-          break;
-        }
-      }
-    }
-    if (column == null) return null;
+    final column = columnCitedAs(name, columns);
+    return column == null ? null : _columnOperand(column, rows);
+  }
+
+  FormulaOperand _columnOperand(ColumnDef column, List<SheetRow> rows) {
     final id = column.id;
 
     switch (column.type) {
@@ -333,10 +508,35 @@ final class SheetFormulas {
         ], name: column.label);
 
       case ColumnType.multiCategory:
+        return FormulaLabels(
+          [for (final row in rows) row[id] != null],
+          name: column.label,
+          elements: [
+            for (final row in rows)
+              switch (row[id]) {
+                CategoryValue(:final categories) => categories,
+                _ => const <String>[],
+              },
+          ],
+        );
+
       case ColumnType.reference:
-        return FormulaLabels([
-          for (final row in rows) row[id] != null,
-        ], name: column.label);
+        final labels = _labelsOfTheRowsOf(column.reference?.targetSheetId);
+        return FormulaLabels(
+          [for (final row in rows) row[id] != null],
+          name: column.label,
+          elements: labels == null
+              ? null
+              : [
+                  for (final row in rows)
+                    switch (row[id]) {
+                      ReferenceValue(:final rowIds) => [
+                        for (final rowId in rowIds) ?labels[rowId],
+                      ],
+                      _ => const <String>[],
+                    },
+                ],
+        );
 
       case ColumnType.formula:
         final computed = this.column(id);
@@ -375,6 +575,10 @@ final class _Scope implements FormulaScope {
   FormulaOperand? column(String name) => _owner._operand(name, _nonEmptyRows);
 
   @override
+  FormulaOperand? linked(List<String> path) =>
+      _owner._linked(path, _nonEmptyRows);
+
+  @override
   DateTime get now => _owner.now;
 
   @override
@@ -385,6 +589,16 @@ final class _Scope implements FormulaScope {
 
   @override
   int get rowCount => _nonEmptyRows.length;
+}
+
+/// [rows] without repetition, in their order.
+List<SheetRow> _distinct(List<SheetRow> rows) {
+  if (rows.length < 2) return rows;
+  final seen = <RowId>{};
+  return [
+    for (final row in rows)
+      if (seen.add(row.id)) row,
+  ];
 }
 
 /// [moment] is a UTC wall-clock time, as the cells store it.
