@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:excellium_core/excellium_core.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -8,11 +10,12 @@ import '../../shared/app_ink_well.dart';
 import '../../shared/controls.dart';
 import '../../shared/linked_text.dart';
 import '../../shared/pixel_lines.dart';
+import '../../shared/popover.dart';
+import '../editing/cell_choices.dart';
 import '../editing/cell_entry.dart';
 import '../formulas/formula_text.dart';
 import 'cell_field.dart';
 import 'cell_format.dart';
-import 'column_type_ui.dart';
 import 'grid_providers.dart';
 
 class CellView extends ConsumerWidget {
@@ -42,21 +45,12 @@ class CellView extends ConsumerWidget {
     // field.
     final editing = selected && typedInCell(column.type);
     final refused = editing && ref.watch(cellEntryProvider) != null;
-    return Semantics(
-      label: 'Cellule ${column.letter}${row.position + 1}',
-      selected: selected,
-      child: AppInkWell(
-        // A cell is not a button.
-        mouseCursor: SystemMouseCursors.basic,
-        // A click selects the cell and opens the input: the user types right
-        // away, in the cell.
-        onTap: () => ref
-            .read(selectionProvider.notifier)
-            .select(row.id, column.id, edit: true),
-        // Sharp one-pixel lines (see Lined). The frame of the selected cell and
-        // the chosen borders are drawn on top, like the inner shadow of the
-        // mockup, so that the text does not move.
-        child: Lined(
+
+    Widget cellBox({VoidCallback? openChoices, bool choicesOpen = false}) =>
+        // Sharp one-pixel lines (see Lined). The frame of the selected cell
+        // and the chosen borders are drawn on top, like the inner shadow of
+        // the mockup, so that the text does not move.
+        Lined(
           color: inSelectedColumnOrRow
               ? AppColors.columnTint
               : (style.fillColor == null
@@ -93,9 +87,45 @@ class CellView extends ConsumerWidget {
                     textAlign: _textAlign(style),
                     wrap: style.wrap,
                   )
-                : _content(ref, style),
+                : _content(
+                    ref,
+                    style,
+                    openChoices: openChoices,
+                    choicesOpen: choicesOpen,
+                  ),
           ),
-        ),
+        );
+
+    return Semantics(
+      label: 'Cellule ${column.letter}${row.position + 1}',
+      selected: selected,
+      child: AppInkWell(
+        // A cell is not a button.
+        mouseCursor: SystemMouseCursors.basic,
+        // A click selects the cell and opens the input: the user types right
+        // away, in the cell.
+        onTap: () => ref
+            .read(selectionProvider.notifier)
+            .select(row.id, column.id, edit: true),
+        // The panel of the arrow opens below the whole cell, at least as wide.
+        child: hasCellChoices(column.type)
+            ? Popover(
+                width: math.max(width, CellChoices.minimumWidth(column.type)),
+                anchorBuilder: (context, toggle, isOpen) => cellBox(
+                  openChoices: () {
+                    if (!isOpen) {
+                      ref
+                          .read(selectionProvider.notifier)
+                          .select(row.id, column.id);
+                    }
+                    toggle();
+                  },
+                  choicesOpen: isOpen,
+                ),
+                panelBuilder: (context, close) =>
+                    CellChoices(row: row, column: column, close: close),
+              )
+            : cellBox(),
       ),
     );
   }
@@ -106,10 +136,10 @@ class CellView extends ConsumerWidget {
     TextAlignment.right => TextAlign.right,
   };
 
-  /// 7 px of padding, 4 and 5 px for the category pills.
-  EdgeInsets get _padding =>
-      column.type.isCategory || column.type == ColumnType.reference
-      ? const EdgeInsets.only(left: 4, right: 5)
+  /// 7 px of padding; 4 px on the left of the pills, and 1 px on the right of
+  /// the button of their arrow, which has 4 px around it.
+  EdgeInsets get _padding => hasCellChoices(column.type)
+      ? const EdgeInsets.only(left: 4, right: 1)
       : const EdgeInsets.symmetric(horizontal: 7);
 
   TextStyle _textStyle(ResolvedStyle style, {Color color = AppColors.text}) =>
@@ -174,7 +204,13 @@ class CellView extends ConsumerWidget {
         quantityUnit: column.quantityUnit,
       );
 
-  Widget _content(WidgetRef ref, ResolvedStyle style) {
+  /// [openChoices] opens the panel of the arrow of the pills.
+  Widget _content(
+    WidgetRef ref,
+    ResolvedStyle style, {
+    VoidCallback? openChoices,
+    bool choicesOpen = false,
+  }) {
     final value = row[column.id];
     switch (column.type) {
       case ColumnType.boolean:
@@ -229,10 +265,19 @@ class CellView extends ConsumerWidget {
         return _chips(
           value is CategoryValue ? value.categories : const [],
           style,
+          openChoices: openChoices,
+          choicesOpen: choicesOpen,
         );
 
       case ColumnType.reference:
-        if (value is! ReferenceValue) return _chips(const [], style);
+        if (value is! ReferenceValue) {
+          return _chips(
+            const [],
+            style,
+            openChoices: openChoices,
+            choicesOpen: choicesOpen,
+          );
+        }
         final target = column.reference?.targetSheetId;
         final labels = target == null
             ? const <RowId, String>{}
@@ -240,9 +285,12 @@ class CellView extends ConsumerWidget {
         final ids = column.reference?.cardinality == Cardinality.many
             ? value.rowIds
             : value.rowIds.take(1);
-        return _chips([
-          for (final id in ids) labels[id] ?? 'Ligne supprimée',
-        ], style);
+        return _chips(
+          [for (final id in ids) labels[id] ?? 'Ligne supprimée'],
+          style,
+          openChoices: openChoices,
+          choicesOpen: choicesOpen,
+        );
 
       case ColumnType.formula:
         // An empty row has no computed value.
@@ -279,9 +327,14 @@ class CellView extends ConsumerWidget {
   }
 
   /// The pills are followed by the small arrow of the cells with choices, as in
-  /// the mockup. Those that exceed the width of the cell are clipped, without
-  /// any layout error.
-  Widget _chips(Iterable<String> labels, ResolvedStyle style) => Row(
+  /// the mockup, which opens their panel. Those that exceed the width of the
+  /// cell are clipped, without any layout error.
+  Widget _chips(
+    Iterable<String> labels,
+    ResolvedStyle style, {
+    required VoidCallback? openChoices,
+    required bool choicesOpen,
+  }) => Row(
     children: [
       Expanded(
         // With wrapping, pills wrap; what exceeds the height of the row is
@@ -325,12 +378,7 @@ class CellView extends ConsumerWidget {
                 ),
               ),
       ),
-      const SizedBox(width: 4),
-      const AppIcon(
-        AppIcons.chevronDown,
-        size: 10,
-        color: AppColors.fieldBorder,
-      ),
+      _ChoicesArrow(onTap: openChoices, open: choicesOpen),
     ],
   );
 
@@ -362,3 +410,41 @@ class CellView extends ConsumerWidget {
 
 /// Also used for referenced rows.
 typedef CategoryChip = CategoryPill;
+
+/// Opens, below the cell, its categories or the search of the rows to
+/// reference.
+class _ChoicesArrow extends StatelessWidget {
+  const _ChoicesArrow({required this.onTap, required this.open});
+
+  final VoidCallback? onTap;
+  final bool open;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    // A button of its own, rather than a part of the label of the cell.
+    container: true,
+    button: true,
+    label: 'Ouvrir la liste',
+    excludeSemantics: true,
+    // Without this Material, the hover would be painted under the background
+    // of the cell.
+    child: Material(
+      type: MaterialType.transparency,
+      child: AppInkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(4),
+        child: SizedBox(
+          width: 18,
+          height: 20,
+          child: Center(
+            child: AppIcon(
+              AppIcons.chevronDown,
+              size: 10,
+              color: open ? AppColors.accent : AppColors.fieldBorder,
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+}

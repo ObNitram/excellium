@@ -144,8 +144,11 @@ class ReferencePicker extends ConsumerWidget {
                           ),
                         ),
                       ),
-                      panelBuilder: (context, close) =>
-                          _Results(row: row, column: column, close: close),
+                      panelBuilder: (context, close) => ReferenceSearch(
+                        row: row,
+                        column: column,
+                        close: close,
+                      ),
                     ),
                   ),
                 ],
@@ -236,8 +239,14 @@ class _SearchColumns extends ConsumerWidget {
   }
 }
 
-class _Results extends ConsumerStatefulWidget {
-  const _Results({
+/// The search of the rows of the linked sheet, and the rows found: in the panel
+/// of the edit bar, and in the one that opens below a cell of the grid. A
+/// column of single references closes it once a row is picked.
+///
+/// The column must have a linked sheet.
+class ReferenceSearch extends ConsumerStatefulWidget {
+  const ReferenceSearch({
+    super.key,
     required this.row,
     required this.column,
     required this.close,
@@ -248,10 +257,10 @@ class _Results extends ConsumerStatefulWidget {
   final VoidCallback close;
 
   @override
-  ConsumerState<_Results> createState() => _ResultsState();
+  ConsumerState<ReferenceSearch> createState() => _ReferenceSearchState();
 }
 
-class _ResultsState extends ConsumerState<_Results> {
+class _ReferenceSearchState extends ConsumerState<ReferenceSearch> {
   String _query = '';
 
   @override
@@ -279,81 +288,85 @@ class _ResultsState extends ConsumerState<_Results> {
       query: _query,
     );
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Padding(
-          padding: const EdgeInsets.only(bottom: 4),
-          child: SizedBox(
-            height: 32,
-            child: TextField(
-              autofocus: true,
-              onChanged: (text) => setState(() => _query = text),
-              style: const TextStyle(fontSize: 13),
-              textAlignVertical: TextAlignVertical.center,
-              decoration: const InputDecoration(
-                // Without loose constraints, the decorator stretches the icon
-                // to its minimum width.
-                prefixIcon: Padding(
-                  padding: EdgeInsets.only(left: 10, right: 2),
-                  child: AppIcon(AppIcons.search, size: 14),
-                ),
-                prefixIconConstraints: BoxConstraints(),
-                hintText: 'Rechercher une ligne',
-                contentPadding: EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 6,
-                ),
-              ),
-            ),
-          ),
-        ),
-        if (found.isEmpty)
+    // A click on a row leaves the focus in the field, where the next search is
+    // typed.
+    return TextFieldTapRegion(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-            child: Text(
-              _query.trim().isEmpty
-                  ? 'Aucune ligne à référencer dans la feuille liée pour '
-                        'l\'instant.'
-                  : 'Aucun résultat pour « ${_query.trim()} ».',
-              style: AppText.help,
-            ),
-          ),
-        for (final candidate in found)
-          PanelItem(
-            label: rowLabel(candidate, targetColumns),
-            selected: current.contains(candidate.id),
-            onTap: () async {
-              await ref.read(pendingSavesProvider.notifier).save(row, {
-                column: toggleReference(
-                  value,
-                  candidate.id,
-                  cardinality: config.cardinality,
-                ),
-              });
-              if (!many) widget.close();
-            },
-          ),
-        Align(
-          alignment: Alignment.centerRight,
-          child: Padding(
-            padding: const EdgeInsets.only(top: 4),
-            child: TextButton(
-              style: TextButton.styleFrom(
-                foregroundColor: AppColors.textSubtle,
-                textStyle: const TextStyle(
-                  fontFamily: 'Inter',
-                  fontSize: 13,
-                  fontWeight: FontWeight.w500,
+            padding: const EdgeInsets.only(bottom: 4),
+            child: SizedBox(
+              height: 32,
+              child: TextField(
+                autofocus: true,
+                onChanged: (text) => setState(() => _query = text),
+                style: const TextStyle(fontSize: 13),
+                textAlignVertical: TextAlignVertical.center,
+                decoration: const InputDecoration(
+                  // Without loose constraints, the decorator stretches the icon
+                  // to its minimum width.
+                  prefixIcon: Padding(
+                    padding: EdgeInsets.only(left: 10, right: 2),
+                    child: AppIcon(AppIcons.search, size: 14),
+                  ),
+                  prefixIconConstraints: BoxConstraints(),
+                  hintText: 'Rechercher une ligne',
+                  contentPadding: EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 6,
+                  ),
                 ),
               ),
-              onPressed: widget.close,
-              child: const Text('Fermer'),
             ),
           ),
-        ),
-      ],
+          if (found.isEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              child: Text(
+                _query.trim().isEmpty
+                    ? 'Aucune ligne à référencer dans la feuille liée pour '
+                          'l\'instant.'
+                    : 'Aucun résultat pour « ${_query.trim()} ».',
+                style: AppText.help,
+              ),
+            ),
+          for (final candidate in found)
+            PanelItem(
+              label: rowLabel(candidate, targetColumns),
+              selected: current.contains(candidate.id),
+              onTap: () async {
+                await ref.read(pendingSavesProvider.notifier).save(row, {
+                  column: toggleReference(
+                    value,
+                    candidate.id,
+                    cardinality: config.cardinality,
+                  ),
+                });
+                if (!many) widget.close();
+              },
+            ),
+          Align(
+            alignment: Alignment.centerRight,
+            child: Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: TextButton(
+                style: TextButton.styleFrom(
+                  foregroundColor: AppColors.textSubtle,
+                  textStyle: const TextStyle(
+                    fontFamily: 'Inter',
+                    fontSize: 13,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+                onPressed: widget.close,
+                child: const Text('Fermer'),
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
