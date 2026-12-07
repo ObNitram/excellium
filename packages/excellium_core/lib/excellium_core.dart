@@ -3,6 +3,7 @@ library;
 
 export 'src/logic/cell_input.dart';
 export 'src/logic/categories.dart';
+export 'src/logic/constraints.dart';
 export 'src/logic/duration_text.dart';
 export 'src/logic/formulas.dart';
 export 'src/logic/grouping.dart';
@@ -14,6 +15,7 @@ export 'src/model/assistant_choice.dart';
 export 'src/model/assistant_conversation.dart';
 export 'src/model/cell_value.dart';
 export 'src/model/column.dart';
+export 'src/model/column_constraints.dart';
 export 'src/model/ids.dart';
 export 'src/model/quantity_unit.dart';
 export 'src/model/query.dart';

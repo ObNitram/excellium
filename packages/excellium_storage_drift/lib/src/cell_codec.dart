@@ -157,6 +157,49 @@ Map<int, String> decodeCalcCells(String? source) {
   };
 }
 
+String? encodeColumnConstraints(ColumnConstraints constraints) =>
+    constraints.isEmpty
+    ? null
+    : jsonEncode({
+        if (constraints.notEmpty case final severity?)
+          'notEmpty': severity.name,
+        if (constraints.unique case final severity?) 'unique': severity.name,
+        if (constraints.minimum case final bound?)
+          'minimum': _encodeBound(bound),
+        if (constraints.maximum case final bound?)
+          'maximum': _encodeBound(bound),
+      });
+
+Map<String, Object?> _encodeBound(ConstraintBound bound) => {
+  'value': encodeCellValue(bound.value),
+  'severity': bound.severity.name,
+};
+
+/// A constraint that does not read (database written by a newer version) is
+/// left out.
+ColumnConstraints decodeColumnConstraints(String? source) {
+  final map = _decodeMap(source);
+  if (map == null) return ColumnConstraints.none;
+  ConstraintSeverity? severity(Object? name) =>
+      ConstraintSeverity.values.asNameMap()[name];
+  ConstraintBound? bound(Object? source) {
+    if (source is! Map<String, Object?>) return null;
+    final encodedValue = source['value'];
+    final value = encodedValue is String ? decodeCellValue(encodedValue) : null;
+    final level = severity(source['severity']);
+    return value == null || level == null
+        ? null
+        : ConstraintBound(value, level);
+  }
+
+  return ColumnConstraints(
+    notEmpty: severity(map['notEmpty']),
+    unique: severity(map['unique']),
+    minimum: bound(map['minimum']),
+    maximum: bound(map['maximum']),
+  );
+}
+
 String encodeViewSpec(ViewSpec spec) => jsonEncode({
   'layout': spec.layout.kind.name,
   'key': spec.layout.keyColumnId?.value,

@@ -228,6 +228,7 @@ final class _Columns implements ColumnRepository {
         final name? => QuantityUnit.values.asNameMap()[name],
         null => null,
       },
+      constraints: decodeColumnConstraints(record.constraints),
     );
   }
 
@@ -299,6 +300,7 @@ final class _Columns implements ColumnRepository {
           groupCalc: Value(column.groupCalc.isEmpty ? null : column.groupCalc),
           calcCells: Value(encodeCalcCells(column.calcCells)),
           quantityUnit: Value(column.quantityUnit?.name),
+          constraints: Value(encodeColumnConstraints(column.constraints)),
         ),
       );
 

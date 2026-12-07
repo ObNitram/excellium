@@ -8,6 +8,7 @@ import '../../shared/app_ink_well.dart';
 import '../../shared/popover.dart';
 import '../../shared/segmented.dart';
 import '../../shared/providers.dart';
+import '../constraints/column_constraints_panel.dart';
 import '../grid/column_type_ui.dart';
 import '../grid/grid_providers.dart';
 import '../views/view_providers.dart';
@@ -250,6 +251,7 @@ class _ColumnMenuState extends ConsumerState<ColumnMenu> {
         ),
         if (_typeSectionUnfolded)
           ColumnTypeList(columns: [column], close: widget.close),
+        if (column.type.acceptsConstraints) _ConstraintsItem(column: column),
         const PanelDivider(),
         _Action(
           icon: AppIcons.delete,
@@ -415,6 +417,61 @@ class _ColumnTypeListState extends ConsumerState<ColumnTypeList> {
   );
 }
 
+/// Opens the constraints beside the menu, which stays open.
+class _ConstraintsItem extends ConsumerWidget {
+  const _ConstraintsItem({required this.column});
+
+  /// As the menu was opened with: the summary follows the column as it is
+  /// stored.
+  final ColumnDef column;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final current =
+        ref
+            .watch(columnsProvider(column.sheetId))
+            .value
+            ?.where((other) => other.id == column.id)
+            .firstOrNull ??
+        column;
+    return _constraintsPopover(current);
+  }
+
+  static Widget _constraintsPopover(ColumnDef column) => Popover(
+    width: columnConstraintsPanelWidth,
+    opensBesideEnclosingPanel: true,
+    anchorBuilder: (context, toggle, isOpen) => _Action(
+      key: const Key('column-constraints'),
+      icon: AppIcons.constraints,
+      label: 'Contraintes',
+      on: isOpen,
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            constraintsSummary(column),
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: column.constraints.isEmpty
+                  ? AppColors.textMuted
+                  : AppColors.accent,
+            ),
+          ),
+          const SizedBox(width: 8),
+          AppIcon(
+            AppIcons.chevronRight,
+            size: 10,
+            color: isOpen ? AppColors.accent : AppColors.textMuted,
+          ),
+        ],
+      ),
+      onTap: toggle,
+    ),
+    panelBuilder: (context, close) => ColumnConstraintsPanel(column: column),
+  );
+}
+
 class _SortButton extends StatelessWidget {
   const _SortButton({
     required this.label,
@@ -559,6 +616,7 @@ class ReferenceConfigEditor extends ConsumerWidget {
 /// Runs from edge to edge of the panel.
 class _Action extends StatelessWidget {
   const _Action({
+    super.key,
     required this.icon,
     required this.label,
     required this.onTap,

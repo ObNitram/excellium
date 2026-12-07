@@ -271,7 +271,7 @@ void main() {
 
       final error = await service.enterText(await reloadRow(), numeric, 'dix');
 
-      expect(error, CellInputError.notANumber);
+      expect(error, const UnreadableCellInput(CellInputError.notANumber));
       expect((await reloadRow())[column.id], const NumberValue(10));
     });
 

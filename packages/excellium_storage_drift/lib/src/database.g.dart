@@ -404,6 +404,17 @@ class $ColumnRecordsTable extends ColumnRecords
     type: DriftSqlType.string,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _constraintsMeta = const VerificationMeta(
+    'constraints',
+  );
+  @override
+  late final GeneratedColumn<String> constraints = GeneratedColumn<String>(
+    'constraints',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -419,6 +430,7 @@ class $ColumnRecordsTable extends ColumnRecords
     groupCalc,
     calcCells,
     quantityUnit,
+    constraints,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -522,6 +534,15 @@ class $ColumnRecordsTable extends ColumnRecords
         ),
       );
     }
+    if (data.containsKey('constraints')) {
+      context.handle(
+        _constraintsMeta,
+        constraints.isAcceptableOrUnknown(
+          data['constraints']!,
+          _constraintsMeta,
+        ),
+      );
+    }
     return context;
   }
 
@@ -583,6 +604,10 @@ class $ColumnRecordsTable extends ColumnRecords
         DriftSqlType.string,
         data['${effectivePrefix}quantity_unit'],
       ),
+      constraints: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}constraints'],
+      ),
     );
   }
 
@@ -621,6 +646,9 @@ class ColumnRecord extends DataClass implements Insertable<ColumnRecord> {
   /// Name of the unit (`kilometer`); `null` until a unit is chosen. A column
   /// that is no longer a Quantity column keeps it.
   final String? quantityUnit;
+
+  /// In JSON; `null` without any constraint.
+  final String? constraints;
   const ColumnRecord({
     required this.id,
     required this.sheetId,
@@ -635,6 +663,7 @@ class ColumnRecord extends DataClass implements Insertable<ColumnRecord> {
     this.groupCalc,
     this.calcCells,
     this.quantityUnit,
+    this.constraints,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -665,6 +694,9 @@ class ColumnRecord extends DataClass implements Insertable<ColumnRecord> {
     }
     if (!nullToAbsent || quantityUnit != null) {
       map['quantity_unit'] = Variable<String>(quantityUnit);
+    }
+    if (!nullToAbsent || constraints != null) {
+      map['constraints'] = Variable<String>(constraints);
     }
     return map;
   }
@@ -698,6 +730,9 @@ class ColumnRecord extends DataClass implements Insertable<ColumnRecord> {
       quantityUnit: quantityUnit == null && nullToAbsent
           ? const Value.absent()
           : Value(quantityUnit),
+      constraints: constraints == null && nullToAbsent
+          ? const Value.absent()
+          : Value(constraints),
     );
   }
 
@@ -720,6 +755,7 @@ class ColumnRecord extends DataClass implements Insertable<ColumnRecord> {
       groupCalc: serializer.fromJson<String?>(json['groupCalc']),
       calcCells: serializer.fromJson<String?>(json['calcCells']),
       quantityUnit: serializer.fromJson<String?>(json['quantityUnit']),
+      constraints: serializer.fromJson<String?>(json['constraints']),
     );
   }
   @override
@@ -739,6 +775,7 @@ class ColumnRecord extends DataClass implements Insertable<ColumnRecord> {
       'groupCalc': serializer.toJson<String?>(groupCalc),
       'calcCells': serializer.toJson<String?>(calcCells),
       'quantityUnit': serializer.toJson<String?>(quantityUnit),
+      'constraints': serializer.toJson<String?>(constraints),
     };
   }
 
@@ -756,6 +793,7 @@ class ColumnRecord extends DataClass implements Insertable<ColumnRecord> {
     Value<String?> groupCalc = const Value.absent(),
     Value<String?> calcCells = const Value.absent(),
     Value<String?> quantityUnit = const Value.absent(),
+    Value<String?> constraints = const Value.absent(),
   }) => ColumnRecord(
     id: id ?? this.id,
     sheetId: sheetId ?? this.sheetId,
@@ -770,6 +808,7 @@ class ColumnRecord extends DataClass implements Insertable<ColumnRecord> {
     groupCalc: groupCalc.present ? groupCalc.value : this.groupCalc,
     calcCells: calcCells.present ? calcCells.value : this.calcCells,
     quantityUnit: quantityUnit.present ? quantityUnit.value : this.quantityUnit,
+    constraints: constraints.present ? constraints.value : this.constraints,
   );
   ColumnRecord copyWithCompanion(ColumnRecordsCompanion data) {
     return ColumnRecord(
@@ -788,6 +827,9 @@ class ColumnRecord extends DataClass implements Insertable<ColumnRecord> {
       quantityUnit: data.quantityUnit.present
           ? data.quantityUnit.value
           : this.quantityUnit,
+      constraints: data.constraints.present
+          ? data.constraints.value
+          : this.constraints,
     );
   }
 
@@ -806,7 +848,8 @@ class ColumnRecord extends DataClass implements Insertable<ColumnRecord> {
           ..write('formula: $formula, ')
           ..write('groupCalc: $groupCalc, ')
           ..write('calcCells: $calcCells, ')
-          ..write('quantityUnit: $quantityUnit')
+          ..write('quantityUnit: $quantityUnit, ')
+          ..write('constraints: $constraints')
           ..write(')'))
         .toString();
   }
@@ -826,6 +869,7 @@ class ColumnRecord extends DataClass implements Insertable<ColumnRecord> {
     groupCalc,
     calcCells,
     quantityUnit,
+    constraints,
   );
   @override
   bool operator ==(Object other) =>
@@ -843,7 +887,8 @@ class ColumnRecord extends DataClass implements Insertable<ColumnRecord> {
           other.formula == this.formula &&
           other.groupCalc == this.groupCalc &&
           other.calcCells == this.calcCells &&
-          other.quantityUnit == this.quantityUnit);
+          other.quantityUnit == this.quantityUnit &&
+          other.constraints == this.constraints);
 }
 
 class ColumnRecordsCompanion extends UpdateCompanion<ColumnRecord> {
@@ -860,6 +905,7 @@ class ColumnRecordsCompanion extends UpdateCompanion<ColumnRecord> {
   final Value<String?> groupCalc;
   final Value<String?> calcCells;
   final Value<String?> quantityUnit;
+  final Value<String?> constraints;
   final Value<int> rowid;
   const ColumnRecordsCompanion({
     this.id = const Value.absent(),
@@ -875,6 +921,7 @@ class ColumnRecordsCompanion extends UpdateCompanion<ColumnRecord> {
     this.groupCalc = const Value.absent(),
     this.calcCells = const Value.absent(),
     this.quantityUnit = const Value.absent(),
+    this.constraints = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   ColumnRecordsCompanion.insert({
@@ -891,6 +938,7 @@ class ColumnRecordsCompanion extends UpdateCompanion<ColumnRecord> {
     this.groupCalc = const Value.absent(),
     this.calcCells = const Value.absent(),
     this.quantityUnit = const Value.absent(),
+    this.constraints = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
        sheetId = Value(sheetId),
@@ -912,6 +960,7 @@ class ColumnRecordsCompanion extends UpdateCompanion<ColumnRecord> {
     Expression<String>? groupCalc,
     Expression<String>? calcCells,
     Expression<String>? quantityUnit,
+    Expression<String>? constraints,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -928,6 +977,7 @@ class ColumnRecordsCompanion extends UpdateCompanion<ColumnRecord> {
       if (groupCalc != null) 'group_calc': groupCalc,
       if (calcCells != null) 'calc_cells': calcCells,
       if (quantityUnit != null) 'quantity_unit': quantityUnit,
+      if (constraints != null) 'constraints': constraints,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -946,6 +996,7 @@ class ColumnRecordsCompanion extends UpdateCompanion<ColumnRecord> {
     Value<String?>? groupCalc,
     Value<String?>? calcCells,
     Value<String?>? quantityUnit,
+    Value<String?>? constraints,
     Value<int>? rowid,
   }) {
     return ColumnRecordsCompanion(
@@ -962,6 +1013,7 @@ class ColumnRecordsCompanion extends UpdateCompanion<ColumnRecord> {
       groupCalc: groupCalc ?? this.groupCalc,
       calcCells: calcCells ?? this.calcCells,
       quantityUnit: quantityUnit ?? this.quantityUnit,
+      constraints: constraints ?? this.constraints,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -1008,6 +1060,9 @@ class ColumnRecordsCompanion extends UpdateCompanion<ColumnRecord> {
     if (quantityUnit.present) {
       map['quantity_unit'] = Variable<String>(quantityUnit.value);
     }
+    if (constraints.present) {
+      map['constraints'] = Variable<String>(constraints.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -1030,6 +1085,7 @@ class ColumnRecordsCompanion extends UpdateCompanion<ColumnRecord> {
           ..write('groupCalc: $groupCalc, ')
           ..write('calcCells: $calcCells, ')
           ..write('quantityUnit: $quantityUnit, ')
+          ..write('constraints: $constraints, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -3503,6 +3559,7 @@ typedef $$ColumnRecordsTableCreateCompanionBuilder =
       Value<String?> groupCalc,
       Value<String?> calcCells,
       Value<String?> quantityUnit,
+      Value<String?> constraints,
       Value<int> rowid,
     });
 typedef $$ColumnRecordsTableUpdateCompanionBuilder =
@@ -3520,6 +3577,7 @@ typedef $$ColumnRecordsTableUpdateCompanionBuilder =
       Value<String?> groupCalc,
       Value<String?> calcCells,
       Value<String?> quantityUnit,
+      Value<String?> constraints,
       Value<int> rowid,
     });
 
@@ -3656,6 +3714,11 @@ class $$ColumnRecordsTableFilterComposer
 
   ColumnFilters<String> get quantityUnit => $composableBuilder(
     column: $table.quantityUnit,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get constraints => $composableBuilder(
+    column: $table.constraints,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -3802,6 +3865,11 @@ class $$ColumnRecordsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get constraints => $composableBuilder(
+    column: $table.constraints,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   $$SheetRecordsTableOrderingComposer get sheetId {
     final $$SheetRecordsTableOrderingComposer composer = $composerBuilder(
       composer: this,
@@ -3870,6 +3938,11 @@ class $$ColumnRecordsTableAnnotationComposer
 
   GeneratedColumn<String> get quantityUnit => $composableBuilder(
     column: $table.quantityUnit,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get constraints => $composableBuilder(
+    column: $table.constraints,
     builder: (column) => column,
   );
 
@@ -3994,6 +4067,7 @@ class $$ColumnRecordsTableTableManager
                 Value<String?> groupCalc = const Value.absent(),
                 Value<String?> calcCells = const Value.absent(),
                 Value<String?> quantityUnit = const Value.absent(),
+                Value<String?> constraints = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => ColumnRecordsCompanion(
                 id: id,
@@ -4009,6 +4083,7 @@ class $$ColumnRecordsTableTableManager
                 groupCalc: groupCalc,
                 calcCells: calcCells,
                 quantityUnit: quantityUnit,
+                constraints: constraints,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -4026,6 +4101,7 @@ class $$ColumnRecordsTableTableManager
                 Value<String?> groupCalc = const Value.absent(),
                 Value<String?> calcCells = const Value.absent(),
                 Value<String?> quantityUnit = const Value.absent(),
+                Value<String?> constraints = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => ColumnRecordsCompanion.insert(
                 id: id,
@@ -4041,6 +4117,7 @@ class $$ColumnRecordsTableTableManager
                 groupCalc: groupCalc,
                 calcCells: calcCells,
                 quantityUnit: quantityUnit,
+                constraints: constraints,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0

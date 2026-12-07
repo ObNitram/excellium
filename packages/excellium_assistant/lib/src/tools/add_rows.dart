@@ -3,6 +3,7 @@ import 'package:excellium_core/excellium_core.dart';
 import '../assistant_tool.dart';
 import '../workbook_tool_context.dart';
 import 'cell_json.dart';
+import 'constraints_json.dart';
 
 AssistantTool addRows(WorkbookToolContext context) => AssistantTool(
   name: 'add_rows',
@@ -76,10 +77,20 @@ AssistantTool addRows(WorkbookToolContext context) => AssistantTool(
     }
 
     final filledRowNumbers = await context.atomically(() async {
-      return [
-        for (final values in rowsToAdd)
-          (await context.service.addRowWith(sheet.id, values)).position + 1,
-      ];
+      final numbers = <int>[];
+      for (final (index, values) in rowsToAdd.indexed) {
+        try {
+          final filled = await context.service.addRowWith(sheet.id, values);
+          numbers.add(filled.position + 1);
+        } on ConstraintRefusalException catch (refusal) {
+          throw ToolRejection(
+            'Item ${index + 1} of "rows": '
+            '${constraintRefusalMessage(refusal.violation)} Nothing was '
+            'added.',
+          );
+        }
+      }
+      return numbers;
     });
 
     return {'sheet_id': sheet.id.value, 'filled_rows': filledRowNumbers};

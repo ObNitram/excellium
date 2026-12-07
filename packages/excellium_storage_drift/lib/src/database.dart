@@ -56,6 +56,9 @@ class ColumnRecords extends Table {
   /// that is no longer a Quantity column keeps it.
   TextColumn get quantityUnit => text().nullable()();
 
+  /// In JSON; `null` without any constraint.
+  TextColumn get constraints => text().nullable()();
+
   @override
   Set<Column<Object>> get primaryKey => {id};
 }
@@ -204,8 +207,10 @@ class ExcelliumDatabase extends _$ExcelliumDatabase {
   /// Version 7: unit of the Quantity columns.
   ///
   /// Version 8: an index on the rows of each sheet, in order.
+  ///
+  /// Version 9: constraints of the columns.
   @override
-  int get schemaVersion => 8;
+  int get schemaVersion => 9;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -252,6 +257,9 @@ class ExcelliumDatabase extends _$ExcelliumDatabase {
           'CREATE INDEX IF NOT EXISTS rows_by_sheet '
           'ON "rows" (sheet_id, position)',
         );
+      }
+      if (from < 9) {
+        await m.addColumn(columnRecords, columnRecords.constraints);
       }
     },
     beforeOpen: (details) async {

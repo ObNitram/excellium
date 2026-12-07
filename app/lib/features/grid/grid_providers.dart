@@ -78,20 +78,24 @@ class PendingSaves extends Notifier<List<PendingSave>> {
   @override
   List<PendingSave> build() => const [];
 
-  /// Like [WorkbookService.setValues], shown in the rows at once.
+  /// Like [WorkbookService.setValues], shown in the rows at once. A value that
+  /// breaks an error-level constraint of its column is not saved, and goes to
+  /// [refusedCellWriteProvider].
   Future<void> save(SheetRow row, Map<ColumnDef, CellValue?> values) =>
-      _showWhileSaving(row, {
-        for (final MapEntry(key: column, :value) in values.entries)
-          column.id: value,
-      }, (service) => service.setValues(row, values));
+      _reportingRefusal(row, values, () {
+        return _showWhileSaving(row, {
+          for (final MapEntry(key: column, :value) in values.entries)
+            column.id: value,
+        }, (service) => service.setValues(row, values));
+      });
 
   /// Like [WorkbookService.enterText]: an accepted text is shown in the rows at
   /// once.
-  Future<CellInputError?> enterText(
+  Future<CellEntryRefusal?> enterText(
     SheetRow row,
     ColumnDef column,
     String text,
-  ) {
+  ) async {
     final input = parseCellInput(
       column.type,
       text,
@@ -100,17 +104,22 @@ class PendingSaves extends Notifier<List<PendingSave>> {
     if (input is! CellInputOk) {
       return ref.read(workbookServiceProvider).enterText(row, column, text);
     }
+    // Refused before it shows, rather than shown then taken back.
+    if (_refusal(row, {column: input.value}) case final refusal?) {
+      return RefusedByConstraint(refusal.violation);
+    }
     return _showWhileSaving(
       row,
       {column.id: input.value},
       (service) => service.enterText(row, column, text),
       // The service reads the column as it is stored, which may have just
       // changed type.
-      savedNothing: (error) => error != null,
+      savedNothing: (refusal) => refusal != null,
     );
   }
 
-  /// Like [WorkbookService.toggleCellCategory], shown in the rows at once.
+  /// Like [WorkbookService.toggleCellCategory], shown in the rows at once. A
+  /// refusal goes to [refusedCellWriteProvider], as with [save].
   Future<void> toggleCellCategory(
     SheetRow row,
     ColumnDef column,
@@ -118,13 +127,90 @@ class PendingSaves extends Notifier<List<PendingSave>> {
   ) {
     final name = category.trim();
     if (name.isEmpty) return Future.value();
-    return _showWhileSaving(row, {
-      column.id: toggleCategory(
-        row[column.id],
-        name,
-        multiple: column.type == ColumnType.multiCategory,
-      ),
-    }, (service) => service.toggleCellCategory(row, column, name));
+    final value = toggleCategory(
+      row[column.id],
+      name,
+      multiple: column.type == ColumnType.multiCategory,
+    );
+    return _reportingRefusal(
+      row,
+      {column: value},
+      () => _showWhileSaving(row, {
+        column.id: value,
+      }, (service) => service.toggleCellCategory(row, column, name)),
+    );
+  }
+
+  /// Like [WorkbookService.addRowWith]. `null` when a value breaks an
+  /// error-level constraint of its column: nothing is added, and the refusal
+  /// goes to [refusedCellWriteProvider].
+  Future<SheetRow?> addRowWith(
+    SheetId sheetId,
+    Map<ColumnId, CellValue> values,
+  ) async {
+    try {
+      return await ref
+          .read(workbookServiceProvider)
+          .addRowWith(sheetId, values);
+    } on ConstraintRefusalException catch (refusal) {
+      if (ref.mounted) {
+        ref.read(refusedCellWriteProvider.notifier).report(refusal);
+      }
+      return null;
+    }
+  }
+
+  /// Runs [write] unless [values] break an error-level constraint in [row].
+  Future<void> _reportingRefusal(
+    SheetRow row,
+    Map<ColumnDef, CellValue?> values,
+    Future<void> Function() write,
+  ) async {
+    final refusals = ref.read(refusedCellWriteProvider.notifier);
+    if (_refusal(row, values) case final refusal?) {
+      refusals.report(refusal);
+      return;
+    }
+    try {
+      await write();
+    } on ConstraintRefusalException catch (refusal) {
+      // The rows on screen were behind the store.
+      if (ref.mounted) refusals.report(refusal);
+    }
+  }
+
+  /// What the service would refuse, judged from the rows on screen.
+  ConstraintRefusalException? _refusal(
+    SheetRow row,
+    Map<ColumnDef, CellValue?> values,
+  ) {
+    final columns = {
+      for (final column
+          in ref.read(columnsProvider(row.sheetId)).value ??
+              const <ColumnDef>[])
+        column.id: column,
+    };
+    var filled = row;
+    for (final MapEntry(key: column, :value) in values.entries) {
+      filled = filled.withCell(column.id, value);
+    }
+    for (final MapEntry(key: given, :value) in values.entries) {
+      if (value == row[given.id]) continue;
+      final column = columns[given.id] ?? given;
+      if (!column.constraints.refusesAnything) continue;
+      final violation = constraintRefusingValue(
+        column,
+        filled,
+        value,
+        sheetRows: column.constraints.refusesDuplicates
+            ? ref.read(rowsProvider(row.sheetId)).value ?? const []
+            : const [],
+      );
+      if (violation != null) {
+        return ConstraintRefusalException(filled, violation);
+      }
+    }
+    return null;
   }
 
   /// [values] are shown in the rows of the sheet of [row] until the store
@@ -176,6 +262,41 @@ class PendingSaves extends Notifier<List<PendingSave>> {
     ];
   }
 }
+
+/// A cell value that an error-level constraint of its column refused, when it
+/// was picked, dragged or created rather than typed: the edit bar explains it
+/// when it is the selected cell, a message otherwise. Each refusal is a new
+/// state, even when it repeats the previous one.
+final refusedCellWriteProvider =
+    NotifierProvider<RefusedCellWrites, ConstraintRefusalException?>(
+      RefusedCellWrites.new,
+    );
+
+class RefusedCellWrites extends Notifier<ConstraintRefusalException?> {
+  @override
+  ConstraintRefusalException? build() => null;
+
+  void report(ConstraintRefusalException refusal) => state = refusal;
+
+  @override
+  bool updateShouldNotify(
+    ConstraintRefusalException? previous,
+    ConstraintRefusalException? next,
+  ) => !identical(previous, next);
+}
+
+/// The cells of the sheet that break a constraint of their column, as the rows
+/// are shown.
+final constraintViolationsProvider =
+    Provider.family<SheetConstraintViolations, SheetId>((ref, sheetId) {
+      final columns = ref.watch(columnsProvider(sheetId)).value ?? const [];
+      // Without constraints, the rows are not even watched.
+      if (columns.every((column) => column.constraints.isEmpty)) {
+        return SheetConstraintViolations.none;
+      }
+      final rows = ref.watch(rowsProvider(sheetId)).value ?? const [];
+      return sheetConstraintViolations(columns, rows);
+    });
 
 /// For displaying a row where it is referenced.
 final rowLabelsProvider = Provider.family<Map<RowId, String>, SheetId>((

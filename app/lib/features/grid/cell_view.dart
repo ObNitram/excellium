@@ -7,6 +7,7 @@ import '../../shared/app_ink_well.dart';
 import '../../shared/controls.dart';
 import '../../shared/linked_text.dart';
 import '../../shared/pixel_lines.dart';
+import '../constraints/constraint_mark.dart';
 import '../editing/cell_choices.dart';
 import '../editing/cell_entry.dart';
 import '../formulas/formula_text.dart';
@@ -47,6 +48,12 @@ class CellView extends ConsumerWidget {
     // The selected cell of a category or reference column is searched in.
     final choosing = selected && hasCellChoices(column.type);
 
+    final brokenConstraints = ref.watch(
+      constraintViolationsProvider(row.sheetId).select(
+        (violations) => brokenConstraintsOfCell(violations, row.id, column.id),
+      ),
+    );
+
     Widget cellBox(Widget content) =>
         // Sharp one-pixel lines (see Lined). The frame of the selected cell
         // and the chosen borders are drawn on top, like the inner shadow of
@@ -66,22 +73,25 @@ class CellView extends ConsumerWidget {
             },
             if (selected) refused ? refusedFrame : selectionFrame,
           ],
-          child: Container(
-            width: width,
-            height: height,
-            padding: editing
-                ? _padding.copyWith(
-                    right: _padding.right - CellField.caretMargin,
-                  )
-                : _padding,
-            clipBehavior: Clip.hardEdge,
-            decoration: const BoxDecoration(),
-            alignment: switch (style.align) {
-              TextAlignment.left => Alignment.centerLeft,
-              TextAlignment.center => Alignment.center,
-              TextAlignment.right => Alignment.centerRight,
-            },
-            child: content,
+          child: _withConstraintMark(
+            brokenConstraints,
+            Container(
+              width: width,
+              height: height,
+              padding: editing
+                  ? _padding.copyWith(
+                      right: _padding.right - CellField.caretMargin,
+                    )
+                  : _padding,
+              clipBehavior: Clip.hardEdge,
+              decoration: const BoxDecoration(),
+              alignment: switch (style.align) {
+                TextAlignment.left => Alignment.centerLeft,
+                TextAlignment.center => Alignment.center,
+                TextAlignment.right => Alignment.centerRight,
+              },
+              child: content,
+            ),
           ),
         );
 
@@ -121,6 +131,27 @@ class CellView extends ConsumerWidget {
       ),
     );
   }
+
+  /// The mark lies over the top right corner of [cell], which does not move.
+  /// Always a stack: otherwise the cell, and its input field, would be
+  /// rebuilt from scratch, losing the focus, when the mark comes or goes.
+  static Widget _withConstraintMark(
+    BrokenConstraints? brokenConstraints,
+    Widget cell,
+  ) => Stack(
+    children: [
+      cell,
+      if (brokenConstraints case (:final severity, :final text))
+        Positioned(
+          top: 0,
+          right: 0,
+          child: Tooltip(
+            message: text,
+            child: ConstraintMark(severity: severity),
+          ),
+        ),
+    ],
+  );
 
   static TextAlign _textAlign(ResolvedStyle style) => switch (style.align) {
     TextAlignment.left => TextAlign.left,

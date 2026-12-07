@@ -21,6 +21,7 @@ void main() {
       'change_column_type',
       'set_column_reference',
       'set_column_unit',
+      'set_column_constraints',
       'delete_column',
       'add_rows',
       'set_cells',

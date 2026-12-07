@@ -27,8 +27,10 @@ bool typedInCell(ColumnType type) => switch (type) {
   ColumnType.formula => false,
 };
 
-/// The state is the reason why the last confirmation was rejected, if it was.
-final cellEntryProvider = NotifierProvider<CellEntry, CellInputError?>(
+/// The state is the reason why the last confirmation was refused, if it was:
+/// a text that does not read, or a value that an error-level constraint of the
+/// column refuses, typed or picked.
+final cellEntryProvider = NotifierProvider<CellEntry, CellEntryRefusal?>(
   CellEntry.new,
 );
 
@@ -38,7 +40,7 @@ final cellEntryProvider = NotifierProvider<CellEntry, CellInputError?>(
 /// Enter confirms the input and moves to the next row, Tab to the next column.
 /// Selecting something else confirms it too, as in a spreadsheet; Escape gives
 /// it up.
-class CellEntry extends Notifier<CellInputError?> {
+class CellEntry extends Notifier<CellEntryRefusal?> {
   final controller = TextEditingController();
 
   /// What takes the keys in the selected cell: its input field, its search, or
@@ -51,9 +53,18 @@ class CellEntry extends Notifier<CellInputError?> {
   String _loadedText = '';
 
   @override
-  CellInputError? build() {
+  CellEntryRefusal? build() {
     ref.onDispose(controller.dispose);
     ref.listen<SelectedCell?>(selectedCellProvider, _follow);
+    ref.listen(refusedCellWriteProvider, (_, refusal) {
+      final cell = ref.read(selectedCellProvider);
+      if (refusal != null &&
+          cell != null &&
+          refusal.row.id == cell.row.id &&
+          refusal.violation.column.id == cell.column.id) {
+        state = RefusedByConstraint(refusal.violation);
+      }
+    });
     _load(ref.read(selectedCellProvider));
     return null;
   }
@@ -119,11 +130,13 @@ class CellEntry extends Notifier<CellInputError?> {
     AxisDirection towards = AxisDirection.down,
   }) async {
     final text = controller.text;
-    final accepted = parseCellInput(
+    final input = parseCellInput(
       cell.column.type,
       text,
       quantityUnit: cell.column.quantityUnit,
-    ) is CellInputOk;
+    );
+    final accepted =
+        input is CellInputOk && !_refusedByConstraint(cell, input.value);
     // Without waiting for the save, which takes long on a large sheet: the
     // keys typed meanwhile go to the next cell. Leaving the cell saves the
     // input, as a click on another cell does.
@@ -140,6 +153,23 @@ class CellEntry extends Notifier<CellInputError?> {
       _loadedText = text;
     }
     field.requestFocus();
+  }
+
+  /// Judged from the rows on screen, so as not to wait for the store.
+  bool _refusedByConstraint(SelectedCell cell, CellValue? value) {
+    if (value == cell.row[cell.column.id]) return false;
+    final constraints = cell.column.constraints;
+    if (!constraints.refusesAnything) return false;
+    final sheetRows = constraints.refusesDuplicates
+        ? ref.read(rowsProvider(cell.row.sheetId)).value ?? const <SheetRow>[]
+        : const <SheetRow>[];
+    return constraintRefusingValue(
+          cell.column,
+          cell.row,
+          value,
+          sheetRows: sheetRows,
+        ) !=
+        null;
   }
 
   /// Selects the cell next to [from] [towards], among the rows and the columns

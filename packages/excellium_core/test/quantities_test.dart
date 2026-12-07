@@ -542,7 +542,7 @@ void main() {
 
       expect(
         await service.enterText(first, await column(), '5 kg'),
-        CellInputError.unitOfAnotherDimension,
+        const UnreadableCellInput(CellInputError.unitOfAnotherDimension),
       );
       expect((await cells()).first, const NumberValue(2000));
     });

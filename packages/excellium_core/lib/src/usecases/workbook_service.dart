@@ -1,8 +1,10 @@
 import '../logic/categories.dart';
 import '../logic/cell_input.dart';
+import '../logic/constraints.dart';
 import '../logic/formulas.dart';
 import '../model/cell_value.dart';
 import '../model/column.dart';
+import '../model/column_constraints.dart';
 import '../model/ids.dart';
 import '../model/quantity_unit.dart';
 import '../model/row.dart';
@@ -331,6 +333,9 @@ final class WorkbookService {
   ///
   /// Meant for layouts that create an already filled row, such as a kanban
   /// card.
+  ///
+  /// Throws a [ConstraintRefusalException], without adding anything, if a
+  /// value breaks an error-level constraint of its column.
   Future<SheetRow> addRowWith(
     SheetId sheetId,
     Map<ColumnId, CellValue> values,
@@ -357,6 +362,19 @@ final class WorkbookService {
           target = row;
           break;
         }
+      }
+      final filled =
+          (target ??
+                  SheetRow(
+                    id: const RowId('row to add'),
+                    sheetId: sheetId,
+                    position: rows.length,
+                  ))
+              .copyWith(cells: values);
+      // Like a cell typed in an empty row: the columns left empty are not
+      // refused, they are pointed out.
+      for (final MapEntry(key: columnId, :value) in values.entries) {
+        _refuseBrokenConstraint(columns[columnId]!, filled, value, rows);
       }
       target ??= await _store.rows.addRow(sheetId);
       for (final MapEntry(key: columnId, :value) in values.entries) {
@@ -601,16 +619,14 @@ final class WorkbookService {
     final name = category.trim();
     if (name.isEmpty) return Future.value();
     return _store.transaction(() async {
-      await _addCategoriesOf(column, [CategoryValue.single(name)]);
-      await _store.rows.setCell(
-        row.id,
-        column.id,
-        toggleCategory(
-          row[column.id],
-          name,
-          multiple: column.type == ColumnType.multiCategory,
-        ),
+      final value = toggleCategory(
+        row[column.id],
+        name,
+        multiple: column.type == ColumnType.multiCategory,
       );
+      await _refuseIfConstraintBroken(column, row, value);
+      await _addCategoriesOf(column, [CategoryValue.single(name)]);
+      await _store.rows.setCell(row.id, column.id, value);
     });
   });
 
@@ -623,6 +639,19 @@ final class WorkbookService {
           (current) => current.copyWith(options: ordered),
         ),
       );
+
+  /// The values already in the column stay, even those that break an
+  /// error-level constraint: they are pointed out, and only the next entries
+  /// are refused.
+  Future<void> setColumnConstraints(
+    ColumnDef column,
+    ColumnConstraints constraints,
+  ) => _change(
+    () => _updateColumn(
+      column,
+      (current) => current.copyWith(constraints: constraints),
+    ),
+  );
 
   Future<void> configureReference(ColumnDef column, ReferenceConfig config) =>
       _change(
@@ -765,6 +794,7 @@ final class WorkbookService {
             : null,
         clearReference: type != ColumnType.reference,
         quantityUnit: targetUnit,
+        constraints: current.constraints.keptOnBecoming(type),
       ),
     );
     for (final view in await _store.views.getViews(column.sheetId)) {
@@ -800,11 +830,17 @@ final class WorkbookService {
         () => _store.transaction(() async {
           final previous = (await _storedColumn(column)).quantityUnit;
           if (previous == unit) return previous;
+          final convertsValues = previous != null && previous.convertsTo(unit);
           await _updateColumn(
             column,
-            (current) => current.copyWith(quantityUnit: unit),
+            (current) => current.copyWith(
+              quantityUnit: unit,
+              constraints: convertsValues
+                  ? current.constraints.withBoundsConverted(previous, unit)
+                  : null,
+            ),
           );
-          if (previous == null || !previous.convertsTo(unit)) return previous;
+          if (!convertsValues) return previous;
           for (final row in await _store.rows.getRows(column.sheetId)) {
             if (row[column.id] case NumberValue(:final number)) {
               await _store.rows.setCell(
@@ -853,8 +889,8 @@ final class WorkbookService {
     return column;
   }
 
-  /// Returns the error if the input is rejected; the cell is then unchanged.
-  Future<CellInputError?> enterText(
+  /// Returns why the input is refused, if it is; the cell is then unchanged.
+  Future<CellEntryRefusal?> enterText(
     SheetRow row,
     ColumnDef column,
     String input,
@@ -867,18 +903,24 @@ final class WorkbookService {
     );
     switch (result) {
       case CellInputRejected(:final error):
-        return error;
+        return UnreadableCellInput(error);
       case CellInputOk(:final value):
         // Confirming without changing anything is not a change: nothing to
         // undo.
-        if (value != row[column.id]) {
-          await _setCellAndItsCategories(row, column, value);
+        if (value == row[column.id]) return null;
+        try {
+          await _setCellAndItsCategories(row, stored, value);
+        } on ConstraintRefusalException catch (refusal) {
+          return RefusedByConstraint(refusal.violation);
         }
         return null;
     }
   }
 
   /// For values that are not typed in (checkbox, date picker…).
+  ///
+  /// Throws a [ConstraintRefusalException], without writing anything, if
+  /// [value] breaks an error-level constraint of [column].
   Future<void> setValue(
     SheetRow row,
     ColumnDef column,
@@ -896,7 +938,8 @@ final class WorkbookService {
   }
 
   /// Like [setValue] for several cells of [row], undone in one step. Values
-  /// that do not change are left out.
+  /// that do not change are left out. If one of them breaks an error-level
+  /// constraint, none is written.
   Future<void> setValues(SheetRow row, Map<ColumnDef, CellValue?> values) {
     for (final MapEntry(key: column, :value) in values.entries) {
       if (value != null && !value.fits(column.type)) {
@@ -914,6 +957,13 @@ final class WorkbookService {
     if (changed.isEmpty) return Future.value();
     return _change(
       () => _store.transaction(() async {
+        var filled = row;
+        for (final MapEntry(key: column, :value) in changed.entries) {
+          filled = filled.withCell(column.id, value);
+        }
+        for (final column in changed.keys) {
+          await _refuseIfConstraintBroken(column, filled, filled[column.id]);
+        }
         for (final MapEntry(key: column, :value) in changed.entries) {
           await _addCategoriesOf(column, [value]);
           await _store.rows.setCell(row.id, column.id, value);
@@ -928,10 +978,53 @@ final class WorkbookService {
     CellValue? value,
   ) => _change(
     () => _store.transaction(() async {
+      await _refuseIfConstraintBroken(column, row, value);
       await _addCategoriesOf(column, [value]);
       await _store.rows.setCell(row.id, column.id, value);
     }),
   );
+
+  /// Throws a [ConstraintRefusalException] if [value] breaks, in [row], an
+  /// error-level constraint of [column] as it is stored.
+  Future<void> _refuseIfConstraintBroken(
+    ColumnDef column,
+    SheetRow row,
+    CellValue? value,
+  ) async {
+    // The copy of the caller is enough to tell that the column refuses
+    // nothing, which is the usual case.
+    if (!column.constraints.refusesAnything) return;
+    final stored = await _storedColumn(column);
+    _refuseBrokenConstraint(
+      stored,
+      row,
+      value,
+      stored.constraints.refusesDuplicates
+          ? await _store.rows.getRows(stored.sheetId)
+          : const [],
+    );
+  }
+
+  /// [sheetRows] are needed only to refuse duplicates.
+  static void _refuseBrokenConstraint(
+    ColumnDef column,
+    SheetRow row,
+    CellValue? value,
+    List<SheetRow> sheetRows,
+  ) {
+    final violation = constraintRefusingValue(
+      column,
+      row,
+      value,
+      sheetRows: sheetRows,
+    );
+    if (violation != null) {
+      throw ConstraintRefusalException(
+        row.withCell(column.id, value),
+        violation,
+      );
+    }
+  }
 
   static String _nextSheetName(List<Sheet> existing) {
     final names = {for (final sheet in existing) sheet.name};

@@ -122,7 +122,6 @@ class _CalendarViewState extends ConsumerState<CalendarView> {
     final periodState = ref.read(calendarPeriodProvider(sheet.id).notifier);
     final columns = ref.watch(visibleColumnsProvider(sheet.id));
     final selection = ref.watch(selectionProvider);
-    final service = ref.read(workbookServiceProvider);
     final titleColumn = titleColumnOf(columns, keyColumn);
 
     final items = <CalendarItem>[];
@@ -189,10 +188,14 @@ class _CalendarViewState extends ConsumerState<CalendarView> {
       if (spot == null) return;
       final typedTitle = titleColumn?.type == ColumnType.text;
       final text = title.trim();
-      final created = await service.addRowWith(sheet.id, {
-        keyColumn.id: newRowValue(keyColumn, spot.day, spot.time),
-        if (typedTitle && text.isNotEmpty) titleColumn!.id: TextValue(text),
-      });
+      final created = await ref.read(pendingSavesProvider.notifier).addRowWith(
+        sheet.id,
+        {
+          keyColumn.id: newRowValue(keyColumn, spot.day, spot.time),
+          if (typedTitle && text.isNotEmpty) titleColumn!.id: TextValue(text),
+        },
+      );
+      if (created == null) return;
       // As a new card of the kanban: its other values can be completed in the
       // edit bar.
       ref

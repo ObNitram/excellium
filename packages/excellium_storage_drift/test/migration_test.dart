@@ -138,7 +138,7 @@ CREATE INDEX rows_by_sheet ON "rows" (sheet_id, position);
 
 void main() {
   test('une base en version 8 ramenée à 7 par une version plus ancienne de '
-      'l\'application s\'ouvre, et repasse en version 8', () async {
+      'l\'application s\'ouvre, et passe à la dernière version', () async {
     final raw = sqlite3.openInMemory()..execute(_schemaV8LoweredTo7);
     expect(raw.select('PRAGMA user_version').single.values.single, 7);
     final store = DriftStore(NativeDatabase.opened(raw));
@@ -155,7 +155,7 @@ void main() {
       ),
       hasLength(1),
     );
-    expect(raw.select('PRAGMA user_version').single.values.single, 8);
+    expect(raw.select('PRAGMA user_version').single.values.single, 9);
   });
 
   test('une base ouverte en dernier par une version plus récente de '
@@ -166,7 +166,7 @@ void main() {
     final file = File('${directory.path}/excellium.sqlite');
     sqlite3.open(file.path)
       ..execute(_schemaV8LoweredTo7)
-      ..execute('PRAGMA user_version = 9')
+      ..execute('PRAGMA user_version = 10')
       ..close();
 
     // Like the application, which opens its database in a background isolate.
@@ -175,15 +175,15 @@ void main() {
       store.open(),
       throwsA(
         isA<StoreFromNewerVersionException>()
-            .having((error) => error.storedVersion, 'storedVersion', 9)
-            .having((error) => error.supportedVersion, 'supportedVersion', 8),
+            .having((error) => error.storedVersion, 'storedVersion', 10)
+            .having((error) => error.supportedVersion, 'supportedVersion', 9),
       ),
     );
     await store.close();
 
     final raw = sqlite3.open(file.path);
     addTearDown(raw.close);
-    expect(raw.select('PRAGMA user_version').single.values.single, 9);
+    expect(raw.select('PRAGMA user_version').single.values.single, 10);
     expect(raw.select('SELECT id FROM "rows"'), hasLength(2));
   });
 
@@ -208,7 +208,7 @@ void main() {
       ),
       hasLength(1),
     );
-    expect(raw.select('PRAGMA user_version').single.values.single, 8);
+    expect(raw.select('PRAGMA user_version').single.values.single, 9);
   });
 
   test('une base en version 6 reçoit de quoi garder l\'unité des colonnes '
@@ -238,7 +238,7 @@ void main() {
     final quantity = (await store.columns.getColumns(sheet.id)).single;
     expect(quantity.type, ColumnType.quantity);
     expect(quantity.quantityUnit, QuantityUnit.kilometer);
-    expect(raw.select('PRAGMA user_version').single.values.single, 8);
+    expect(raw.select('PRAGMA user_version').single.values.single, 9);
   });
 
   test('une base en version 5 reçoit de quoi garder le choix de '
@@ -260,7 +260,7 @@ void main() {
     const choice = AssistantChoice(modelId: 'claude-opus-5-5', effort: 'high');
     await store.assistantChoice.saveChoice(choice);
     expect(await store.assistantChoice.getChoice(), choice);
-    expect(raw.select('PRAGMA user_version').single.values.single, 8);
+    expect(raw.select('PRAGMA user_version').single.values.single, 9);
   });
 
   test('une base en version 4 déclare sur chaque colonne les catégories que '
@@ -285,7 +285,7 @@ void main() {
       (await store.assistantConversations.getConversations()).single.title,
       'Titre',
     );
-    expect(raw.select('PRAGMA user_version').single.values.single, 8);
+    expect(raw.select('PRAGMA user_version').single.values.single, 9);
   });
 
   test('une base en version 3 reçoit de quoi garder les conversations, sans '

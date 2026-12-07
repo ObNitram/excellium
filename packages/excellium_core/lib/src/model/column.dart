@@ -1,6 +1,7 @@
 import 'package:collection/collection.dart';
 import 'package:meta/meta.dart';
 
+import 'column_constraints.dart';
 import 'ids.dart';
 import 'quantity_unit.dart';
 import 'style.dart';
@@ -96,6 +97,7 @@ final class ColumnDef {
     this.formula = '',
     this.groupCalc = '',
     this.calcCells = const {},
+    this.constraints = ColumnConstraints.none,
   });
 
   static const double defaultWidth = 120;
@@ -137,6 +139,8 @@ final class ColumnDef {
   /// convention as [groupCalc], but evaluated on the whole table.
   final Map<int, String> calcCells;
 
+  final ColumnConstraints constraints;
+
   String get letter => columnLetter(position);
 
   String get label => name.trim().isEmpty ? letter : name.trim();
@@ -154,6 +158,7 @@ final class ColumnDef {
     String? formula,
     String? groupCalc,
     Map<int, String>? calcCells,
+    ColumnConstraints? constraints,
   }) => ColumnDef(
     id: id,
     sheetId: sheetId,
@@ -168,6 +173,7 @@ final class ColumnDef {
     formula: formula ?? this.formula,
     groupCalc: groupCalc ?? this.groupCalc,
     calcCells: calcCells ?? this.calcCells,
+    constraints: constraints ?? this.constraints,
   );
 
   @override
@@ -184,6 +190,7 @@ final class ColumnDef {
       other.style == style &&
       other.formula == formula &&
       other.groupCalc == groupCalc &&
+      other.constraints == constraints &&
       const MapEquality<int, String>().equals(other.calcCells, calcCells) &&
       const ListEquality<String>().equals(other.options, options);
 
@@ -200,6 +207,7 @@ final class ColumnDef {
     style,
     formula,
     groupCalc,
+    constraints,
     const MapEquality<int, String>().hash(calcCells),
     const ListEquality<String>().hash(options),
   );

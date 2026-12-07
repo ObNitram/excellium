@@ -112,7 +112,10 @@ class KanbanBoard extends ConsumerWidget {
         if (typedTitle && text.isNotEmpty) titleColumn!.id: TextValue(text),
       };
       if (values.isEmpty) return;
-      final created = await service.addRowWith(sheet.id, values);
+      final created = await ref
+          .read(pendingSavesProvider.notifier)
+          .addRowWith(sheet.id, values);
+      if (created == null) return;
       // The created card gets selected: its other values can be completed in
       // the edit bar.
       if (titleColumn != null) {

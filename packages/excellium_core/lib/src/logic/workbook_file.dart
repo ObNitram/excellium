@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import '../model/cell_value.dart';
 import '../model/column.dart';
+import '../model/column_constraints.dart';
 import '../model/ids.dart';
 import '../model/quantity_unit.dart';
 import '../model/query.dart';
@@ -167,7 +168,23 @@ Map<String, Object?> _encodeColumn(ColumnDef column) => {
     'calcCells': {
       for (final entry in column.calcCells.entries) '${entry.key}': entry.value,
     },
+  if (!column.constraints.isEmpty)
+    'constraints': _encodeConstraints(column.constraints),
 };
+
+/// `{"notEmpty": "error", "minimum": {"value": {…}, "severity": "warning"}}`
+Map<String, Object?> _encodeConstraints(ColumnConstraints constraints) => {
+  if (constraints.notEmpty case final severity?) 'notEmpty': severity.name,
+  if (constraints.unique case final severity?) 'unique': severity.name,
+  if (constraints.minimum case final bound?) 'minimum': ?_encodeBound(bound),
+  if (constraints.maximum case final bound?) 'maximum': ?_encodeBound(bound),
+};
+
+Map<String, Object?>? _encodeBound(ConstraintBound bound) =>
+    switch (_encodeValue(bound.value)) {
+      final value? => {'value': value, 'severity': bound.severity.name},
+      null => null,
+    };
 
 Map<String, Object?> _encodeRow(SheetRow row, _ByColumn byColumn) {
   final cells = {
@@ -353,6 +370,29 @@ ColumnDef? _decodeColumn(
           if (int.tryParse(entry.key) case final index? when index >= 0)
             if (entry.value case final String content) index: content,
     },
+    constraints: _decodeConstraints(map['constraints']).keptOnBecoming(type),
+  );
+}
+
+/// A constraint that does not read is left out.
+ColumnConstraints _decodeConstraints(Object? source) {
+  if (source is! Map<String, Object?>) return ColumnConstraints.none;
+  ConstraintSeverity? severity(Object? name) =>
+      ConstraintSeverity.values.asNameMap()[name];
+  ConstraintBound? bound(Object? source) {
+    if (source is! Map<String, Object?>) return null;
+    final value = _decodeValue(source['value']);
+    final level = severity(source['severity']);
+    return value == null || level == null
+        ? null
+        : ConstraintBound(value, level);
+  }
+
+  return ColumnConstraints(
+    notEmpty: severity(source['notEmpty']),
+    unique: severity(source['unique']),
+    minimum: bound(source['minimum']),
+    maximum: bound(source['maximum']),
   );
 }
 

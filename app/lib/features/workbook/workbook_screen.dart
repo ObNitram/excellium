@@ -17,8 +17,11 @@ import 'package:excellium_core/excellium_core.dart';
 import '../assistant/assistant_chat.dart';
 import '../assistant/assistant_panel.dart';
 import '../calendar/calendar_view.dart';
+import '../constraints/constraint_text.dart';
+import '../constraints/constraint_violations_button.dart';
 import '../timeline/timeline_view.dart';
 import '../editing/edit_bar.dart';
+import '../grid/grid_providers.dart';
 import '../grid/sheet_grid.dart';
 import '../kanban/kanban_board.dart';
 import '../schema/schema_diagram.dart';
@@ -47,8 +50,33 @@ class _WorkbookScreenState extends ConsumerState<WorkbookScreen> {
     );
   }
 
+  /// The edit bar explains a refusal of the selected cell; a card dragged in a
+  /// kanban, or a row created in a calendar, gets a message at the bottom.
+  void _explainRefusal(ConstraintRefusalException? refusal) {
+    if (refusal == null) return;
+    final cell = ref.read(selectedCellProvider);
+    final isSelectedCell =
+        cell != null &&
+        cell.row.id == refusal.row.id &&
+        cell.column.id == refusal.violation.column.id;
+    if (isSelectedCell) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          behavior: SnackBarBehavior.floating,
+          width: 520,
+          content: Text(constraintRefusalText(refusal.violation)),
+        ),
+      );
+  }
+
   @override
   Widget build(BuildContext context) {
+    ref.listen(
+      refusedCellWriteProvider,
+      (_, refusal) => _explainRefusal(refusal),
+    );
     final sheets = ref.watch(sheetsProvider);
     final active = ref.watch(activeSheetProvider);
 
@@ -288,6 +316,8 @@ class _TitleBar extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 8),
+          const ConstraintViolationsButton(),
+          const SizedBox(width: 4),
           _SchemaButton(showsLabel: !isNarrow),
           const SizedBox(width: 6),
           _AssistantButton(showsLabel: !isNarrow),

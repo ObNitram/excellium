@@ -19,9 +19,11 @@ import '../columns/column_buttons.dart';
 import '../columns/delete_category.dart';
 import '../columns/quantity_unit_editor.dart';
 import '../columns/rename_category.dart';
+import '../constraints/constraint_mark.dart';
+import '../constraints/constraint_text.dart';
 import '../grid/grid_providers.dart';
-import '../grid/quantity_unit_ui.dart';
 import 'calc_editor.dart';
+import 'cell_input_error_text.dart';
 import 'cell_entry.dart';
 import 'event_editor.dart';
 import 'reference_picker.dart';
@@ -193,12 +195,21 @@ class _EditBarState extends ConsumerState<EditBar> {
               trailing: cell.column.type == ColumnType.formula
                   // A computed cell cannot be emptied.
                   ? null
-                  : IconBtn(
-                      tooltip: 'Vider la cellule',
-                      icon: AppIcons.close,
-                      onPressed: () => ref
-                          .read(pendingSavesProvider.notifier)
-                          .save(cell.row, {cell.column: null}),
+                  : Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        CellConstraintStatus(
+                          row: cell.row,
+                          column: cell.column,
+                        ),
+                        IconBtn(
+                          tooltip: 'Vider la cellule',
+                          icon: AppIcons.close,
+                          onPressed: () => ref
+                              .read(pendingSavesProvider.notifier)
+                              .save(cell.row, {cell.column: null}),
+                        ),
+                      ],
                     ),
               child: _editor(cell, error),
             ),
@@ -223,7 +234,7 @@ class _EditBarState extends ConsumerState<EditBar> {
                     const SizedBox(width: 6),
                     Flexible(
                       child: Text(
-                        _message(error, cell.column.quantityUnit),
+                        _refusalMessage(error, cell.column.quantityUnit),
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
@@ -266,7 +277,7 @@ class _EditBarState extends ConsumerState<EditBar> {
         .enterText(cell.row, cell.column, typed);
   }
 
-  Widget _editor(SelectedCell cell, CellInputError? error) {
+  Widget _editor(SelectedCell cell, CellEntryRefusal? error) {
     final pendingSaves = ref.read(pendingSavesProvider.notifier);
     final value = cell.row[cell.column.id];
     switch (cell.column.type) {
@@ -446,7 +457,7 @@ class _EditBarState extends ConsumerState<EditBar> {
 
   Widget _textField(
     SelectedCell cell,
-    CellInputError? error, {
+    CellEntryRefusal? error, {
     Widget? suffix,
   }) {
     final type = cell.column.type;
@@ -601,41 +612,16 @@ class _EditBarState extends ConsumerState<EditBar> {
     _ => '',
   };
 
-  static String _message(CellInputError error, QuantityUnit? quantityUnit) =>
-      switch ((error, quantityUnit)) {
-        (CellInputError.notANumber, _) || (CellInputError.notAQuantity, null) =>
-          'Saisissez un nombre, par exemple 12,5.',
-        (CellInputError.notAQuantity, final unit?)
-            when !unit.convertsTo(unit.anotherOfItsDimension) =>
-          'Saisissez un nombre de ${unit.symbol}, par exemple 12.',
-        (CellInputError.notAQuantity, final unit?) =>
-          'Saisissez un nombre, seul ou suivi d\'une unité '
-              '${unit.dimension.unitOfPhrase}, par exemple 12,5 ou '
-              '3 ${unit.anotherOfItsDimension.symbol}.',
-        (CellInputError.unitOfAnotherDimension, final unit?) =>
-          'Cette unité n\'est pas une unité ${unit.dimension.unitOfPhrase} : '
-              'la colonne est en ${unit.symbol}.',
-        (CellInputError.unconvertibleUnit, final unit?) =>
-          'Les unités ${unit.dimension.unitOfPhrase} ne se convertissent pas '
-              'entre elles : saisissez le nombre de ${unit.symbol} seul.',
-        (CellInputError.unitOfAnotherDimension, null) ||
-        (CellInputError.unconvertibleUnit, null) ||
-        (CellInputError.quantityUnitNotChosen, _) =>
-          'La colonne n\'a pas encore d\'unité : choisissez-la, ou saisissez '
-              'le nombre seul.',
-        (CellInputError.notADate, _) =>
-          'Saisissez une date, par exemple 04/12/2026.',
-        (CellInputError.notAnEvent, _) =>
-          'Saisissez un jour, deux jours ou des heures, par exemple '
-              '04/12/2026 – 06/12/2026 ou 04/12/2026 9:00 – 11:30.',
-        (CellInputError.eventEndsBeforeStart, _) =>
-          'La fin de l\'événement précède son début.',
-        (CellInputError.notADuration, _) =>
-          'Saisissez une durée, par exemple 1 j 2 h 30 min, 90 min ou 1:30.',
-        (CellInputError.notABoolean, _) => 'Saisissez vrai ou faux.',
-        (CellInputError.notTypable, _) =>
-          'Ce type ne se saisit pas au clavier.',
-      };
+  static String _refusalMessage(
+    CellEntryRefusal refusal,
+    QuantityUnit? quantityUnit,
+  ) => switch (refusal) {
+    UnreadableCellInput(:final error) => cellInputErrorText(
+      error,
+      quantityUnit,
+    ),
+    RefusedByConstraint(:final violation) => constraintRefusalText(violation),
+  };
 }
 
 class _Reference extends StatelessWidget {

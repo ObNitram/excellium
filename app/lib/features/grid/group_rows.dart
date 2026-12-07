@@ -6,7 +6,6 @@ import '../../app/theme.dart';
 import '../../shared/app_icons.dart';
 import '../../shared/app_ink_well.dart';
 import '../../shared/pixel_lines.dart';
-import '../../shared/providers.dart';
 import '../formulas/formula_text.dart';
 import '../views/view_providers.dart';
 import 'calc_cell_view.dart';
@@ -212,10 +211,10 @@ class GroupAddRow extends ConsumerWidget {
             final value = group.valueFor(column);
             if (value == null) return;
             final selection = ref.read(selectionProvider.notifier);
-            final created = await ref.read(workbookServiceProvider).addRowWith(
-              sheet.id,
-              {column.id: value},
-            );
+            final created = await ref
+                .read(pendingSavesProvider.notifier)
+                .addRowWith(sheet.id, {column.id: value});
+            if (created == null) return;
             final target = firstColumn;
             if (target != null) {
               selection.select(created.id, target.id, edit: true);

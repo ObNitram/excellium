@@ -170,6 +170,13 @@ abstract final class AppIcons {
   static const error = AppIconData(
     'M8 2.5a5.5 5.5 0 100 11 5.5 5.5 0 000-11zM8 5.2v3.3M8 10.8v.01',
   );
+
+  /// A shield with a check: the constraints of a column.
+  static const constraints = AppIconData(
+    'M8 2.2l5 1.9v3.8c0 3-2.1 5.1-5 5.9-2.9-.8-5-2.9-5-5.9V4.1zM5.9 8l1.5 '
+    '1.5 2.8-3',
+  );
+  static const warning = AppIconData('M8 2.5l5.8 10.5H2.2zM8 6.5v3M8 11.3v.01');
   static const assistant = AppIconData(
     'M7 2.5l1.3 3.7L12 7.5 8.3 8.8 7 12.5 5.7 8.8 2 7.5l3.7-1.3zM12.5 '
     '10.5v3M11 12h3',

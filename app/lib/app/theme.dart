@@ -45,6 +45,10 @@ abstract final class AppColors {
   static const fieldBorder = Color(0xFF7A828E);
   static const danger = Color(0xFFB3261E);
 
+  /// A value that breaks a warning-level constraint. Missing from the mockup:
+  /// an amber dark enough to read on white.
+  static const warning = Color(0xFFB45309);
+
   static const disabled = Color(0xFFA9AFB8);
 
   /// Thumb of the scrollbars of the table at rest; it takes [fieldBorder] while

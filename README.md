@@ -18,8 +18,8 @@ Le dépôt est un espace de travail Dart composé de sept paquets. Les dépendan
 
 ### Le cœur (`excellium_core`)
 
-- `model/` : `Sheet`, `ColumnDef`, `SheetRow`, `CellValue`, unités des colonnes Quantité (`QuantityUnit`), styles (`CellStyle`), critères de tri et de filtre, vues (`ViewSpec`, `SavedView`). Les cellules sont rattachées à l'identifiant de leur colonne, pas à sa lettre ni à sa position.
-- `logic/` : interprétation d'une saisie selon le type de colonne (`parseCellInput`), lecture et écriture d'une durée, communes aux cellules et aux formules (`parseDuration`, `durationText`), conversion lors d'un changement de type, tri et filtres (`applyRowQuery`), style effectif d'une cellule (`resolveStyle`), catégories d'une colonne, libellé et recherche des lignes référencées.
+- `model/` : `Sheet`, `ColumnDef`, `SheetRow`, `CellValue`, unités des colonnes Quantité (`QuantityUnit`), contraintes des colonnes (`ColumnConstraints`), styles (`CellStyle`), critères de tri et de filtre, vues (`ViewSpec`, `SavedView`). Les cellules sont rattachées à l'identifiant de leur colonne, pas à sa lettre ni à sa position.
+- `logic/` : interprétation d'une saisie selon le type de colonne (`parseCellInput`), lecture et écriture d'une durée, communes aux cellules et aux formules (`parseDuration`, `durationText`), conversion lors d'un changement de type, tri et filtres (`applyRowQuery`), style effectif d'une cellule (`resolveStyle`), catégories d'une colonne, libellé et recherche des lignes référencées, cellules qui enfreignent une contrainte et valeur refusée par une contrainte (`logic/constraints.dart`).
 - `logic/workbook_file.dart` : le format de fichier d'un classeur (voir « Fichiers »).
 - `logic/formulas.dart` : `SheetFormulas` relie colonnes et lignes au moteur de formules (colonnes Formule, dépendances entre elles, cases de calcul) ; `logic/grouping.dart` répartit les lignes en groupes, et donne la valeur d'une ligne qui passe d'un groupe à un autre (`valueInGroup`).
 - `ports/` : `SheetRepository`, `ColumnRepository`, `RowRepository`, `ViewRepository`, `AssistantConversationRepository` et `ExcelliumStore`. Ce sont les seules choses que le reste du code connaît du stockage. `ports/formula.dart` définit de même `FormulaEngine`, la seule chose connue du moteur de formules.
@@ -45,6 +45,9 @@ lib/
                        la case, sélection, lignes de groupe, volet des cases
                        de calcul
     columns/           en-tête de colonne, menu, filtre, renommage
+    constraints/       panneau des contraintes d'une colonne, marque des
+                       cellules en défaut, compteur de la barre de titre,
+                       textes des refus
     styling/           barre de style
     editing/           saisie de la cellule sélectionnée, barre d'édition,
                        choix d'une ligne référencée, éditeurs de formule et
@@ -198,7 +201,7 @@ Le modèle désigne les feuilles et les colonnes par leur identifiant, et les li
 |---|---|
 | Lire | `get_workbook_structure` (feuilles et colonnes), `read_rows` (cellules, valeurs des formules, libellés des références, cases de calcul ; au choix toutes les lignes ou seulement celles que la vue affiche ; 50 lignes par lecture, 500 si le modèle le demande, et de quoi lire la suite) |
 | Feuilles | `create_sheet`, `rename_sheet`, `delete_sheet` |
-| Colonnes | `add_column`, `rename_column`, `change_column_type`, `set_column_reference` (la feuille liée d'une colonne Référence, la relation 1 – n ou n – n et les colonnes de recherche), `set_column_unit` (l'unité d'une colonne Quantité), `delete_column`, `set_style` (toute la colonne ou certaines de ses cellules) |
+| Colonnes | `add_column`, `rename_column`, `change_column_type`, `set_column_reference` (la feuille liée d'une colonne Référence, la relation 1 – n ou n – n et les colonnes de recherche), `set_column_unit` (l'unité d'une colonne Quantité), `set_column_constraints` (les contraintes d'une colonne, voir « Contraintes »), `delete_column`, `set_style` (toute la colonne ou certaines de ses cellules) |
 | Lignes et cellules | `add_rows`, `set_cells`, `delete_rows` |
 | Formules | `list_formula_functions` (la syntaxe et les fonctions du moteur), `set_column_formula`, `set_calc_cell` |
 | Vue | `sort_rows`, `filter_rows`, `group_rows`, `clear_view`, `save_view` |
@@ -458,6 +461,26 @@ Une colonne Quantité range des nombres dans une unité qui est la sienne (`Colu
 
 Les unités sont décrites dans `excellium_core` (`model/quantity_unit.dart`) : grandeur, symbole, facteur (et décalage, pour les températures) vers l'unité de référence de la grandeur, autres symboles acceptés ; une unité de comptage n'a pas de facteur. Une unité s'ajoute à cette liste, avec son nom en français dans `app/lib/features/grid/quantity_unit_ui.dart`, où `isCommon` dit aussi si le panneau la montre sans déplier « Autres ». La base garde le nom de l'unité depuis la version 7 de son schéma.
 
+## Contraintes
+
+Une colonne peut imposer des règles à ses valeurs (`ColumnDef.constraints`). Elles se règlent dans son menu, « Contraintes », qui ouvre un panneau à côté du menu ; chaque changement est enregistré aussitôt et s'annule par Ctrl+Z.
+
+- **Obligatoire** : la cellule ne reste pas vide. Une ligne entièrement vide n'est pas encore remplie : elle n'est pas concernée, pour que les lignes vierges d'une feuille ne soient pas toutes signalées.
+- **Unique** : deux lignes n'ont pas la même valeur ; deux textes qui ne diffèrent que par leurs majuscules, ou par des espaces au début ou à la fin, sont la même valeur. Pas pour une colonne Booléen.
+- **Minimum** et **Maximum** : pour les colonnes Nombre, Pourcentage, Quantité (dans l'unité de la colonne), Date et Durée. La borne s'écrit comme une saisie dans la colonne (`0`, `3 km`, `01/01/2026`, `1 h 30`), et s'enregistre par Entrée ou en quittant le champ ; un champ vide la retire.
+- Une colonne Formule n'a pas de contrainte : ses valeurs sont calculées, jamais saisies.
+
+Chaque contrainte a son niveau :
+
+- **Avertissement** : la valeur est acceptée et signalée. La cellule porte un petit triangle orange dans son coin haut droit, dont l'infobulle dit ce qui ne va pas ; la barre d'édition montre le même signe, avec la même infobulle, quand la cellule est sélectionnée.
+- **Erreur** : la valeur est refusée quand elle est validée, comme un texte qui n'est pas une date dans une colonne Date. Entrée laisse le texte dans la case, encadrée en rouge, et la raison s'écrit sous la barre d'édition (« La colonne « Prix » n'accepte pas de valeur inférieure à 0. ») ; sélectionner une autre case abandonne la saisie. Une valeur choisie plutôt que tapée (calendrier, catégorie, case à cocher, « Vider la cellule ») est refusée de même ; une carte glissée dans le kanban, un événement déplacé dans le calendrier ou la chronologie, ou une ligne qu'ils créent, revient à sa place avec la raison dans un message en bas de l'écran. Seule la case écrite est vérifiée : remplir la première case d'une ligne neuve n'est pas refusé parce qu'une autre case obligatoire est encore vide, elle est signalée. Les valeurs déjà dans la colonne quand la contrainte est posée restent, signalées en rouge ; seules les saisies suivantes sont refusées. Les écritures de l'assistant suivent la même règle.
+
+En haut à droite, dans la barre de titre, un compteur indique combien de cellules de la feuille affichée sont en avertissement (triangle orange) et en erreur (rond rouge) ; il disparaît quand toutes respectent leurs contraintes. Un clic sélectionne la suivante, dans l'ordre de la grille, parmi les lignes et les colonnes que la vue affiche.
+
+Ce qui change la colonne garde ce qui a encore un sens : un changement de type retire les bornes qui ne s'appliquent plus (un nombre dans une colonne Date), et un changement d'unité qui convertit les valeurs convertit aussi les bornes. Les contraintes s'enregistrent dans la base (version 9 de son schéma) et dans le fichier `.excellium`, sur leur colonne : `"constraints": { "notEmpty": "error", "minimum": { "value": { "type": "number", "value": 0 }, "severity": "warning" } }`.
+
+L'assistant lit les contraintes avec `get_workbook_structure`, qui compte aussi les cellules en défaut de chaque feuille, et les règle avec `set_column_constraints`. Quand `set_cells` ou `add_rows` écrirait une valeur refusée, rien n'est écrit, et la raison lui est rendue.
+
 ## Durées
 
 Une colonne Durée, comme une formule, lit et affiche ses durées d'une seule façon (`logic/duration_text.dart`, dans `excellium_core`). Une durée est rangée à la microseconde, mais saisie et affichée à la seconde.
@@ -547,6 +570,7 @@ Fait :
 - barre de style, limitée aux réglages qui ont un sens pour le type : police (Inter, Liberation Serif, JetBrains Mono) et taille, gras, italique, souligné, couleur du texte, couleur de fond, bordure, alignement, retour à la ligne, format des nombres (décimales, €, pourcentage), booléen en case à cocher, interrupteur ou texte, pourcentage en valeur ou en barre de progression, durée partie par partie (jours, heures, minutes, secondes : masquée, affichée si non nulle, toujours affichée) ; par colonne ou par cellule ;
 - Σ écrit sous la colonne une case de calcul (somme, moyenne…) ;
 - colonnes Quantité : une unité par colonne, dans onze grandeurs, saisie dans n'importe quelle unité de la même grandeur et convertie (voir « Quantités ») ;
+- contraintes des colonnes (obligatoire, unique, minimum, maximum), chacune en avertissement (valeur signalée) ou en erreur (valeur refusée à la saisie), avec un compteur des cellules en défaut dans la barre de titre (voir « Contraintes ») ;
 - barre d'édition adaptée au type : texte, nombre, pourcentage, quantité (avec le bouton de son unité), date, événement (avec le panneau de ses jours et de ses heures), durée, catégories en pastilles (chacune avec sa corbeille pour la supprimer de la colonne), Vrai / Faux, recherche d'une ligne dans la feuille liée (avec choix des colonnes de recherche et relation 1 – n ou n – n) ;
 - saisie dans la case : un clic sur une cellule de texte, de nombre, de pourcentage, de date, d'événement ou de durée y fait apparaître son texte et le curseur, comme dans la maquette. Le texte est sélectionné (taper le remplace) et la barre d'édition montre la même saisie. Entrée valide et passe à la ligne suivante ; sélectionner autre chose valide aussi ; Échap abandonne. Une saisie refusée encadre la case en rouge ;
 - pour les autres cases, le clic donne la saisie à la barre d'édition : champ « Nouvelle catégorie », formule (le curseur se place à la fin), case de calcul ;

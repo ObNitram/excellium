@@ -205,7 +205,6 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
         for (final group in groups)
           group.key: groupName(ref, groupColumn, group),
     };
-    final service = ref.read(workbookServiceProvider);
     final rows = [
       for (final row in ref.watch(visibleRowsProvider(sheet.id)))
         if (!row.isEmpty) row,
@@ -262,7 +261,10 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
       final cells = cellsOfNewRow(title);
       // An empty row would not be shown.
       if (cells.isEmpty) return;
-      final created = await service.addRowWith(sheet.id, cells);
+      final created = await ref
+          .read(pendingSavesProvider.notifier)
+          .addRowWith(sheet.id, cells);
+      if (created == null) return;
       ref
           .read(selectionProvider.notifier)
           .select(created.id, (titleColumn ?? keyColumn).id);

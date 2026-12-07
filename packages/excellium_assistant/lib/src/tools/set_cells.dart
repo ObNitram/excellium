@@ -3,6 +3,7 @@ import 'package:excellium_core/excellium_core.dart';
 import '../assistant_tool.dart';
 import '../workbook_tool_context.dart';
 import 'cell_json.dart';
+import 'constraints_json.dart';
 
 AssistantTool setCells(WorkbookToolContext context) => AssistantTool(
   name: 'set_cells',
@@ -68,11 +69,22 @@ AssistantTool setCells(WorkbookToolContext context) => AssistantTool(
     }
     if (changes.isEmpty) throw const ToolRejection('"cells" is empty.');
 
-    await context.atomically(() async {
-      for (final change in changes) {
-        await context.service.setValue(change.row, change.column, change.value);
-      }
-    });
+    try {
+      await context.atomically(() async {
+        for (final change in changes) {
+          await context.service.setValue(
+            change.row,
+            change.column,
+            change.value,
+          );
+        }
+      });
+    } on ConstraintRefusalException catch (refusal) {
+      throw ToolRejection(
+        'Row ${refusal.row.position + 1}: '
+        '${constraintRefusalMessage(refusal.violation)} Nothing was changed.',
+      );
+    }
 
     return {'sheet_id': sheet.id.value, 'set_cell_count': changes.length};
   },

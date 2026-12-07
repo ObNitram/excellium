@@ -21,6 +21,7 @@ import 'tools/reorder_categories.dart';
 import 'tools/save_view.dart';
 import 'tools/set_calc_cell.dart';
 import 'tools/set_cells.dart';
+import 'tools/set_column_constraints.dart';
 import 'tools/set_column_formula.dart';
 import 'tools/set_column_reference.dart';
 import 'tools/set_column_unit.dart';
@@ -43,6 +44,7 @@ List<AssistantTool> workbookTools(WorkbookToolContext context) => [
   changeColumnType(context),
   setColumnReference(context),
   setColumnUnit(context),
+  setColumnConstraints(context),
   deleteColumn(context),
   addRows(context),
   setCells(context),
