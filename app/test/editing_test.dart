@@ -4,6 +4,7 @@ import 'package:excellium_app/features/editing/edit_bar.dart';
 import 'package:excellium_app/features/grid/grid_providers.dart';
 import 'package:excellium_app/features/styling/style_bar.dart';
 import 'package:excellium_app/features/views/view_providers.dart';
+import 'package:excellium_app/shared/app_icons.dart';
 import 'package:excellium_app/shared/name_field.dart';
 import 'package:excellium_app/shared/popover.dart';
 import 'package:excellium_app/shared/providers.dart';
@@ -1041,6 +1042,20 @@ void main() {
       expect(inPanel('Camille Martin'), findsOneWidget);
       expect(inPanel('Inès Moreau'), findsOneWidget);
       expect(inPanel('Hugo Petit'), findsNothing);
+    });
+
+    testWidgets('la loupe du champ de recherche garde sa taille', (
+      tester,
+    ) async {
+      await select(tester, 'I3');
+      await tester.tap(find.text('Rechercher dans Équipe'));
+      await tester.pumpAndSettle();
+
+      final magnifier = find.descendant(
+        of: find.widgetWithText(TextField, 'Rechercher une ligne'),
+        matching: find.byType(AppIcon),
+      );
+      expect(tester.getSize(magnifier), const Size.square(14));
     });
 
     testWidgets('la grille affiche le libellé de la ligne référencée', (

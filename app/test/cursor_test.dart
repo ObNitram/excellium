@@ -138,6 +138,36 @@ void main() {
     );
   }, variant: linux);
 
+  testWidgets('aides à la saisie des formules : boutons, listes et '
+      'suggestions', (tester) async {
+    await book.store.columns.addColumn(
+      book.tasks.id,
+      name: 'Reste',
+      type: ColumnType.formula,
+    );
+    await open(tester, select: 'J1');
+    await expectCursor(tester, find.byTooltip('Toutes les fonctions'), hand);
+    await expectCursor(tester, find.byTooltip('Toutes les colonnes'), hand);
+
+    tester.testTextInput.enterText('A');
+    await tester.pumpAndSettle();
+    await expectCursor(
+      tester,
+      find.descendant(
+        of: find.byKey(const Key('formula-suggestions')),
+        matching: find.text('Abs'),
+      ),
+      hand,
+    );
+
+    await click(tester, find.byTooltip('Toutes les fonctions'));
+    await expectCursor(tester, inPanel('Somme'), hand);
+    await closePanel(tester);
+
+    await click(tester, find.byTooltip('Toutes les colonnes'));
+    await expectCursor(tester, inPanel('Budget'), hand);
+  }, variant: linux);
+
   testWidgets('boîtes de dialogue et calendrier déroulant', (tester) async {
     await open(tester, select: 'A1');
     await click(tester, find.byTooltip('Options de la feuille Tâches'));

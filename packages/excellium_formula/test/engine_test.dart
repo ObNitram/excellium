@@ -382,6 +382,18 @@ void main() {
         'Abs',
       ]);
     });
+
+    test('chaque fonction d\'origine a une description et un exemple qui '
+        'l\'appelle', () {
+      for (final function in engine.functions) {
+        expect(function.description, isNotEmpty, reason: function.name);
+        expect(
+          function.example,
+          startsWith('${function.name}('),
+          reason: function.name,
+        );
+      }
+    });
   });
 }
 
