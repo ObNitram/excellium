@@ -312,7 +312,7 @@ void main() {
 
       await tester.tap(find.text('Aujourd\'hui'));
       await tester.pumpAndSettle();
-      final today = DateValue.fromDateTime(DateTime.now());
+      final today = DateValue.fromDateTime(testNow);
       expect(
         find.text(
           TimelinePeriodState.rangeOf((

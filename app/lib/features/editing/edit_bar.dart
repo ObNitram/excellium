@@ -371,7 +371,7 @@ class _EditBarState extends ConsumerState<EditBar> {
               onPressed: () => service.setValue(
                 cell.row,
                 cell.column,
-                DateValue.fromDateTime(DateTime.now()),
+                DateValue.fromDateTime(ref.read(clockProvider)()),
               ),
               child: const Text('Aujourd\'hui'),
             ),

@@ -51,17 +51,20 @@ void main() {
     }) async {
       await tester.runAsync(loadAppFonts);
       await tester.pumpWidget(
-        MaterialApp(
-          theme: buildTheme(),
-          home: Scaffold(
-            body: Center(
-              child: SizedBox(
-                width: DateCalendar.width,
-                child: DateCalendar(
-                  key: UniqueKey(),
-                  value: value,
-                  initial: initial,
-                  onChanged: picked.add,
+        ProviderScope(
+          overrides: [fixedClock],
+          child: MaterialApp(
+            theme: buildTheme(),
+            home: Scaffold(
+              body: Center(
+                child: SizedBox(
+                  width: DateCalendar.width,
+                  child: DateCalendar(
+                    key: UniqueKey(),
+                    value: value,
+                    initial: initial,
+                    onChanged: picked.add,
+                  ),
                 ),
               ),
             ),
@@ -155,17 +158,13 @@ void main() {
       await show(tester, value: DateValue(2020, 2, 2));
       await click(tester, inCalendar('Aujourd\'hui'));
       await click(tester, inCalendar('Effacer'));
-      expect(picked, [DateValue.fromDateTime(DateTime.now()), null]);
+      expect(picked, [DateValue.fromDateTime(testNow), null]);
     });
 
     testWidgets('sans valeur, s\'ouvre sur aujourd\'hui ; sinon sur le jour '
         'demandé', (tester) async {
-      final now = DateTime.now();
       await show(tester);
-      expect(
-        days(tester),
-        contains(DateTime.utc(now.year, now.month, now.day)),
-      );
+      expect(days(tester), contains(DateTime.utc(2026, 12, 7)));
 
       await show(
         tester,
@@ -188,8 +187,7 @@ void main() {
       }
 
       await show(tester);
-      final now = DateTime.now();
-      final today = DateTime.utc(now.year, now.month, now.day);
+      final today = DateTime.utc(2026, 12, 7);
       expect(frame(today).color, AppColors.fieldBorder);
 
       // The arrows start from today.
@@ -588,7 +586,7 @@ void main() {
       await click(tester, inCalendar('Aujourd\'hui'));
       expect(calendar, findsNothing);
       expect(panels, findsOne);
-      final today = DateValue.fromDateTime(DateTime.now());
+      final today = DateValue.fromDateTime(testNow);
       expect((await filter())?.from, today);
 
       // The other bound, from a day picked in the calendar.

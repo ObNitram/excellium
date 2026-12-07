@@ -40,12 +40,14 @@ void main() {
     bool runsInBrowser = false,
     String modelId = 'claude-opus-5-5',
     String? memory,
-    DateTime Function() clock = DateTime.now,
+    DateTime Function()? clock,
   }) {
     final engine = GenkitAnthropicAssistantEngine(
       runsInBrowser: runsInBrowser,
       createHttpClient: anthropic.createClient,
-      clock: clock,
+      // A fixed date, rather than that of the machine: the test does not
+      // depend on the day it runs.
+      clock: clock ?? () => DateTime(2026, 12, 7, 10),
     );
     return engine.startConversation(
       model: engine.models.firstWhere((model) => model.id == modelId),

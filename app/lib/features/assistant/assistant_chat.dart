@@ -488,7 +488,7 @@ class AssistantChat extends Notifier<AssistantChatState> {
             summary: AssistantConversationSummary(
               id: id,
               title: firstRequest.text.replaceAll(RegExp(r'\s+'), ' ').trim(),
-              lastMessageAt: DateTime.now(),
+              lastMessageAt: ref.read(clockProvider)(),
               modelId: model.id,
             ),
             transcript: encodeChatTranscript(state.entries),

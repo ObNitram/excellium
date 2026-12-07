@@ -21,6 +21,7 @@ void main() {
         storeProvider.overrideWithValue(book.store),
         formulaEngineProvider.overrideWithValue(ExcelliumFormulaEngine()),
         rowsReadAgainLater(book.store),
+        fixedClock,
       ],
     );
     rows = container.listen(rowsProvider(book.tasks.id), (_, _) {});

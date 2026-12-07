@@ -47,7 +47,7 @@ class TimelinePeriodState extends Notifier<TimelinePeriod> {
   @override
   TimelinePeriod build() => (
     scale: TimelineScale.weeks,
-    focus: DateValue.fromDateTime(DateTime.now()),
+    focus: DateValue.fromDateTime(ref.watch(clockProvider)()),
     scrolledColumns: 0,
   );
 
@@ -268,7 +268,7 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
           .select(created.id, (titleColumn ?? keyColumn).id);
     }
 
-    final today = DateValue.fromDateTime(DateTime.now());
+    final today = DateValue.fromDateTime(ref.watch(clockProvider)());
     final laneContext = _LaneContext(
       range: range,
       keyColumn: keyColumn,

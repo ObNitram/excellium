@@ -10,7 +10,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
-import 'support.dart' show barField, cellField, editReference;
+import 'support.dart' show barField, cellField, editReference, fixedClock;
 
 /// The interface is tested on the in-memory store: no screen depends on SQLite.
 void main() {
@@ -42,6 +42,7 @@ void main() {
         overrides: [
           storeProvider.overrideWithValue(store),
           formulaEngineProvider.overrideWithValue(ExcelliumFormulaEngine()),
+          fixedClock,
         ],
         child: const ExcelliumApp(),
       ),

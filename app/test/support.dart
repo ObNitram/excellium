@@ -210,7 +210,14 @@ Override rowsReadAgainLater(InMemoryStore store) =>
           ),
     );
 
-/// In a desktop window.
+/// Today in every test, whatever the day it runs: a test never depends on the
+/// date of the machine. A Monday.
+final DateTime testNow = DateTime(2026, 12, 7, 10);
+
+/// For the tests that build their own provider scope.
+final Override fixedClock = clockProvider.overrideWithValue(() => testNow);
+
+/// In a desktop window. [clock] defaults to [testNow].
 Future<ProviderContainer> pumpApp(
   WidgetTester tester,
   ExcelliumStore store, {
@@ -236,7 +243,7 @@ Future<ProviderContainer> pumpApp(
           apiKeyStore ?? InMemoryApiKeyStore(),
         ),
         savedAssistantChoiceProvider.overrideWithValue(savedAssistantChoice),
-        if (clock != null) clockProvider.overrideWithValue(clock),
+        clockProvider.overrideWithValue(clock ?? () => testNow),
         if (assistantEngine != null)
           assistantEngineProvider.overrideWithValue(assistantEngine),
         if (fileDialogs != null)

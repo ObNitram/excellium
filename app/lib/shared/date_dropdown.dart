@@ -1,5 +1,6 @@
 import 'package:excellium_core/excellium_core.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../app/theme.dart';
@@ -9,6 +10,7 @@ import 'controls.dart';
 import 'dates.dart';
 import 'pixel_lines.dart';
 import 'popover.dart';
+import 'providers.dart';
 
 /// Drops down a calendar below its button, like the date field of a browser
 /// (that of the mockup). Picking a day closes it.
@@ -62,7 +64,7 @@ class DateDropdown extends StatelessWidget {
 /// Keyboard: arrows move by a day or a week, Page Up and Page Down by a month
 /// (by a year with Shift), Home and End within the month, Enter or Space picks
 /// the day.
-class DateCalendar extends StatefulWidget {
+class DateCalendar extends ConsumerStatefulWidget {
   const DateCalendar({
     super.key,
     required this.value,
@@ -96,13 +98,14 @@ class DateCalendar extends StatefulWidget {
       _headerHeight + _bodyHeight + _footerHeight + 2 * _gap;
 
   @override
-  State<DateCalendar> createState() => _DateCalendarState();
+  ConsumerState<DateCalendar> createState() => _DateCalendarState();
 }
 
-class _DateCalendarState extends State<DateCalendar> {
+class _DateCalendarState extends ConsumerState<DateCalendar> {
   // Days are at midnight UTC, like those of DateValue, so that adding a day
   // does not depend on daylight saving time changes.
-  late final DateTime _today = DateValue.fromDateTime(DateTime.now()).date;
+  late final DateTime _today = DateValue.fromDateTime(ref.read(clockProvider)())
+      .date;
 
   late DateTime _keyboardDay = (widget.initial ?? widget.value)?.date ?? _today;
 

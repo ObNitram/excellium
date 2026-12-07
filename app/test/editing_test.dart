@@ -459,10 +459,7 @@ void main() {
     await tester.tap(find.text('Aujourd\'hui'));
     await tester.pumpAndSettle();
 
-    expect(
-      await book.cell(0, 'Échéance'),
-      DateValue.fromDateTime(DateTime.now()),
-    );
+    expect(await book.cell(0, 'Échéance'), DateValue.fromDateTime(testNow));
   });
 
   testWidgets('durée : plusieurs écritures sont comprises', (tester) async {

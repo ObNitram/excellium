@@ -74,6 +74,40 @@ void main() {
     expect(offenders, isEmpty, reason: offenders.join('\n'));
   });
 
+  /// The lines of the Dart files of [directory] that read the time of the
+  /// machine, comments aside.
+  List<String> readingsOfMachineTime(String directory, {String? except}) {
+    final reading = RegExp(r'DateTime\.(now|timestamp)\b');
+    final files = Directory(directory)
+        .listSync(recursive: true)
+        .whereType<File>()
+        .where((file) => file.path.endsWith('.dart'))
+        .where((file) => file.path != except);
+    return [
+      for (final file in files)
+        for (final (index, line) in file.readAsLinesSync().indexed)
+          if (reading.hasMatch(line.split('//').first))
+            '${file.path}:${index + 1}: ${line.trim()}',
+    ];
+  }
+
+  test('seul clockProvider lit l\'heure de la machine', () {
+    // The tests replace clockProvider with a fixed date: a screen that read
+    // the time itself would make them depend on the day they run.
+    const only = 'lib/shared/providers.dart';
+    // The guard does find the reading of clockProvider.
+    expect(readingsOfMachineTime('lib/shared'), [startsWith('$only:')]);
+    final offenders = readingsOfMachineTime('lib', except: only);
+    expect(offenders, isEmpty, reason: offenders.join('\n'));
+  });
+
+  test('les tests ne lisent jamais l\'heure de la machine', () {
+    // A test that compares with today passes one day and fails the next: it
+    // uses testNow, the date that pumpApp and fixedClock give.
+    final offenders = readingsOfMachineTime('test');
+    expect(offenders, isEmpty, reason: offenders.join('\n'));
+  });
+
   test('le garde-fou parcourt bien les fichiers de l\'application', () {
     final checked = Directory('lib')
         .listSync(recursive: true)

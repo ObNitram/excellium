@@ -4,6 +4,8 @@ import 'package:excellium_core/excellium_core.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'support.dart' show fixedClock, testNow;
+
 /// Thursday 3 December 2026 is the day of most cases.
 final thursday = DateValue(2026, 12, 3);
 
@@ -250,7 +252,7 @@ void main() {
     late ProviderContainer container;
     const sheetId = SheetId('s');
 
-    setUp(() => container = ProviderContainer());
+    setUp(() => container = ProviderContainer(overrides: [fixedClock]));
     tearDown(() => container.dispose());
 
     TimelinePeriod period() => container.read(timelinePeriodProvider(sheetId));
@@ -260,7 +262,7 @@ void main() {
 
     test('par semaine, autour d\'aujourd\'hui, au départ', () {
       expect(period().scale, TimelineScale.weeks);
-      expect(period().focus, DateValue.fromDateTime(DateTime.now()));
+      expect(period().focus, DateValue.fromDateTime(testNow));
     });
 
     test('la période montre un peu de ce qui précède le jour visé', () {

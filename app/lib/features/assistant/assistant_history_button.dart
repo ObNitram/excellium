@@ -11,6 +11,7 @@ import '../../shared/app_ink_well.dart';
 import '../../shared/confirm.dart';
 import '../../shared/controls.dart';
 import '../../shared/popover.dart';
+import '../../shared/providers.dart';
 import 'assistant_chat.dart';
 import 'assistant_history.dart';
 
@@ -34,7 +35,7 @@ class AssistantHistoryButton extends ConsumerWidget {
         onPressed: toggle,
       ),
       panelBuilder: (context, close) {
-        final now = DateTime.now();
+        final now = ref.read(clockProvider)();
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           mainAxisSize: MainAxisSize.min,

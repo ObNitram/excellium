@@ -9,7 +9,8 @@ final storeProvider = Provider<ExcelliumStore>(
   ),
 );
 
-/// Replaced in tests, which decide what time it is.
+/// The only reader of the time of the machine: the application reads the time
+/// here, and the tests replace it with a fixed date.
 final clockProvider = Provider<DateTime Function()>((ref) => DateTime.now);
 
 /// Provided at startup, like the store.
@@ -23,6 +24,10 @@ final workbookServiceProvider = Provider<WorkbookService>(
   (ref) => WorkbookService(
     ref.watch(storeProvider),
     formulaEngine: ref.watch(formulaEngineProvider),
+    history: UndoHistory(
+      ref.watch(storeProvider),
+      clock: ref.watch(clockProvider),
+    ),
   ),
 );
 

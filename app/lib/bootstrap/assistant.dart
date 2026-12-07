@@ -9,8 +9,8 @@ import '../features/assistant/api_key_store.dart';
 /// knows a concrete engine. To change the model provider or the framework that
 /// talks to it, change this function; the rest of the application only sees
 /// the [AssistantEngine] interface.
-AssistantEngine createAssistantEngine() =>
-    const GenkitAnthropicAssistantEngine(runsInBrowser: kIsWeb);
+AssistantEngine createAssistantEngine({required DateTime Function() clock}) =>
+    GenkitAnthropicAssistantEngine(runsInBrowser: kIsWeb, clock: clock);
 
 /// The keychain on macOS, the credential manager on Windows, the secret service
 /// (GNOME Keyring, KWallet) on Linux. A browser has no such place: the key is

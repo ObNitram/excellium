@@ -48,7 +48,9 @@ Future<void> main() async {
         formulaEngineProvider.overrideWithValue(createFormulaEngine()),
         fileDialogsProvider.overrideWithValue(const SystemFileDialogs()),
         linkOpenerProvider.overrideWithValue(const SystemLinkOpener()),
-        assistantEngineProvider.overrideWithValue(createAssistantEngine()),
+        assistantEngineProvider.overrideWith(
+          (ref) => createAssistantEngine(clock: ref.watch(clockProvider)),
+        ),
         apiKeyStoreProvider.overrideWithValue(const SystemApiKeyStore()),
         savedAssistantChoiceProvider.overrideWithValue(savedAssistantChoice),
       ],

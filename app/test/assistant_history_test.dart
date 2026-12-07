@@ -20,7 +20,13 @@ void main() {
   late Workbook book;
   late ScriptedAssistantEngine engine;
 
+  /// The conversations are sorted by the time of their last message: the time
+  /// moves on by a minute each time the application reads it.
+  var minutesElapsed = 0;
+  DateTime clockMovingOn() => testNow.add(Duration(minutes: minutesElapsed++));
+
   setUp(() async {
+    minutesElapsed = 0;
     book = await Workbook.create();
     engine = ScriptedAssistantEngine()
       ..reply = (turn) =>
@@ -35,6 +41,7 @@ void main() {
       book.store,
       assistantEngine: engine,
       apiKeyStore: InMemoryApiKeyStore('sk-ant-api03-clef-de-test'),
+      clock: clockMovingOn,
     );
     await tester.tap(find.text('Tâches'));
     await tester.pumpAndSettle();

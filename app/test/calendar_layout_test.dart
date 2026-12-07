@@ -7,6 +7,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'support.dart' show fixedClock, testNow;
+
 /// The week of Monday 30 November to Sunday 6 December 2026 is that of most
 /// cases.
 final monday = DateValue(2026, 11, 30);
@@ -435,7 +437,7 @@ void main() {
     late ProviderContainer container;
     const sheetId = SheetId('s');
 
-    setUp(() => container = ProviderContainer());
+    setUp(() => container = ProviderContainer(overrides: [fixedClock]));
     tearDown(() => container.dispose());
 
     CalendarPeriod period() => container.read(calendarPeriodProvider(sheetId));
@@ -443,7 +445,7 @@ void main() {
         container.read(calendarPeriodProvider(sheetId).notifier);
 
     test('le mois d\'aujourd\'hui, au départ', () {
-      final today = DateValue.fromDateTime(DateTime.now());
+      final today = DateValue.fromDateTime(testNow);
       expect(period().scale, CalendarScale.month);
       expect(period().day, today);
     });
@@ -465,7 +467,7 @@ void main() {
 
     test('d\'un mois à la semaine : celle d\'aujourd\'hui dans son mois, la '
         'première sinon', () {
-      final today = DateValue.fromDateTime(DateTime.now());
+      final today = DateValue.fromDateTime(testNow);
       state().show(DateTime(today.date.year, today.date.month));
       state().setScale(CalendarScale.week);
       expect(period(), (scale: CalendarScale.week, day: today));

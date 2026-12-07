@@ -61,6 +61,7 @@ void main() {
           overrides: [
             storeProvider.overrideWithValue(book.store),
             formulaEngineProvider.overrideWithValue(ExcelliumFormulaEngine()),
+            fixedClock,
           ],
           child: const ExcelliumApp(),
         ),
