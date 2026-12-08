@@ -338,8 +338,6 @@ class _ColumnTypeListState extends ConsumerState<ColumnTypeList> {
     if (type == ColumnType.formula) {
       if (widget.columns case [final column]) selection.selectColumn(column.id);
     }
-    // A reference is configured right after: the panel stays open.
-    if (type == ColumnType.reference) return;
     widget.close();
     widget.after?.call();
   }
@@ -382,11 +380,51 @@ class _ColumnTypeListState extends ConsumerState<ColumnTypeList> {
     style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
   );
 
+  /// What the columns are set to in the panel a type opens beside the list,
+  /// in the accent color once they share a setting, then the arrow of that
+  /// panel. The example of the type while the columns do not have it.
+  Widget _besidePanelTrailing({
+    required ColumnType type,
+    required String settingLabel,
+    required bool settingIsSharedAndChosen,
+    required bool isOpen,
+  }) {
+    final hasType = _sharedType == type;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (!hasType)
+          _hint(type)
+        else
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 120),
+            child: Text(
+              settingLabel,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: settingIsSharedAndChosen
+                    ? AppColors.accent
+                    : AppColors.textMuted,
+              ),
+            ),
+          ),
+        const SizedBox(width: 8),
+        AppIcon(
+          AppIcons.chevronRight,
+          size: 10,
+          color: isOpen || hasType ? AppColors.accent : AppColors.textMuted,
+        ),
+      ],
+    );
+  }
+
   /// Opens the units beside the list, rather than below the types: the
   /// picker is too tall to unfold there. The type changes only once a unit is
   /// picked.
   Widget _quantityItem() {
-    final isQuantity = _sharedType == ColumnType.quantity;
     final units = {for (final column in widget.columns) column.quantityUnit};
     return Popover(
       width: quantityUnitPanelWidth,
@@ -395,34 +433,14 @@ class _ColumnTypeListState extends ConsumerState<ColumnTypeList> {
         key: const Key('quantity-type-item'),
         icon: ColumnType.quantity.icon,
         label: ColumnType.quantity.label,
-        selected: isQuantity,
-        trailing: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (!isQuantity)
-              _hint(ColumnType.quantity)
-            else
-              Text(
-                units.length > 1
-                    ? 'Plusieurs unités'
-                    : units.single?.symbol ?? 'Choisir l\'unité',
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                  color: units.length == 1 && units.single != null
-                      ? AppColors.accent
-                      : AppColors.textMuted,
-                ),
-              ),
-            const SizedBox(width: 8),
-            AppIcon(
-              AppIcons.chevronRight,
-              size: 10,
-              color: isOpen || isQuantity
-                  ? AppColors.accent
-                  : AppColors.textMuted,
-            ),
-          ],
+        selected: _sharedType == ColumnType.quantity,
+        trailing: _besidePanelTrailing(
+          type: ColumnType.quantity,
+          settingLabel: units.length > 1
+              ? 'Plusieurs unités'
+              : units.single?.symbol ?? 'Choisir l\'unité',
+          settingIsSharedAndChosen: units.length == 1 && units.single != null,
+          isOpen: isOpen,
         ),
         onTap: toggle,
       ),
@@ -435,24 +453,61 @@ class _ColumnTypeListState extends ConsumerState<ColumnTypeList> {
     );
   }
 
+  /// Opens the linked sheet and the relation beside the list, as the units of
+  /// a quantity. The type changes only once a sheet is picked; both panels
+  /// then stay open, for the relation.
+  Widget _referenceItem() {
+    final targetSheetIds = {
+      for (final column in widget.columns) column.reference?.targetSheetId,
+    };
+    final sheetNames = {
+      for (final sheet in ref.watch(sheetsProvider).value ?? const <Sheet>[])
+        sheet.id: sheet.name,
+    };
+    return Popover(
+      width: referenceConfigPanelWidth,
+      opensBesideEnclosingPanel: true,
+      anchorBuilder: (context, toggle, isOpen) => PanelItem(
+        key: const Key('reference-type-item'),
+        icon: ColumnType.reference.icon,
+        label: ColumnType.reference.label,
+        selected: _sharedType == ColumnType.reference,
+        trailing: _besidePanelTrailing(
+          type: ColumnType.reference,
+          settingLabel: targetSheetIds.length > 1
+              ? 'Plusieurs feuilles'
+              : sheetNames[targetSheetIds.single] ?? 'Choisir la feuille',
+          settingIsSharedAndChosen:
+              targetSheetIds.length == 1 &&
+              sheetNames.containsKey(targetSheetIds.single),
+          isOpen: isOpen,
+        ),
+        onTap: toggle,
+      ),
+      panelBuilder: (context, _) => ReferenceConfigPanel(
+        columns: widget.columns,
+        beforeTypeChange: widget.before,
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     mainAxisSize: MainAxisSize.min,
     children: [
       for (final type in ColumnType.values)
-        if (type == ColumnType.quantity)
-          _quantityItem()
-        else
-          PanelItem(
+        switch (type) {
+          ColumnType.quantity => _quantityItem(),
+          ColumnType.reference => _referenceItem(),
+          _ => PanelItem(
             icon: type.icon,
             label: type.label,
             selected: type == _sharedType,
             trailing: type == _sharedType ? null : _hint(type),
             onTap: () => _choose(type),
           ),
-      if (_sharedType == ColumnType.reference)
-        ReferenceConfigEditor(columns: widget.columns),
+        },
     ],
   );
 }
@@ -602,15 +657,92 @@ class _SortButton extends StatelessWidget {
   }
 }
 
-class ReferenceConfigEditor extends ConsumerWidget {
-  const ReferenceConfigEditor({super.key, required this.columns});
+const double referenceConfigPanelWidth = 280;
+
+/// The linked sheet and the relation of [columns]. Those that are not all
+/// Reference columns yet become ones only once a sheet is picked, with the
+/// relation chosen before; until then, the relation is only remembered here.
+class ReferenceConfigPanel extends ConsumerStatefulWidget {
+  const ReferenceConfigPanel({
+    super.key,
+    required this.columns,
+    this.beforeTypeChange,
+  });
 
   /// The settings apply to all of them; what they share shows as picked.
   /// [columns] all belong to the same sheet.
   final List<ColumnDef> columns;
 
+  /// Called right before the columns become Reference columns.
+  final Future<void> Function()? beforeTypeChange;
+
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<ReferenceConfigPanel> createState() =>
+      _ReferenceConfigPanelState();
+}
+
+class _ReferenceConfigPanelState extends ConsumerState<ReferenceConfigPanel> {
+  /// The relation the columns get once they become Reference columns.
+  Cardinality? _cardinalityChosenBeforeTheType;
+
+  /// The columns as they are now: [widget.columns] may be those the panel was
+  /// opened with, before they became Reference columns.
+  List<ColumnDef> _currentColumns() {
+    final stored = {
+      for (final column
+          in ref.watch(columnsProvider(widget.columns.first.sheetId)).value ??
+              const <ColumnDef>[])
+        column.id: column,
+    };
+    return [for (final column in widget.columns) stored[column.id] ?? column];
+  }
+
+  Future<void> _pickSheet(
+    List<ColumnDef> columns,
+    SheetId targetSheetId,
+    Cardinality cardinality,
+  ) async {
+    if (columns.every((column) => column.type == ColumnType.reference)) {
+      await ref
+          .read(workbookServiceProvider)
+          .configureColumnsReference(
+            columns,
+            (current) => ReferenceConfig(
+              targetSheetId: targetSheetId,
+              cardinality: current.cardinality,
+            ),
+          );
+      return;
+    }
+    await widget.beforeTypeChange?.call();
+    if (!mounted) return;
+    await changeColumnsTypeAfterConfirmingLostValues(
+      context,
+      columns,
+      ColumnType.reference,
+      reference: ReferenceConfig(
+        targetSheetId: targetSheetId,
+        cardinality: cardinality,
+      ),
+    );
+  }
+
+  void _pickCardinality(List<ColumnDef> columns, Cardinality cardinality) {
+    if (columns.every((column) => column.type == ColumnType.reference)) {
+      ref
+          .read(workbookServiceProvider)
+          .configureColumnsReference(
+            columns,
+            (current) => current.copyWith(cardinality: cardinality),
+          );
+      return;
+    }
+    setState(() => _cardinalityChosenBeforeTheType = cardinality);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final columns = _currentColumns();
     final configs = [
       for (final column in columns) column.reference ?? const ReferenceConfig(),
     ];
@@ -618,77 +750,77 @@ class ReferenceConfigEditor extends ConsumerWidget {
     final sharedTargetSheetId = targetSheetIds.length == 1
         ? targetSheetIds.single
         : null;
-    final cardinality = configs.first.cardinality;
+    final allReference = columns.every(
+      (column) => column.type == ColumnType.reference,
+    );
+    final cardinality = allReference
+        ? configs.first.cardinality
+        : _cardinalityChosenBeforeTheType ?? configs.first.cardinality;
     final sheets = ref.watch(sheetsProvider).value ?? const [];
     final others = [
       for (final sheet in sheets)
         if (sheet.id != columns.first.sheetId) sheet,
     ];
-    final service = ref.read(workbookServiceProvider);
-    final many = cardinality == Cardinality.many;
 
     const label = TextStyle(
       fontSize: 12,
       fontWeight: FontWeight.w600,
       color: AppColors.textSubtle,
     );
-    return Container(
-      margin: const EdgeInsets.only(top: 4),
-      padding: const EdgeInsets.fromLTRB(10, 12, 10, 6),
-      decoration: const BoxDecoration(
-        border: Border(top: BorderSide(color: AppColors.gridLine)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const Text('Feuille liée', style: label),
-          const SizedBox(height: 6),
-          if (others.isEmpty)
-            const Text(
-              'Aucune autre feuille. Ajoutez un onglet pour créer une '
-              'relation.',
-              style: AppText.help,
-            ),
-          for (final (index, sheet) in others.indexed) ...[
-            if (index > 0) const SizedBox(height: 6),
-            _SheetChoice(
-              name: sheet.name,
-              selected: sheet.id == sharedTargetSheetId,
-              onTap: () => service.configureColumnsReference(
-                columns,
-                (current) => ReferenceConfig(
-                  targetSheetId: sheet.id,
-                  cardinality: current.cardinality,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        PanelTitle(
+          columns.length > 1 ? 'Liaison des colonnes' : 'Liaison de la colonne',
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(10, 0, 10, 6),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text('Feuille liée', style: label),
+              const SizedBox(height: 6),
+              if (others.isEmpty)
+                const Text(
+                  'Aucune autre feuille. Ajoutez un onglet pour créer une '
+                  'relation.',
+                  style: AppText.help,
                 ),
+              for (final (index, sheet) in others.indexed) ...[
+                if (index > 0) const SizedBox(height: 6),
+                _SheetChoice(
+                  name: sheet.name,
+                  selected: sheet.id == sharedTargetSheetId,
+                  onTap: () => _pickSheet(columns, sheet.id, cardinality),
+                ),
+              ],
+              const SizedBox(height: 12),
+              const Text('Relation', style: label),
+              const SizedBox(height: 6),
+              Segmented<Cardinality>(
+                expanded: true,
+                selected: cardinality,
+                onSelected: (value) => _pickCardinality(columns, value),
+                options: const [
+                  (value: Cardinality.one, label: '1 – n', icon: null),
+                  (value: Cardinality.many, label: 'n – n', icon: null),
+                ],
               ),
-            ),
-          ],
-          const SizedBox(height: 12),
-          const Text('Relation', style: label),
-          const SizedBox(height: 6),
-          Segmented<Cardinality>(
-            expanded: true,
-            selected: cardinality,
-            onSelected: (value) => service.configureColumnsReference(
-              columns,
-              (current) => current.copyWith(cardinality: value),
-            ),
-            options: const [
-              (value: Cardinality.one, label: '1 – n', icon: null),
-              (value: Cardinality.many, label: 'n – n', icon: null),
+              const SizedBox(height: 6),
+              Text(
+                cardinality == Cardinality.many
+                    ? 'Chaque cellule peut pointer vers plusieurs lignes de la '
+                          'feuille liée.'
+                    : 'Chaque cellule pointe vers une seule ligne de la '
+                          'feuille liée.',
+                style: AppText.help,
+              ),
             ],
           ),
-          const SizedBox(height: 6),
-          Text(
-            many
-                ? 'Chaque cellule peut pointer vers plusieurs lignes de la '
-                      'feuille liée.'
-                : 'Chaque cellule pointe vers une seule ligne de la feuille '
-                      'liée.',
-            style: AppText.help,
-          ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 }

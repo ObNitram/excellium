@@ -948,7 +948,16 @@ void main() {
       await openTasks(tester);
 
       await openColumnMenu(tester, 'Responsable');
-      await tester.tap(find.text('Type : Référence'));
+      await tester.tap(find.text('Type : Référence (Équipe)'));
+      await tester.pumpAndSettle();
+      final referenceItem = find.byKey(const Key('reference-type-item'));
+      await tester.ensureVisible(referenceItem);
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(of: referenceItem, matching: find.text('Équipe')),
+        findsOne,
+      );
+      await tester.tap(referenceItem);
       await tester.pumpAndSettle();
       await tester.ensureVisible(find.text('n – n'));
       await tester.pumpAndSettle();

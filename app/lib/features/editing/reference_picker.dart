@@ -33,13 +33,12 @@ class ReferencePicker extends ConsumerWidget {
     }
 
     final relation = Popover(
-      width: 280,
+      width: referenceConfigPanelWidth,
       anchorBuilder: (context, toggle, _) => TextButton(
         onPressed: toggle,
         child: const Text('Paramétrer la relation'),
       ),
-      panelBuilder: (context, close) =>
-          ReferenceConfigEditor(columns: [column]),
+      panelBuilder: (context, close) => ReferenceConfigPanel(columns: [column]),
     );
 
     if (target == null || targetSheet == null) {

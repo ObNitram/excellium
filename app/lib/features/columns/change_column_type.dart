@@ -13,18 +13,22 @@ import 'quantity_unit_editor.dart';
 /// left as they were. [columns] all belong to the same sheet.
 ///
 /// With [quantityUnit], they all end up Quantity columns in that unit, those
-/// that already were included (see [WorkbookService.changeColumnsType]).
+/// that already were included (see [WorkbookService.changeColumnsType]). With
+/// [reference], they all end up Reference columns linked as it says.
 Future<bool> changeColumnsTypeAfterConfirmingLostValues(
   BuildContext context,
   List<ColumnDef> columns,
   ColumnType type, {
   QuantityUnit? quantityUnit,
+  ReferenceConfig? reference,
 }) async {
   final changing = [
     for (final column in columns)
       if (column.type != type) column,
   ];
-  if (changing.isEmpty && quantityUnit == null) return true;
+  if (changing.isEmpty && quantityUnit == null && reference == null) {
+    return true;
+  }
   final container = ProviderScope.containerOf(context, listen: false);
   final service = container.read(workbookServiceProvider);
   // Read from the store rather than from the rows on screen: the sheet of a
@@ -33,7 +37,7 @@ Future<bool> changeColumnsTypeAfterConfirmingLostValues(
   final rows = await container
       .read(storeProvider)
       .rows
-      .getRows(changing.first.sheetId);
+      .getRows(columns.first.sheetId);
   // Over all the columns, those that already have the type included: "3 values
   // out of 6" counts the values that stay too.
   final lostValues = columns
@@ -65,7 +69,12 @@ Future<bool> changeColumnsTypeAfterConfirmingLostValues(
     );
     if (!confirmed) return false;
   }
-  await service.changeColumnsType(columns, type, quantityUnit: quantityUnit);
+  await service.changeColumnsType(
+    columns,
+    type,
+    quantityUnit: quantityUnit,
+    reference: reference,
+  );
   final sheetId = columns.first.sheetId;
   final view = container.read(viewSpecProvider(sheetId).notifier);
   for (final column in changing) {

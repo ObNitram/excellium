@@ -23,8 +23,8 @@ class _ColumnTypeDialog extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    // The column as it is now: picking Reference keeps the dialog open to
-    // choose the linked sheet, which the list then has to show.
+    // The column as it is now: the dialog stays open once the linked sheet of
+    // a Reference is picked, which the list then has to show.
     ColumnDef? column;
     for (final candidate
         in ref.watch(columnsProvider(sheetId)).value ?? const <ColumnDef>[]) {

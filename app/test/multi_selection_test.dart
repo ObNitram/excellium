@@ -506,8 +506,8 @@ void main() {
       expect((await book.column('Avancement')).type, ColumnType.percent);
     });
 
-    testWidgets('Type des colonnes : Référence, puis une feuille liée et une '
-        'relation pour toutes', (tester) async {
+    testWidgets('Type des colonnes : Référence, puis une relation et une '
+        'feuille liée pour toutes', (tester) async {
       for (final name in ['Lien 1', 'Lien 2']) {
         final added = await book.service.addColumn(book.tasks.id);
         await book.service.renameColumn(added, name);
@@ -520,10 +520,14 @@ void main() {
       await rightClick(tester, header('Lien 2'));
       await click(tester, typeSection);
       await tapInPanel(tester, 'Référence');
-      await tapInPanel(tester, 'Équipe');
+      expect(find.text('LIAISON DES COLONNES'), findsOne);
+      // The relation waits for the sheet: the columns are not references yet.
       await tapInPanel(tester, 'n – n');
+      expect((await book.column('Lien 1')).type, ColumnType.text);
+      await tapInPanel(tester, 'Équipe');
 
       for (final name in ['Lien 1', 'Lien 2']) {
+        expect((await book.column(name)).type, ColumnType.reference);
         final config = (await book.column(name)).reference;
         expect(config?.targetSheetId, book.team.id, reason: name);
         expect(config?.cardinality, Cardinality.many, reason: name);

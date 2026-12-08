@@ -739,11 +739,21 @@ class _Line extends StatelessWidget {
             ),
             // 8 px less than the intended gap: the button has its own padding.
             const SizedBox(width: 2),
-            ColumnTypeButton(
-              key: const Key('edit-type'),
-              column: column,
-              before: beforeType,
-              after: afterType,
+            ConstrainedBox(
+              // In a narrow window, the name of the linked sheet is cut
+              // rather than the editor of references, which keeps a minimum
+              // width.
+              constraints: BoxConstraints(
+                maxWidth: column.type == ColumnType.reference
+                    ? (box.maxWidth / 4.5).clamp(120, 240)
+                    : double.infinity,
+              ),
+              child: ColumnTypeButton(
+                key: const Key('edit-type'),
+                column: column,
+                before: beforeType,
+                after: afterType,
+              ),
             ),
             if (showsConstraints) ColumnConstraintsButton(column: column),
             const SizedBox(width: 2),

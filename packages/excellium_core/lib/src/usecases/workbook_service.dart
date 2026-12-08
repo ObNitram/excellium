@@ -1026,12 +1026,17 @@ final class WorkbookService {
   /// With [quantityUnit], the columns become Quantity columns in that unit
   /// rather than in that of [unitOnBecomingQuantity], and those that already
   /// are get it as by [setQuantityUnit].
+  ///
+  /// With [reference], the columns become Reference columns linked as it says,
+  /// and those that already are get it as by [configureColumnsReference].
   Future<void> changeColumnsType(
     Iterable<ColumnDef> columns,
     ColumnType type, {
     QuantityUnit? quantityUnit,
+    ReferenceConfig? reference,
   }) {
     assert(quantityUnit == null || type == ColumnType.quantity);
+    assert(reference == null || type == ColumnType.reference);
     return _change(
       switch (columns.toList()) {
         [final column] => 'Type de la colonne « ${column.label} »',
@@ -1046,11 +1051,23 @@ final class WorkbookService {
             if (quantityUnit != null) {
               await setQuantityUnit(column, quantityUnit);
             }
+            if (reference != null) {
+              await _updateColumn(
+                column,
+                (current) => current.copyWith(reference: reference),
+              );
+            }
             continue;
           }
           final rows = rowsBySheet[column.sheetId] ??= await _store.rows
               .getRows(column.sheetId);
-          await _convertColumn(column, type, rows, quantityUnit: quantityUnit);
+          await _convertColumn(
+            column,
+            type,
+            rows,
+            quantityUnit: quantityUnit,
+            reference: reference,
+          );
         }
       }),
     );
@@ -1082,6 +1099,7 @@ final class WorkbookService {
     ColumnType type,
     List<SheetRow> rows, {
     QuantityUnit? quantityUnit,
+    ReferenceConfig? reference,
   }) async {
     final stored = await _storedColumn(column);
     final sourceUnit = stored.type == ColumnType.quantity
@@ -1098,7 +1116,7 @@ final class WorkbookService {
       (current) => current.copyWith(
         type: type,
         reference: type == ColumnType.reference
-            ? (current.reference ?? const ReferenceConfig())
+            ? (reference ?? current.reference ?? const ReferenceConfig())
             : null,
         clearReference: type != ColumnType.reference,
         quantityUnit: targetUnit,

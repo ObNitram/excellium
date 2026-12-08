@@ -412,16 +412,26 @@ void main() {
       expect(editable(tester, cellField('A1')).focusNode.hasFocus, isTrue);
     }, variant: linux);
 
-    testWidgets('une référence se paramètre aussitôt, liste ouverte', (
+    testWidgets('une référence devient telle en choisissant sa feuille, '
+        'dans un panneau à côté de la liste, qui reste ouverte', (
       tester,
     ) async {
       await open(tester, select: 'A1');
       await click(tester, typeButton);
       await click(tester, inPanel('Référence'));
+      expect(panel, findsNWidgets(2));
+      final types = tester.getRect(panel.first);
+      final reference = tester.getRect(panel.last);
+      expect(reference.left, greaterThan(types.right));
+      expect((await book.column('Tâche')).type, ColumnType.text);
+
+      await click(tester, inPanel('Équipe'));
       await click(tester, find.text('Changer le type'));
-      expect((await book.column('Tâche')).type, ColumnType.reference);
-      expect(panel, findsOne);
-      expect(inPanel('Équipe'), findsWidgets);
+      final column = await book.column('Tâche');
+      expect(column.type, ColumnType.reference);
+      expect(column.reference?.targetSheetId, book.team.id);
+      expect(panel, findsNWidgets(2));
+      expect(inBar('Référence (Équipe)'), findsOne);
     }, variant: linux);
 
     testWidgets('une formule sélectionne la colonne pour l\'écrire', (

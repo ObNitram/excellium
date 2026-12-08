@@ -2,6 +2,7 @@ import 'package:excellium_core/excellium_core.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../shared/app_icons.dart';
+import '../workbook/workbook_providers.dart';
 import 'grid_providers.dart';
 
 extension ColumnTypeUi on ColumnType {
@@ -72,22 +73,29 @@ extension ColumnTypeUi on ColumnType {
   };
 }
 
-/// "Quantité (km)" for a Quantity column whose unit is chosen, "Formule
+/// "Quantité (km)" for a Quantity column whose unit is chosen, "Référence
+/// (Contacts)" for a Reference column linked to [linkedSheetName], "Formule
 /// (Durée)" for a Formula column whose formula gives [formulaUnit]; otherwise
 /// the label of its type.
-String columnTypeLabel(ColumnDef column, {FormulaUnit? formulaUnit}) =>
-    switch (column) {
-      ColumnDef(type: ColumnType.quantity, quantityUnit: final unit?) =>
-        quantityTypeLabel(unit),
-      ColumnDef(type: ColumnType.formula) when formulaUnit != null =>
-        '${ColumnType.formula.label} (${formulaUnitLabel(formulaUnit)})',
-      _ => column.type.label,
-    };
+String columnTypeLabel(
+  ColumnDef column, {
+  FormulaUnit? formulaUnit,
+  String? linkedSheetName,
+}) => switch (column) {
+  ColumnDef(type: ColumnType.quantity, quantityUnit: final unit?) =>
+    quantityTypeLabel(unit),
+  ColumnDef(type: ColumnType.reference) when linkedSheetName != null =>
+    '${ColumnType.reference.label} ($linkedSheetName)',
+  ColumnDef(type: ColumnType.formula) when formulaUnit != null =>
+    '${ColumnType.formula.label} (${formulaUnitLabel(formulaUnit)})',
+  _ => column.type.label,
+};
 
 String quantityTypeLabel(QuantityUnit unit) =>
     '${ColumnType.quantity.label} (${unit.symbol})';
 
-/// [columnTypeLabel], with what a Formula column gives as its formula is now.
+/// [columnTypeLabel], with what a Formula column gives as its formula is now,
+/// and the name a linked sheet has now.
 String watchedColumnTypeLabel(WidgetRef ref, ColumnDef column) =>
     columnTypeLabel(
       column,
@@ -99,6 +107,21 @@ String watchedColumnTypeLabel(WidgetRef ref, ColumnDef column) =>
               )),
             )
           : null,
+      linkedSheetName: switch (column) {
+        ColumnDef(
+          type: ColumnType.reference,
+          reference: ReferenceConfig(:final targetSheetId?),
+        ) =>
+          ref.watch(
+            sheetsProvider.select(
+              (sheets) => sheets.value
+                  ?.where((sheet) => sheet.id == targetSheetId)
+                  .firstOrNull
+                  ?.name,
+            ),
+          ),
+        _ => null,
+      },
     );
 
 /// Named as the column types that hold such values: "Durée".

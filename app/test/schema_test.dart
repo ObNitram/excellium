@@ -1236,8 +1236,8 @@ void main() {
       expect(inTable('Tâches', 'Texte'), findsOneWidget);
     });
 
-    testWidgets('choisir Référence garde la boîte ouverte pour lier la '
-        'colonne, et le lien apparaît', (tester) async {
+    testWidgets('choisir Référence ouvre la liaison à côté, la colonne le '
+        'devient avec sa feuille liée, et le lien apparaît', (tester) async {
       await open(tester);
 
       await tester.tap(inTable('Équipe', 'Texte').last);
@@ -1245,16 +1245,23 @@ void main() {
       expect(inDialog('Type de la colonne « Pôle »'), findsOneWidget);
       await tester.tap(inDialog('Référence'));
       await tester.pumpAndSettle();
-      await tester.tap(inDialog('Changer le type'));
+      expect(inPanel('Feuille liée'), findsOneWidget);
+      expect((await book.column('Pôle', book.team)).type, ColumnType.text);
+
+      await tester.tap(inPanel('n – n'));
+      await tester.pumpAndSettle();
+      await tester.tap(inPanel('Tâches'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Changer le type'));
       await tester.pumpAndSettle();
       expect(find.byType(AlertDialog), findsOneWidget);
-      expect(inDialog('Feuille liée'), findsOneWidget);
-      expect(inTable('Équipe', 'Référence (non liée)'), findsOneWidget);
+      expect(inPanel('Feuille liée'), findsOneWidget);
 
-      await tester.tap(inDialog('Tâches'));
+      // The panel covers the bottom of the dialog: a click on its title
+      // closes the panel alone.
+      await tester.tap(inDialog('Type de la colonne « Pôle »'));
       await tester.pumpAndSettle();
-      await tester.tap(inDialog('n – n'));
-      await tester.pumpAndSettle();
+      expect(inPanel('Feuille liée'), findsNothing);
       await tester.tap(inDialog('Fermer'));
       await tester.pumpAndSettle();
 
