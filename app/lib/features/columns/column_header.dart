@@ -126,6 +126,10 @@ class _ColumnHeaderState extends ConsumerState<ColumnHeader> {
               if (selection!.wholeColumnIds.contains(id)) id,
           }
         : {column.id};
+    final movedByDrag = ref.watch(
+      columnsMovedByDragProvider.select((ids) => ids.contains(column.id)),
+    );
+    final columnsMovedByDrag = ref.read(columnsMovedByDragProvider.notifier);
 
     return DragTarget<ColumnDrag>(
       onWillAcceptWithDetails: (details) =>
@@ -178,85 +182,102 @@ class _ColumnHeaderState extends ConsumerState<ColumnHeader> {
                                 movedIds: draggedColumnIds,
                               ),
                               axis: Axis.horizontal,
-                              onDragStarted: () => GridDragAutoScroll.follow(
-                                context,
-                                Axis.horizontal,
-                              ),
+                              onDragStarted: () {
+                                columnsMovedByDrag.start(draggedColumnIds);
+                                GridDragAutoScroll.follow(
+                                  context,
+                                  Axis.horizontal,
+                                );
+                              },
+                              // Unlike onDragEnd, called even once the grabbed
+                              // column has scrolled out of the grid.
+                              onDragCompleted: columnsMovedByDrag.end,
+                              onDraggableCanceled: (_, _) =>
+                                  columnsMovedByDrag.end(),
                               feedback: HeaderDragFeedback(
                                 label: draggedColumnIds.length == 1
                                     ? column.label
                                     : '${draggedColumnIds.length} colonnes',
                               ),
-                              childWhenDragging: const Opacity(
-                                opacity: 0.4,
-                                child: SizedBox.expand(),
-                              ),
-                              child: Semantics(
-                                button: true,
-                                selected: columnSelected,
-                                label:
-                                    'Sélectionner la colonne ${column.label}',
-                                child: AppInkWell(
-                                  onTap: _onTap,
-                                  onSecondaryTap: _menu.toggle,
-                                  hoverColor: AppColors.hoverOnTint,
-                                  child: Padding(
-                                    padding: const EdgeInsets.only(left: 6),
-                                    child: Row(
-                                      children: [
-                                        Expanded(
-                                          child: Text(
-                                            column.label,
-                                            textAlign: TextAlign.center,
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: TextStyle(
-                                              fontSize: 12,
-                                              fontWeight:
-                                                  active || columnSelected
-                                                  ? FontWeight.w600
-                                                  : FontWeight.w500,
-                                              color: color,
-                                            ),
+                              child: movedByDrag
+                                  ? const Opacity(
+                                      opacity: 0.4,
+                                      child: SizedBox.expand(),
+                                    )
+                                  : Semantics(
+                                      button: true,
+                                      selected: columnSelected,
+                                      label:
+                                          'Sélectionner la colonne ${column.label}',
+                                      child: AppInkWell(
+                                        onTap: _onTap,
+                                        onSecondaryTap: _menu.toggle,
+                                        hoverColor: AppColors.hoverOnTint,
+                                        child: Padding(
+                                          padding: const EdgeInsets.only(
+                                            left: 6,
+                                          ),
+                                          child: Row(
+                                            children: [
+                                              Expanded(
+                                                child: Text(
+                                                  column.label,
+                                                  textAlign: TextAlign.center,
+                                                  maxLines: 1,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                  style: TextStyle(
+                                                    fontSize: 12,
+                                                    fontWeight:
+                                                        active || columnSelected
+                                                        ? FontWeight.w600
+                                                        : FontWeight.w500,
+                                                    color: color,
+                                                  ),
+                                                ),
+                                              ),
+                                              if (sorted) ...[
+                                                const SizedBox(width: 6),
+                                                AppIcon(
+                                                  sort!.ascending
+                                                      ? AppIcons
+                                                            .sortAscendingBold
+                                                      : AppIcons
+                                                            .sortDescendingBold,
+                                                  size: 12,
+                                                  color: AppColors.accent,
+                                                  semanticLabel:
+                                                      'Colonne triée',
+                                                ),
+                                              ],
+                                              if (spec.groupBy ==
+                                                  column.id) ...[
+                                                const SizedBox(width: 6),
+                                                const AppIcon(
+                                                  AppIcons.groupBold,
+                                                  size: 12,
+                                                  color: AppColors.accent,
+                                                  semanticLabel:
+                                                      'Colonne de regroupement',
+                                                ),
+                                              ],
+                                              if (filtered) ...[
+                                                const SizedBox(width: 6),
+                                                const AppIcon(
+                                                  AppIcons.filterFilled,
+                                                  size: 12,
+                                                  color: AppColors.accent,
+                                                  semanticLabel:
+                                                      'Colonne filtrée',
+                                                ),
+                                                const SizedBox(width: 4),
+                                              ],
+                                              const SizedBox(width: 6),
+                                            ],
                                           ),
                                         ),
-                                        if (sorted) ...[
-                                          const SizedBox(width: 6),
-                                          AppIcon(
-                                            sort!.ascending
-                                                ? AppIcons.sortAscendingBold
-                                                : AppIcons.sortDescendingBold,
-                                            size: 12,
-                                            color: AppColors.accent,
-                                            semanticLabel: 'Colonne triée',
-                                          ),
-                                        ],
-                                        if (spec.groupBy == column.id) ...[
-                                          const SizedBox(width: 6),
-                                          const AppIcon(
-                                            AppIcons.groupBold,
-                                            size: 12,
-                                            color: AppColors.accent,
-                                            semanticLabel:
-                                                'Colonne de regroupement',
-                                          ),
-                                        ],
-                                        if (filtered) ...[
-                                          const SizedBox(width: 6),
-                                          const AppIcon(
-                                            AppIcons.filterFilled,
-                                            size: 12,
-                                            color: AppColors.accent,
-                                            semanticLabel: 'Colonne filtrée',
-                                          ),
-                                          const SizedBox(width: 4),
-                                        ],
-                                        const SizedBox(width: 6),
-                                      ],
+                                      ),
                                     ),
-                                  ),
-                                ),
-                              ),
                             ),
                     ),
                     Popover(

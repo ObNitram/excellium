@@ -758,6 +758,9 @@ class _RowNumberState extends ConsumerState<_RowNumber> {
     final selected = widget.selected;
     final row = widget.row;
     final number = row.position + 1;
+    final movedByDrag = ref.watch(
+      rowsMovedByDragProvider.select((ids) => ids.contains(row.id)),
+    );
     Widget selectableNumber = Semantics(
       button: true,
       selected: selected,
@@ -798,6 +801,7 @@ class _RowNumberState extends ConsumerState<_RowNumber> {
         child: selectableNumber,
       );
     } else {
+      final rowsMovedByDrag = ref.read(rowsMovedByDragProvider.notifier);
       selectableNumber = Draggable<GridRowDrag>(
         data: GridRowDrag(
           row.id,
@@ -807,17 +811,22 @@ class _RowNumberState extends ConsumerState<_RowNumber> {
         ),
         axis: Axis.vertical,
         dragAnchorStrategy: _besideTheRowNumbers,
-        onDragStarted: () => GridDragAutoScroll.follow(context, Axis.vertical),
+        onDragStarted: () {
+          rowsMovedByDrag.start(widget.draggedRowIds);
+          GridDragAutoScroll.follow(context, Axis.vertical);
+        },
+        // Unlike onDragEnd, called even once the grabbed row has scrolled out
+        // of the grid.
+        onDragCompleted: rowsMovedByDrag.end,
+        onDraggableCanceled: (_, _) => rowsMovedByDrag.end(),
         feedback: HeaderDragFeedback(
           label: widget.draggedRowIds.length == 1
               ? 'Ligne $number'
               : '${widget.draggedRowIds.length} lignes',
         ),
-        childWhenDragging: const Opacity(
-          opacity: 0.4,
-          child: SizedBox.expand(),
-        ),
-        child: selectableNumber,
+        child: movedByDrag
+            ? const Opacity(opacity: 0.4, child: SizedBox.expand())
+            : selectableNumber,
       );
     }
     return DragTarget<GridRowDrag>(

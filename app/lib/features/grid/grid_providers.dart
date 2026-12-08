@@ -607,6 +607,25 @@ final class RowsSelected extends GridSelection {
 bool _sameIds<T>(Set<T> some, Set<T> others) =>
     some.length == others.length && some.containsAll(others);
 
+/// The rows a drag of their numbers moves, or the columns a drag of their
+/// headers moves: they show faded until the drop. Empty without a drag.
+class MovedByDrag<T> extends Notifier<Set<T>> {
+  @override
+  Set<T> build() => const {};
+
+  void start(Set<T> ids) => state = ids;
+
+  void end() => state = const {};
+}
+
+final rowsMovedByDragProvider =
+    NotifierProvider<MovedByDrag<RowId>, Set<RowId>>(MovedByDrag<RowId>.new);
+
+final columnsMovedByDragProvider =
+    NotifierProvider<MovedByDrag<ColumnId>, Set<ColumnId>>(
+      MovedByDrag<ColumnId>.new,
+    );
+
 final selectionProvider = NotifierProvider<Selection, GridSelection?>(
   Selection.new,
 );
