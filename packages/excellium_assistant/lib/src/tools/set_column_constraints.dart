@@ -5,6 +5,7 @@ import '../workbook_tool_context.dart';
 import 'column_types.dart';
 import 'constraints_json.dart';
 import 'formula_rejection.dart';
+import 'sheet_reading.dart';
 
 AssistantTool setColumnConstraints(
   WorkbookToolContext context,
@@ -28,9 +29,9 @@ AssistantTool setColumnConstraints(
       'Fin <= Aujourdhui())"); each with its severity and an optional message '
       'that explains the rule to the user. An empty cell is not checked '
       'against the conditions, nor a row for which the formula gives nothing. '
-      'A cited cell that is empty makes a comparison false, as in any '
-      'formula: write "Ou(Estvide(Début); Fin >= Début)" to accept a row '
-      'without a start. '
+      'A cited cell that is empty is read as in any formula: it only equals '
+      'an empty cell, and <, <=, > and >= with it are false; write '
+      '"Ou(Estvide(Début); Fin >= Début)" to accept a row without a start. '
       'A condition only refuses a value written in its own column: a value '
       'of another column that makes it false is written, and the cell of the '
       'condition is pointed out. A formula column has no constraint. Returns '
@@ -71,13 +72,10 @@ AssistantTool setColumnConstraints(
   run: (input) async {
     final column = await context.column(input.string('column_id'));
     final type = column.type;
-    final formulas = SheetFormulas(
-      engine: context.formulaEngine,
-      columns: await context.columns(column.sheetId),
-      rows: await context.rows(column.sheetId),
-      now: context.clock(),
-      linkedSheets: await context.service.linkedSheetsOf(column.sheetId),
-    );
+    final formulas = (await SheetReading.load(
+      context,
+      column.sheetId,
+    )).formulas;
     if (!type.acceptsConstraints) {
       throw ToolRejection(
         'Column "${column.label}" is ${aColumnOfType(type)}: its values are '
@@ -103,24 +101,12 @@ AssistantTool setColumnConstraints(
     );
     await context.service.setColumnConstraints(column, constraints);
 
-    final columns = await context.columns(column.sheetId);
-    final rows = await context.rows(column.sheetId);
-    final violations = sheetConstraintViolations(
-      columns,
-      rows,
-      formulas: SheetFormulas(
-        engine: context.formulaEngine,
-        columns: columns,
-        rows: rows,
-        now: context.clock(),
-        linkedSheets: await context.service.linkedSheetsOf(column.sheetId),
-      ),
-    );
-    final updated = columns.firstWhere((other) => other.id == column.id);
+    final sheet = await SheetReading.load(context, column.sheetId);
+    final updated = sheet.columns.firstWhere((other) => other.id == column.id);
     return {
       'column_id': column.id.value,
       'constraints': constraintsToJson(updated),
-      'cells_breaking_a_constraint': violations.cells.length,
+      'cells_breaking_a_constraint': sheet.constraintViolations.cells.length,
     };
   },
 );
@@ -143,8 +129,8 @@ ConstraintCondition _condition(
       throw formulaRejection(error);
     case ConditionProblem(:final unitGiven?):
       throw ToolRejection(
-        'The formula of "$property" gives ${_kindOf(unitGiven)} values, not '
-        'true or false: compare them, for example "$formula > 0".',
+        'The formula of "$property" gives ${aFormulaResult(unitGiven)}, not '
+        'true or false: compare it, for example "$formula > 0".',
       );
     case _:
       return ConstraintCondition(
@@ -154,14 +140,6 @@ ConstraintCondition _condition(
       );
   }
 }
-
-String _kindOf(FormulaUnit unit) => switch (unit) {
-  FormulaUnit.number || FormulaUnit.percent => 'number',
-  FormulaUnit.date => 'date',
-  FormulaUnit.duration => 'duration',
-  FormulaUnit.boolean => 'true or false',
-  FormulaUnit.text => 'text',
-};
 
 ConstraintSeverity? _severity(ToolInput input, String property) {
   final name = input.optionalString(property);

@@ -4,6 +4,7 @@ library;
 export 'src/logic/cell_input.dart';
 export 'src/logic/categories.dart';
 export 'src/logic/constraints.dart';
+export 'src/logic/constraints_json.dart';
 export 'src/logic/duration_text.dart';
 export 'src/logic/formula_paths.dart';
 export 'src/logic/formulas.dart';

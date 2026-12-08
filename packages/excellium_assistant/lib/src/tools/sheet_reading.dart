@@ -62,6 +62,11 @@ final class SheetReading {
   /// What the formulas read of the other sheets.
   final LinkedSheets linkedSheets;
 
+  /// The cells that break a constraint of their column, as the grid points
+  /// them out.
+  SheetConstraintViolations get constraintViolations =>
+      sheetConstraintViolations(columns, rows, formulas: formulas);
+
   /// Filtered and sorted the way the grid shows them.
   List<SheetRow> rowsShownIn(ViewSpec view) => applyRowQuery(
     rows,

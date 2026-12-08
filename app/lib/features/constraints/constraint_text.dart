@@ -16,14 +16,11 @@ String constraintRefusalText(ConstraintViolation violation) {
     ConstraintKind.unique =>
       'La colonne $column n\'accepte pas de doublon : la ligne '
           '${_rowNumber(violation)} contient déjà cette valeur.',
-    // The message of the user explains the rule better than its formula.
-    ConstraintKind.condition => switch (violation.condition!) {
-      ConstraintCondition(:final message) when message.isNotEmpty => message,
-      ConstraintCondition(:final formula) =>
-        'La colonne $column n\'accepte que des '
-            '${_valuesNoun(violation.column.type)} qui vérifient '
-            '$calcPrefix$formula.',
-    },
+    ConstraintKind.condition =>
+      _messageOf(violation) ??
+          'La colonne $column n\'accepte que des '
+              '${_valuesNoun(violation.column.type)} qui vérifient '
+              '$calcPrefix${violation.condition!.formula}.',
   };
 }
 
@@ -38,12 +35,18 @@ String _problem(ConstraintViolation violation) => switch (violation.kind) {
   ConstraintKind.notEmpty => 'cellule obligatoire, à remplir.',
   ConstraintKind.unique =>
     'doublon, la ligne ${_rowNumber(violation)} contient la même valeur.',
-  ConstraintKind.condition => switch (violation.condition!) {
-    ConstraintCondition(:final message) when message.isNotEmpty => message,
-    ConstraintCondition(:final formula) =>
-      'condition non vérifiée, $calcPrefix$formula.',
-  },
+  ConstraintKind.condition =>
+    _messageOf(violation) ??
+        'condition non vérifiée, $calcPrefix${violation.condition!.formula}.',
 };
+
+/// What the user wrote to explain the condition: it says more than its
+/// formula. `null` when there is none.
+String? _messageOf(ConstraintViolation violation) =>
+    switch (violation.condition?.message) {
+      final message? when message.isNotEmpty => message,
+      _ => null,
+    };
 
 String _valuesNoun(ColumnType type) => switch (type) {
   ColumnType.date => 'dates',

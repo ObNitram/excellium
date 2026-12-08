@@ -22,9 +22,8 @@ import 'workbook_exchange.dart';
 /// the repositories directly for these actions.
 final class WorkbookService {
   /// Without [formulaEngine], renaming a column leaves the formulas that cite
-  /// it as they are, and the bounds of the constraints written as a formula
-  /// and the conditions refuse nothing. [clock] is what `Aujourdhui()` reads in
-  /// those.
+  /// it as they are, and the conditions of the constraints refuse nothing.
+  /// [clock] is what `Aujourdhui()` reads in those conditions.
   WorkbookService(
     ExcelliumStore store, {
     UndoHistory? history,
@@ -544,8 +543,8 @@ final class WorkbookService {
 
   /// An empty name restores the letter. If the name is unchanged, the history
   /// is left untouched.
-  /// The formulas, group calcs, calc cells and computed bounds of the workbook
-  /// that cite the column take its new name, through a link too
+  /// The formulas, group calcs, calc cells and conditions of the constraints
+  /// of the workbook that cite the column take its new name, through a link too
   /// (`Responsable.Salaire`).
   Future<void> renameColumn(ColumnDef column, String name) async {
     final trimmed = name.trim();
@@ -568,9 +567,9 @@ final class WorkbookService {
     );
   }
 
-  /// Writes [newName] in every formula, group calc, calc cell and computed
-  /// bound that cites [renamedColumn] or [renamedSheet], read with the names
-  /// before the change.
+  /// Writes [newName] in every formula, group calc, calc cell and condition of
+  /// a constraint that cites [renamedColumn] or [renamedSheet], read with the
+  /// names before the change.
   Future<void> _rewriteFormulasOfTheWorkbook({
     ColumnDef? renamedColumn,
     Sheet? renamedSheet,
@@ -704,10 +703,18 @@ final class WorkbookService {
   Future<void> setColumnConstraints(
     ColumnDef column,
     ColumnConstraints constraints,
+  ) => updateColumnConstraints(column, (_) => constraints);
+
+  /// Like [setColumnConstraints], with [update] applied to the constraints as
+  /// they are stored: changes made one after the other, before the screen
+  /// shows the first one, all add up instead of replacing each other.
+  Future<void> updateColumnConstraints(
+    ColumnDef column,
+    ColumnConstraints Function(ColumnConstraints stored) update,
   ) => _change(
     () => _updateColumn(
       column,
-      (current) => current.copyWith(constraints: constraints),
+      (current) => current.copyWith(constraints: update(current.constraints)),
     ),
   );
 
@@ -1082,8 +1089,6 @@ final class WorkbookService {
     );
   }
 
-  /// What the formulas of [sheetId] may read in the other sheets of the
-  /// workbook.
   /// What the formulas of [sheetId] read of the other sheets, through its
   /// Reference columns or those that point to it: give it to `SheetFormulas`.
   Future<LinkedSheets> linkedSheetsOf(SheetId sheetId) async {
@@ -1102,9 +1107,8 @@ final class WorkbookService {
     );
   }
 
-  /// [sheetRows] are needed only to refuse duplicates, or a value out of a
-  /// computed bound or against a condition; [sheetColumns] only for the
-  /// latter.
+  /// [sheetRows] are needed only to refuse duplicates, or a value against a
+  /// condition; [sheetColumns] and [linkedSheets] only for the latter.
   void _refuseBrokenConstraint(
     ColumnDef column,
     SheetRow row,

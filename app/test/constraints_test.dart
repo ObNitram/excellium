@@ -2,6 +2,7 @@ import 'package:excellium_app/features/constraints/constraint_mark.dart';
 import 'package:excellium_app/shared/controls.dart';
 import 'package:excellium_app/shared/providers.dart';
 import 'package:excellium_core/excellium_core.dart';
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -192,8 +193,8 @@ void main() {
       await submit(tester, formulaFields, '=Budget × 2');
       expect(
         find.textContaining(
-          'Ce calcul donne un nombre ; une condition donne '
-          'vrai ou faux',
+          'Ce calcul donne un résultat de type Nombre ; une condition '
+          'donne Vrai ou Faux',
         ),
         findsOneWidget,
       );
@@ -237,6 +238,36 @@ void main() {
         ),
       ]);
     });
+
+    testWidgets('une condition en cours de saisie, puis un clic sur '
+        'Obligatoire : les deux sont enregistrées', (tester) async {
+      await open(tester);
+      await openConstraints(tester, 'Budget');
+      await tester.tap(addCondition);
+      await tester.pumpAndSettle();
+      await tester.enterText(formulaFields, '=Budget <= 1000');
+
+      // On a desktop, the click takes the focus from the field, which saves
+      // the condition, before Obligatoire changes.
+      await tester.tap(
+        find.descendant(
+          of: find.byKey(const Key('constraint-not-empty')),
+          matching: find.text('Erreur'),
+        ),
+        kind: PointerDeviceKind.mouse,
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        (await book.column('Budget')).constraints,
+        const ColumnConstraints(
+          notEmpty: ConstraintSeverity.error,
+          conditions: [
+            ConstraintCondition('Budget <= 1000', ConstraintSeverity.warning),
+          ],
+        ),
+      );
+    }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
 
     testWidgets('le niveau choisi avant la formule est gardé pour elle', (
       tester,
@@ -668,6 +699,32 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Un budget n\'est pas négatif.'), findsNothing);
       expect(await book.cell(0, 'Budget'), const NumberValue(5));
+    });
+
+    testWidgets('une saisie est refusée d\'après une autre feuille', (
+      tester,
+    ) async {
+      await constrain('Budget', const [
+        ConstraintCondition(
+          'Responsable.Pôle <> "Développement"',
+          ConstraintSeverity.error,
+          message: 'Le développement n\'a plus de budget.',
+        ),
+      ]);
+      await open(tester);
+
+      // Row 2 is Hugo's, in Développement.
+      await typeInCell(tester, 'B2', '900');
+      expect(
+        find.text('Le développement n\'a plus de budget.'),
+        findsOneWidget,
+      );
+      expect(await book.cell(1, 'Budget'), const NumberValue(850));
+
+      await tester.tap(cell('A1'));
+      await tester.pumpAndSettle();
+      await typeInCell(tester, 'B1', '900');
+      expect(await book.cell(0, 'Budget'), const NumberValue(900));
     });
 
     testWidgets('sans message, la raison cite la formule', (tester) async {

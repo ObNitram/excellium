@@ -588,6 +588,30 @@ void main() {
       expect(await stored(), next);
     });
 
+    test('des changements lancés l\'un après l\'autre, sans attendre, '
+        's\'additionnent', () async {
+      const condition = ConstraintCondition('Nom <> "x"', warning);
+      await Future.wait([
+        service.updateColumnConstraints(
+          nom,
+          (stored) => stored.withConditions(const [condition]),
+        ),
+        service.updateColumnConstraints(
+          nom,
+          (stored) => stored.withNotEmpty(warning),
+        ),
+      ]);
+
+      expect(
+        (await store.columns.getColumns(sheet.id)).first.constraints,
+        const ColumnConstraints(
+          notEmpty: warning,
+          unique: error,
+          conditions: [condition],
+        ),
+      );
+    });
+
     test('changer le type d\'une colonne garde ses contraintes', () async {
       await service.setColumnConstraints(
         nom,

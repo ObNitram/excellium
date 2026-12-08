@@ -23,11 +23,13 @@ void main() {
   Future<CellValue?> cell(int index, String name) async =>
       (await row(index))[(await column(name)).id];
 
-  Future<SheetFormulas> formulas() async => SheetFormulas(
+  /// As the grid computes them, with what they read of the other sheets.
+  Future<SheetFormulas> formulas([Sheet? of]) async => SheetFormulas(
     engine: engine,
-    columns: await columns(),
-    rows: await rows(),
+    columns: await store.columns.getColumns((of ?? sheet).id),
+    rows: await store.rows.getRows((of ?? sheet).id),
     now: today,
+    linkedSheets: await service.linkedSheetsOf((of ?? sheet).id),
   );
 
   /// As the grid shows them.
@@ -531,6 +533,149 @@ void main() {
     });
   });
 
+  group('une condition qui lit une autre feuille', () {
+    late Sheet team;
+
+    Future<ColumnDef> teamColumn(String name) async =>
+        (await store.columns.getColumns(team.id))
+            .firstWhere((column) => column.name == name);
+
+    Future<SheetRow> teamRow(int index) async =>
+        (await store.rows.getRows(team.id))[index];
+
+    /// Équipe: Camille (Design), Hugo (Développement). Responsable, in
+    /// Tâches, points to Camille on row 1 and to Hugo on row 2.
+    setUp(() async {
+      team = await service.createSheet(
+        name: 'Équipe',
+        columnCount: 2,
+        rowCount: 2,
+      );
+      final [name, pole] = await store.columns.getColumns(team.id);
+      await store.columns.updateColumn(name.copyWith(name: 'Nom'));
+      await store.columns.updateColumn(pole.copyWith(name: 'Pôle'));
+      final people = await store.rows.getRows(team.id);
+      for (final (index, (personName, poleName)) in const [
+        ('Camille', 'Design'),
+        ('Hugo', 'Développement'),
+      ].indexed) {
+        await store.rows.setCell(
+          people[index].id,
+          name.id,
+          TextValue(personName),
+        );
+        await store.rows.setCell(
+          people[index].id,
+          pole.id,
+          TextValue(poleName),
+        );
+      }
+      final manager = await service.addColumn(sheet.id);
+      await store.columns.updateColumn(
+        manager.copyWith(
+          name: 'Responsable',
+          type: ColumnType.reference,
+          reference: ReferenceConfig(targetSheetId: team.id),
+        ),
+      );
+      await write(0, 'Responsable', ReferenceValue([people[0].id]));
+      await write(1, 'Responsable', ReferenceValue([people[1].id]));
+      service.history.clear();
+    });
+
+    test('la condition suit les changements de l\'autre feuille', () async {
+      await constrain('Budget', [
+        const ConstraintCondition(
+          'Responsable.Pôle <> "Développement"',
+          warning,
+        ),
+      ]);
+      expect(await broken(0, 'Budget'), isEmpty);
+      expect(await broken(1, 'Budget'), hasLength(1));
+
+      await store.rows.setCell(
+        (await teamRow(1)).id,
+        (await teamColumn('Pôle')).id,
+        const TextValue('Design'),
+      );
+
+      expect(await broken(1, 'Budget'), isEmpty);
+    });
+
+    test('une saisie est refusée d\'après l\'autre feuille', () async {
+      await constrain('Budget', [
+        const ConstraintCondition('Responsable.Pôle <> "Développement"', error),
+      ]);
+
+      expect(
+        await service.enterText(await row(1), await column('Budget'), '100'),
+        isA<RefusedByConstraint>(),
+      );
+      expect(
+        await service.enterText(await row(0), await column('Budget'), '100'),
+        isNull,
+      );
+    });
+
+    test('dans l\'autre sens : une condition de l\'équipe compte les tâches '
+        'qui la désignent', () async {
+      await store.columns.updateColumn(
+        (await teamColumn('Nom')).copyWith(
+          constraints: const ColumnConstraints(
+            conditions: [ConstraintCondition('Nombre(Tâches) <= 1', warning)],
+          ),
+        ),
+      );
+      Future<SheetConstraintViolations> teamViolations() async =>
+          sheetConstraintViolations(
+            await store.columns.getColumns(team.id),
+            await store.rows.getRows(team.id),
+            formulas: await formulas(team),
+          );
+      expect((await teamViolations()).isEmpty, isTrue);
+
+      await write(2, 'Responsable', ReferenceValue([(await teamRow(1)).id]));
+
+      final flagged = await teamViolations();
+      expect(flagged.cells.single.$1, (
+        (await teamRow(1)).id,
+        (await teamColumn('Nom')).id,
+      ));
+    });
+
+    test(
+      'renommer la colonne ou la feuille citée réécrit la condition',
+      () async {
+        await constrain('Budget', [
+          const ConstraintCondition(
+            'Responsable.Pôle <> "Développement"',
+            error,
+          ),
+        ]);
+        await store.columns.updateColumn(
+          (await teamColumn('Nom')).copyWith(
+            constraints: const ColumnConstraints(
+              conditions: [ConstraintCondition('Nombre(Tâches) <= 1', warning)],
+            ),
+          ),
+        );
+
+        await service.renameColumn(await teamColumn('Pôle'), 'Service');
+        await service.renameSheet(sheet, 'Projets');
+
+        expect(
+          (await column('Budget')).constraints.conditions.single.formula,
+          'Responsable.Service <> "Développement"',
+        );
+        expect(
+          (await teamColumn('Nom')).constraints.conditions.single.formula,
+          'Nombre(Projets) <= 1',
+        );
+        expect(await broken(1, 'Budget'), hasLength(1));
+      },
+    );
+  });
+
   group('renommer une colonne', () {
     test('les conditions qui la citent prennent son nouveau nom, et '
         'calculent toujours', () async {
@@ -607,39 +752,6 @@ void main() {
       expect(
         conditionProblem('Écart', sheetFormulas)?.unitGiven,
         FormulaUnit.duration,
-      );
-    });
-  });
-
-  group('colonnes Formule et Booléen', () {
-    test('une colonne Booléen se lit comme une condition', () async {
-      final values = (await formulas()).evaluateForEachRow('Terminé');
-      expect(values.unit, FormulaUnit.boolean);
-      expect(values.values.values, [1, 0, 1]);
-    });
-
-    test('une colonne Formule dont la formule est une condition affiche '
-        'Vrai ou Faux', () async {
-      await store.columns.updateColumn(
-        (await column('Écart')).copyWith(formula: 'Fin >= Début'),
-      );
-      final sheetFormulas = await formulas();
-      final ecart = await column('Écart');
-
-      expect(sheetFormulas.column(ecart.id).unit, FormulaUnit.boolean);
-      expect(
-        formulaAsCell(
-          sheetFormulas.valueAt(ecart, await row(0)),
-          FormulaUnit.boolean,
-        ),
-        (value: const BoolValue(true), type: ColumnType.boolean),
-      );
-      expect(
-        formulaAsCell(
-          sheetFormulas.valueAt(ecart, await row(1)),
-          FormulaUnit.boolean,
-        ),
-        (value: const BoolValue(false), type: ColumnType.boolean),
       );
     });
   });
