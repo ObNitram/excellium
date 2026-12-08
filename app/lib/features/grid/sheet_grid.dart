@@ -15,6 +15,7 @@ import '../../shared/providers.dart';
 import '../columns/column_header.dart';
 import '../views/view_providers.dart';
 import 'calc_pane.dart';
+import 'cell_range.dart';
 import 'cell_view.dart';
 import 'grid_providers.dart';
 import 'grid_shimmer.dart';
@@ -201,6 +202,45 @@ class _SheetGridState extends ConsumerState<SheetGrid> {
         index >= 0 &&
         index < columns.length &&
         wholeColumnIds.contains(columns[index].id);
+    final rangeRowIds = selection is CellRangeSelected
+        ? selection.rowIdsAmong(shownRowIds).toSet()
+        : const <RowId>{};
+    final rangeColumnIds = selection is CellRangeSelected
+        ? selection.columnIdsAmong(shownColumnIds).toSet()
+        : const <ColumnId>{};
+    bool isRowOfRangeAt(int index) =>
+        index >= 0 &&
+        index < items.length &&
+        switch (items[index]) {
+          _RowItem(:final row) => rangeRowIds.contains(row.id),
+          _ => false,
+        };
+    bool isColumnOfRangeAt(int index) =>
+        index >= 0 &&
+        index < columns.length &&
+        rangeColumnIds.contains(columns[index].id);
+    bool isInRangeAt(int itemIndex, int columnIndex) =>
+        isRowOfRangeAt(itemIndex) && isColumnOfRangeAt(columnIndex);
+    const rangeLine = Line(AppColors.accent);
+
+    /// A cell draws its right and bottom grid lines: those that separate the
+    /// range from the rest are drawn in the color of the selection. The top
+    /// line of the range is that of the column headers, or of a group header,
+    /// which a cell does not draw: the first row of the range draws it inside.
+    /// On its left, so does the line of the row numbers.
+    Edges? rangeLinesAt(int itemIndex, int columnIndex) {
+      if (rangeRowIds.isEmpty || rangeColumnIds.isEmpty) return null;
+      final inRange = isInRangeAt(itemIndex, columnIndex);
+      final right = inRange != isInRangeAt(itemIndex, columnIndex + 1);
+      final bottom = inRange != isInRangeAt(itemIndex + 1, columnIndex);
+      final top = inRange && itemIndex > 0 && items[itemIndex - 1] is! _RowItem;
+      if (!right && !bottom && !top) return null;
+      return Edges(
+        top: top ? rangeLine : null,
+        right: right ? rangeLine : null,
+        bottom: bottom ? rangeLine : null,
+      );
+    }
 
     // A row keeps its element, and the field being typed in keeps its focus,
     // when the save moves the row (a sorted column, a filter).
@@ -336,12 +376,15 @@ class _SheetGridState extends ConsumerState<SheetGrid> {
         case _RowItem(:final row):
           final height = heightOf(row);
           final rowSelected = wholeRowIds.contains(row.id);
+          final rowInRange = isRowOfRangeAt(index);
           return Row(
             children: [
               _RowNumber(
                 row: row,
                 height: height,
-                active: selection is CellSelected && selection.rowId == row.id,
+                active:
+                    rowInRange ||
+                    (selection is CellSelected && selection.rowId == row.id),
                 selected: rowSelected,
                 selectionJoinsRowAbove:
                     rowSelected && isWholeRowSelectedAt(index - 1),
@@ -349,7 +392,7 @@ class _SheetGridState extends ConsumerState<SheetGrid> {
                     rowSelected && isWholeRowSelectedAt(index + 1),
                 shownRowIds: shownRowIds,
               ),
-              for (final column in columns)
+              for (final (columnIndex, column) in columns.indexed)
                 CellView(
                   row: row,
                   column: column,
@@ -361,6 +404,11 @@ class _SheetGridState extends ConsumerState<SheetGrid> {
                       selection.columnId == column.id,
                   inSelectedColumnOrRow:
                       rowSelected || wholeColumnIds.contains(column.id),
+                  inSelectedRange: rowInRange && isColumnOfRangeAt(columnIndex),
+                  activeInRange:
+                      selection is CellRangeSelected &&
+                      selection.anchor == (rowId: row.id, columnId: column.id),
+                  rangeLines: rangeLinesAt(index, columnIndex),
                 ),
             ],
           );
@@ -389,74 +437,79 @@ class _SheetGridState extends ConsumerState<SheetGrid> {
                 height: AppSizes.rowHeight,
                 edges: [Edges(bottom: Line(AppColors.headerLine))],
               ),
-              child: LayoutBuilder(
-                builder: (context, constraints) => SingleChildScrollView(
-                  controller: _gridScroll,
-                  scrollDirection: Axis.horizontal,
-                  child: SizedBox(
-                    width: width < constraints.maxWidth
-                        ? constraints.maxWidth
-                        : width,
-                    height: constraints.maxHeight,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            const _Corner(),
-                            for (final (index, column) in columns.indexed)
-                              ColumnHeader(
-                                key: ValueKey(column.id),
-                                column: column,
-                                width: widthOf(column),
-                                allColumns: allColumns,
-                                shownColumnIds: shownColumnIds,
-                                selectionJoinsColumnOnLeft:
-                                    isWholeColumnSelectedAt(index) &&
-                                    isWholeColumnSelectedAt(index - 1),
-                                selectionJoinsColumnOnRight:
-                                    isWholeColumnSelectedAt(index) &&
-                                    isWholeColumnSelectedAt(index + 1),
-                              ),
-                            _AddButton(
-                              tooltip: 'Ajouter une colonne',
-                              onPressed: () => ref
-                                  .read(workbookServiceProvider)
-                                  .addColumn(sheet.id),
-                            ),
-                          ],
-                        ),
-                        Expanded(
-                          child: CustomScrollView(
-                            controller: _rowsScroll,
-                            scrollBehavior:
-                                GridScrollbar.withoutAutomaticScrollbar(
-                                  context,
+              child: CellRangeSelector(
+                horizontalScroll: _gridScroll,
+                verticalScroll: _rowsScroll,
+                rowsTop: snap(AppSizes.rowHeight),
+                child: LayoutBuilder(
+                  builder: (context, constraints) => SingleChildScrollView(
+                    controller: _gridScroll,
+                    scrollDirection: Axis.horizontal,
+                    child: SizedBox(
+                      width: width < constraints.maxWidth
+                          ? constraints.maxWidth
+                          : width,
+                      height: constraints.maxHeight,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              const _Corner(),
+                              for (final (index, column) in columns.indexed)
+                                ColumnHeader(
+                                  key: ValueKey(column.id),
+                                  column: column,
+                                  width: widthOf(column),
+                                  allColumns: allColumns,
+                                  shownColumnIds: shownColumnIds,
+                                  selectionJoinsColumnOnLeft:
+                                      isWholeColumnSelectedAt(index) &&
+                                      isWholeColumnSelectedAt(index - 1),
+                                  selectionJoinsColumnOnRight:
+                                      isWholeColumnSelectedAt(index) &&
+                                      isWholeColumnSelectedAt(index + 1),
                                 ),
-                            semanticChildCount: items.length,
-                            slivers: [
-                              // Given the height of each item, the list jumps
-                              // straight to any offset: without them, it lays
-                              // out every row in between to find where it
-                              // lands, which froze a dragged scrollbar.
-                              SliverVariedExtentList.builder(
-                                itemCount: items.length,
-                                itemExtentBuilder: (index, _) =>
-                                    extentOf(items[index]),
-                                findChildIndexCallback: (key) =>
-                                    indexOfKey[key],
-                                itemBuilder: (context, index) =>
-                                    buildItem(index),
-                              ),
-                              // The end of the scrolling falls on a whole
-                              // pixel too.
-                              SliverToBoxAdapter(
-                                child: PixelHeight(child: tail()),
+                              _AddButton(
+                                tooltip: 'Ajouter une colonne',
+                                onPressed: () => ref
+                                    .read(workbookServiceProvider)
+                                    .addColumn(sheet.id),
                               ),
                             ],
                           ),
-                        ),
-                      ],
+                          Expanded(
+                            child: CustomScrollView(
+                              controller: _rowsScroll,
+                              scrollBehavior:
+                                  GridScrollbar.withoutAutomaticScrollbar(
+                                    context,
+                                  ),
+                              semanticChildCount: items.length,
+                              slivers: [
+                                // Given the height of each item, the list jumps
+                                // straight to any offset: without them, it lays
+                                // out every row in between to find where it
+                                // lands, which froze a dragged scrollbar.
+                                SliverVariedExtentList.builder(
+                                  itemCount: items.length,
+                                  itemExtentBuilder: (index, _) =>
+                                      extentOf(items[index]),
+                                  findChildIndexCallback: (key) =>
+                                      indexOfKey[key],
+                                  itemBuilder: (context, index) =>
+                                      buildItem(index),
+                                ),
+                                // The end of the scrolling falls on a whole
+                                // pixel too.
+                                SliverToBoxAdapter(
+                                  child: PixelHeight(child: tail()),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ),

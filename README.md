@@ -79,7 +79,7 @@ L'interface reprend la maquette Claude Design (`Main.dc.html`) : mêmes couleurs
 Les écrans lisent l'état par des providers Riverpod écrits à la main (sans génération de code) et agissent en appelant `WorkbookService`, ou les dépôts à travers `storeProvider`. Les principaux :
 
 - `sheetsProvider`, `columnsProvider`, `rowsProvider`, `savedViewsProvider` : flux issus du stockage ;
-- `selectionProvider` : cellule ou colonne sélectionnée ;
+- `selectionProvider` : cellule, plage de cellules, lignes ou colonnes sélectionnées ;
 - `viewSpecProvider` : vue en cours d'une feuille (affichage, tri, filtres, colonnes masquées). Elle part de la vue par défaut de la feuille, puis vit en mémoire ; seules les vues enregistrées vont dans le stockage ;
 - `visibleColumnsProvider`, `visibleRowsProvider` : ce que la vue en cours laisse voir, partagé par la grille, le kanban et le calendrier ;
 - `rowGroupsProvider` : les groupes de la grille quand la vue regroupe ;
@@ -260,7 +260,7 @@ Un outil demande cet accord en renseignant `confirmation` ; `callAssistantTool` 
 
 ### Ce que l'utilisateur a sous les yeux
 
-Chaque message part précédé d'un bloc `<user_view>` que l'application ajoute (`describeUserView`) : la feuille affichée, la sélection (cellule, colonne ou case de calcul) et la vue (tri, filtres, regroupement, colonnes masquées, affichage). Le modèle sait ainsi ce que désignent « cette colonne » ou « les lignes que je vois ». Le panneau n'affiche que ce que l'utilisateur a tapé.
+Chaque message part précédé d'un bloc `<user_view>` que l'application ajoute (`describeUserView`) : la feuille affichée, la sélection (cellule, plage de cellules, colonne ou case de calcul) et la vue (tri, filtres, regroupement, colonnes masquées, affichage). Le modèle sait ainsi ce que désignent « cette colonne » ou « les lignes que je vois ». Le panneau n'affiche que ce que l'utilisateur a tapé.
 
 ### Tokens et cache
 
@@ -617,6 +617,7 @@ Fait :
 - feuilles en onglets : ajout, déplacement par glisser-déposer, renommage (double-clic ou menu de l'onglet), suppression ; chaque onglet ouvre son menu par sa flèche ou par un clic droit, sans afficher sa feuille ;
 - colonnes typées avec changement de type et conversion des valeurs, renommage (double-clic sur l'en-tête), largeur réglable, déplacement par glisser-déposer, suppression (menu de la colonne), hauteur des lignes réglable, suppression d'une ligne (clic sur son numéro) ;
 - sélection d'une cellule ou d'une colonne entière (clic sur l'en-tête) ;
+- sélection d'une plage de cellules à la souris, comme dans un tableur : en glissant d'une case à l'autre, ou par Maj+clic à partir de la case sélectionnée. Le rectangle suit l'ordre d'affichage (tri, filtres, groupes) ; quand le pointeur dépasse le bord de la grille, elle défile. Comme dans un tableur, la sélection est double : la plage est teintée et entourée d'un trait fin posé sur les lignes de la grille, et la case d'où elle part, la case active, garde le cadre épais d'une case sélectionnée. Entrée, Tab et les flèches quittent la plage pour la case voisine de la case active, prête à la saisie ; au bord de la grille, la case active reste seule sélectionnée. Suppr ou Retour arrière, comme Édition › Vider les cellules, vide toutes ses cases en une étape, que Ctrl+Z annule ; les cases de formule ne sont pas touchées, et si vider l'une des cases enfreint une contrainte en erreur, aucune n'est vidée. Un glisser commencé dans le texte d'une case en cours d'édition (après un second clic ou F2) y sélectionne du texte, comme dans un tableur ;
 - barre de titre avec les menus Fichier, Édition, Affichage, Insertion, Format, Données et Assistant ;
 - annuler et rétablir (boutons, menu, Ctrl+Z / Ctrl+Y) ;
 - zoom de la feuille de 50 à 200 % (menu, Ctrl++ / Ctrl+- / Ctrl+0) ;
@@ -647,7 +648,7 @@ Pas encore fait :
 
 - calendrier : avancer le début d'un événement en tirant son bord (le panneau de la barre d'édition le fait), et créer un événement de plusieurs heures en tirant sur la grille ;
 - l'échelle du calendrier (mois ou semaine) et celle de la chronologie (jours, semaines, mois) ne sont pas enregistrées dans les vues ;
-- copier-coller, sélection de plusieurs cellules, navigation au clavier dans la grille, fusion de cellules ;
+- copier-coller, sélection d'une plage au clavier (Maj+flèches), saisie directe dans la case active d'une plage, style d'une plage de cellules, poignée de recopie, fusion de cellules ;
 - la hauteur d'une ligne ne s'adapte pas à une grande police ou au retour à la ligne : on la règle à la main ;
 - formules : pas de référence d'une case de calcul à une autre, ni de `Recherchex`, `Index` ou `Equiv` ; pas de somme conditionnelle sur une liste de lignes liées (`Somme.Si(Projets.Budget; …)`) ; la hauteur du volet de calcul et les groupes repliés ne sont pas mémorisés d'une session à l'autre ;
 - import et export vers d'autres formats (CSV, tableur) ;

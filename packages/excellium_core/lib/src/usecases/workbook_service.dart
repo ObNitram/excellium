@@ -1279,6 +1279,55 @@ final class WorkbookService {
     );
   }
 
+  /// Empties the cells of [rows] in [columns], undone in one step. The cells
+  /// already empty are left out, and so are those of Formula columns, which
+  /// are computed. If emptying one of them breaks an error-level constraint,
+  /// none is emptied: throws a [ConstraintRefusalException].
+  Future<void> clearCells(
+    Iterable<SheetRow> rows,
+    Iterable<ColumnDef> columns,
+  ) {
+    final emptiedColumnsByRow = [
+      for (final row in rows)
+        (
+          row: row,
+          columns: [
+            for (final column in columns)
+              if (column.type != ColumnType.formula && row[column.id] != null)
+                column,
+          ],
+        ),
+    ].where((emptied) => emptied.columns.isNotEmpty).toList();
+    final emptiedCount = emptiedColumnsByRow.fold(
+      0,
+      (count, emptied) => count + emptied.columns.length,
+    );
+    if (emptiedCount == 0) return Future.value();
+    return _change(
+      switch (emptiedColumnsByRow) {
+        [(:final row, columns: [final column])] =>
+          'Effacement de ${_cellLabel(column, row)}',
+        _ => 'Effacement de $emptiedCount cellules',
+      },
+      () => _store.transaction(() async {
+        for (final (:row, :columns) in emptiedColumnsByRow) {
+          final emptiedRow = columns.fold(
+            row,
+            (emptied, column) => emptied.withCell(column.id, null),
+          );
+          for (final column in columns) {
+            await _refuseIfConstraintBroken(column, emptiedRow, null);
+          }
+        }
+        for (final (:row, :columns) in emptiedColumnsByRow) {
+          for (final column in columns) {
+            await _store.rows.setCell(row.id, column.id, null);
+          }
+        }
+      }),
+    );
+  }
+
   Future<void> _setCellAndItsCategories(
     SheetRow row,
     ColumnDef column,

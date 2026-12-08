@@ -84,12 +84,41 @@ class PendingSaves extends Notifier<List<PendingSave>> {
   /// breaks an error-level constraint of its column is not saved, and goes to
   /// [refusedCellWriteProvider].
   Future<void> save(SheetRow row, Map<ColumnDef, CellValue?> values) =>
-      _reportingRefusal(row, values, () {
-        return _showWhileSaving(row, {
-          for (final MapEntry(key: column, :value) in values.entries)
-            column.id: value,
-        }, (service) => service.setValues(row, values));
+      _reportingRefusal([(row: row, values: values)], () {
+        return _showWhileSaving([
+          PendingSave._(row.sheetId, row.id, {
+            for (final MapEntry(key: column, :value) in values.entries)
+              column.id: value,
+          }),
+        ], (service) => service.setValues(row, values));
       });
+
+  /// Like [WorkbookService.clearCells], shown in the rows at once. A refusal
+  /// goes to [refusedCellWriteProvider], as with [save], and nothing is
+  /// emptied.
+  Future<void> clearCells(List<SheetRow> rows, List<ColumnDef> columns) {
+    final emptied = [
+      for (final row in rows)
+        (
+          row: row,
+          values: <ColumnDef, CellValue?>{
+            for (final column in columns)
+              if (column.type != ColumnType.formula && row[column.id] != null)
+                column: null,
+          },
+        ),
+    ].where((emptied) => emptied.values.isNotEmpty).toList();
+    if (emptied.isEmpty) return Future.value();
+    return _reportingRefusal(
+      emptied,
+      () => _showWhileSaving([
+        for (final (:row, :values) in emptied)
+          PendingSave._(row.sheetId, row.id, {
+            for (final column in values.keys) column.id: null,
+          }),
+      ], (service) => service.clearCells(rows, columns)),
+    );
+  }
 
   /// Like [WorkbookService.enterText]: an accepted text is shown in the rows at
   /// once.
@@ -111,8 +140,9 @@ class PendingSaves extends Notifier<List<PendingSave>> {
       return RefusedByConstraint(refusal.violation);
     }
     return _showWhileSaving(
-      row,
-      {column.id: input.value},
+      [
+        PendingSave._(row.sheetId, row.id, {column.id: input.value}),
+      ],
       (service) => service.enterText(row, column, text),
       // The service reads the column as it is stored, which may have just
       // changed type.
@@ -135,11 +165,12 @@ class PendingSaves extends Notifier<List<PendingSave>> {
       multiple: column.type == ColumnType.multiCategory,
     );
     return _reportingRefusal(
-      row,
-      {column: value},
-      () => _showWhileSaving(row, {
-        column.id: value,
-      }, (service) => service.toggleCellCategory(row, column, name)),
+      [
+        (row: row, values: {column: value}),
+      ],
+      () => _showWhileSaving([
+        PendingSave._(row.sheetId, row.id, {column.id: value}),
+      ], (service) => service.toggleCellCategory(row, column, name)),
     );
   }
 
@@ -162,16 +193,18 @@ class PendingSaves extends Notifier<List<PendingSave>> {
     }
   }
 
-  /// Runs [write] unless [values] break an error-level constraint in [row].
+  /// Runs [write] unless the values of one of [writes] break an error-level
+  /// constraint in its row.
   Future<void> _reportingRefusal(
-    SheetRow row,
-    Map<ColumnDef, CellValue?> values,
+    List<({SheetRow row, Map<ColumnDef, CellValue?> values})> writes,
     Future<void> Function() write,
   ) async {
     final refusals = ref.read(refusedCellWriteProvider.notifier);
-    if (refusalOf(row, values) case final refusal?) {
-      refusals.report(refusal);
-      return;
+    for (final (:row, :values) in writes) {
+      if (refusalOf(row, values) case final refusal?) {
+        refusals.report(refusal);
+        return;
+      }
     }
     try {
       await write();
@@ -239,42 +272,43 @@ class PendingSaves extends Notifier<List<PendingSave>> {
     ];
   }
 
-  /// [values] are shown in the rows of the sheet of [row] until the store
-  /// shows them, or until [write] fails or, according to [savedNothing],
-  /// changes nothing.
+  /// Each of [saves] is shown in the rows of its sheet until the store shows
+  /// it, or until [write] fails or, according to [savedNothing], changes
+  /// nothing.
   Future<T> _showWhileSaving<T>(
-    SheetRow row,
-    Map<ColumnId, CellValue?> values,
+    List<PendingSave> saves,
     Future<T> Function(WorkbookService service) write, {
     bool Function(T result)? savedNothing,
   }) async {
-    final pending = PendingSave._(row.sheetId, row.id, values);
-    pending._storedRowsSubscription = ref.listen(
-      storedRowsProvider(row.sheetId),
-      (_, next) {
-        final rows = next.value;
-        if (rows != null &&
-            (pending._saveFinished || pending._isShownBy(rows))) {
-          _forget(pending);
-        }
-      },
-    );
-    state = [...state, pending];
+    for (final pending in saves) {
+      pending._storedRowsSubscription = ref.listen(
+        storedRowsProvider(pending.sheetId),
+        (_, next) {
+          final rows = next.value;
+          if (rows != null &&
+              (pending._saveFinished || pending._isShownBy(rows))) {
+            _forget(pending);
+          }
+        },
+      );
+    }
+    state = [...state, ...saves];
     final T result;
     try {
       result = await write(ref.read(workbookServiceProvider));
     } catch (_) {
-      _forget(pending);
+      saves.forEach(_forget);
       rethrow;
     }
     if (!ref.mounted) return result;
-    final rows = ref.read(storedRowsProvider(row.sheetId)).value;
-    if (rows == null ||
-        pending._isShownBy(rows) ||
-        (savedNothing?.call(result) ?? false)) {
-      _forget(pending);
-    } else {
-      pending._saveFinished = true;
+    final nothingSaved = savedNothing?.call(result) ?? false;
+    for (final pending in saves) {
+      final rows = ref.read(storedRowsProvider(pending.sheetId)).value;
+      if (rows == null || pending._isShownBy(rows) || nothingSaved) {
+        _forget(pending);
+      } else {
+        pending._saveFinished = true;
+      }
     }
     return result;
   }
@@ -436,6 +470,47 @@ final class ColumnsSelected extends GridSelection {
       Object.hash(ColumnsSelected, anchor, Object.hashAllUnordered(columnIds));
 }
 
+typedef CellAt = ({RowId rowId, ColumnId columnId});
+
+/// The cells picked by dragging the mouse from [anchor] to [extent], or with
+/// Shift+click: the rectangle of the rows and columns the grid shows between
+/// the two, as in a spreadsheet. The rectangle follows the display order, not
+/// the order of the sheet. A single cell is a [CellSelected].
+final class CellRangeSelected extends GridSelection {
+  const CellRangeSelected(this.anchor, this.extent);
+
+  /// Where the drag started: it stays while the other corner follows the
+  /// pointer.
+  final CellAt anchor;
+  final CellAt extent;
+
+  /// The rows of [shownInOrder] from that of [anchor] to that of [extent].
+  /// Empty when one of the two is no longer shown.
+  List<RowId> rowIdsAmong(List<RowId> shownInOrder) =>
+      _fromTo(shownInOrder, anchor.rowId, extent.rowId);
+
+  List<ColumnId> columnIdsAmong(List<ColumnId> shownInOrder) =>
+      _fromTo(shownInOrder, anchor.columnId, extent.columnId);
+
+  static List<T> _fromTo<T>(List<T> shownInOrder, T from, T to) {
+    final start = shownInOrder.indexOf(from);
+    final end = shownInOrder.indexOf(to);
+    if (start < 0 || end < 0) return const [];
+    return start <= end
+        ? shownInOrder.sublist(start, end + 1)
+        : shownInOrder.sublist(end, start + 1);
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is CellRangeSelected &&
+      other.anchor == anchor &&
+      other.extent == extent;
+
+  @override
+  int get hashCode => Object.hash(CellRangeSelected, anchor, extent);
+}
+
 /// A calc cell below a column, at the bottom of the grid. [index] is a
 /// zero-based line number.
 final class CalcCellSelected extends SelectionInColumn {
@@ -533,6 +608,12 @@ class Selection extends Notifier<GridSelection?> {
     if (edit) _requestEdit();
   }
 
+  /// Unlike a click, a single cell does not take the input: the mouse button
+  /// may still be down.
+  void selectCells(CellAt anchor, CellAt extent) => state = anchor == extent
+      ? CellSelected(anchor.rowId, anchor.columnId)
+      : CellRangeSelected(anchor, extent);
+
   void selectColumn(ColumnId columnId) => state = ColumnSelected(columnId);
 
   void selectRow(RowId rowId) => state = RowSelected(rowId);
@@ -551,6 +632,7 @@ class Selection extends Notifier<GridSelection?> {
       anchor: switch (current) {
         ColumnsSelected(:final anchor) => anchor,
         SelectionInColumn(:final columnId) => columnId,
+        CellRangeSelected(:final anchor) => anchor.columnId,
         _ => null,
       },
       shownInOrder: shownColumnIds,
@@ -576,6 +658,7 @@ class Selection extends Notifier<GridSelection?> {
       anchor: switch (current) {
         RowsSelected(:final anchor) => anchor,
         RowSelected(:final rowId) || CellSelected(:final rowId) => rowId,
+        CellRangeSelected(:final anchor) => anchor.rowId,
         _ => null,
       },
       shownInOrder: shownRowIds,

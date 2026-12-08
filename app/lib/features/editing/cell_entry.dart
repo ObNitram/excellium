@@ -48,6 +48,11 @@ class CellEntry extends Notifier<CellEntryRefusal?> {
   /// `null` when the selected cell is not on screen.
   FocusNode? cellField;
 
+  /// Set by a click in the text of the selected cell, or F2, until another cell
+  /// gets selected: the arrows then move the cursor, and dragging the mouse
+  /// selects text rather than cells, as in the edit mode of a spreadsheet.
+  bool editingTextInCell = false;
+
   /// Text of the cell as it was loaded in the field: if it has not changed, no
   /// input is in progress.
   String _loadedText = '';
@@ -189,8 +194,13 @@ class CellEntry extends Notifier<CellEntryRefusal?> {
         columnIndex >= columns.length) {
       return false;
     }
-    final rowId = rows[rowIndex].id;
-    final column = columns[columnIndex];
+    selectFromKeyboard(rows[rowIndex].id, columns[columnIndex]);
+    return true;
+  }
+
+  /// Selects the cell of [column] in [rowId] as the keyboard reaches it: ready
+  /// for input, and brought into view.
+  void selectFromKeyboard(RowId rowId, ColumnDef column) {
     // A click on a formula cell gives the input to the formula of its column,
     // in the edit bar. The keyboard stays in the grid instead, to move on.
     final keyboardStaysInGrid = column.type == ColumnType.formula;
@@ -203,7 +213,6 @@ class CellEntry extends Notifier<CellEntryRefusal?> {
       );
     }
     ref.read(rowToRevealProvider.notifier).reveal(rowId, columnId: column.id);
-    return true;
   }
 
   void cancel() {

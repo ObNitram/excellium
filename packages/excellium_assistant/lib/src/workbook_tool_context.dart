@@ -3,8 +3,9 @@ import 'package:excellium_core/excellium_core.dart';
 import 'assistant_tool.dart';
 
 /// What the user has selected in the shown sheet: whole columns ([columnIds]
-/// alone), whole rows ([rowIds] alone), a cell (one column and one row) or a
-/// calc cell below the table (one column and [calcCellIndex], zero-based).
+/// alone), whole rows ([rowIds] alone), a cell (one column and one row), a
+/// range of cells (the columns and the rows it spans) or a calc cell below the
+/// table (one column and [calcCellIndex], zero-based).
 typedef UserSelection = ({
   List<ColumnId> columnIds,
   List<RowId> rowIds,

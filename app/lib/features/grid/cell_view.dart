@@ -14,6 +14,7 @@ import '../formulas/formula_text.dart';
 import 'cell_field.dart';
 import 'cell_format.dart';
 import 'cell_keys.dart';
+import 'cell_range.dart';
 import 'column_type_ui.dart';
 import 'grid_providers.dart';
 
@@ -26,6 +27,9 @@ class CellView extends ConsumerWidget {
     required this.height,
     required this.selected,
     required this.inSelectedColumnOrRow,
+    this.inSelectedRange = false,
+    this.activeInRange = false,
+    this.rangeLines,
   });
 
   final SheetRow row;
@@ -36,6 +40,17 @@ class CellView extends ConsumerWidget {
 
   /// In an entirely selected column or row.
   final bool inSelectedColumnOrRow;
+
+  final bool inSelectedRange;
+
+  /// The cell the range was started from, which Enter, Tab and the arrows
+  /// move from: framed like a selected cell, inside the range.
+  final bool activeInRange;
+
+  /// The parts of the thin line around a selected range that lie on the grid
+  /// lines of this cell, as in a spreadsheet. A cell just above the range, or
+  /// on its left, draws some too.
+  final Edges? rangeLines;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -63,7 +78,7 @@ class CellView extends ConsumerWidget {
         // and the chosen borders are drawn on top, like the inner shadow of
         // the mockup, so that the text does not move.
         Lined(
-          color: inSelectedColumnOrRow
+          color: inSelectedColumnOrRow || inSelectedRange
               ? AppColors.columnTint
               : (style.fillColor == null
                     ? AppColors.surface
@@ -75,7 +90,9 @@ class CellView extends ConsumerWidget {
               CellBorder.bottom => const Edges(bottom: Line(AppColors.text)),
               CellBorder.box => const Edges.all(Line(AppColors.text)),
             },
+            ?rangeLines,
             if (selected) refused ? refusedFrame : selectionFrame,
+            if (activeInRange) selectionFrame,
           ],
           child: _withConstraintMark(
             brokenConstraints,
@@ -99,39 +116,42 @@ class CellView extends ConsumerWidget {
           ),
         );
 
-    return Semantics(
-      label: 'Cellule ${column.letter}${row.position + 1}',
-      selected: selected,
-      child: AppInkWell(
-        // A cell is not a button.
-        mouseCursor: SystemMouseCursors.basic,
-        // A click selects the cell and opens the input: the user types right
-        // away, in the cell.
-        onTap: () => ref
-            .read(selectionProvider.notifier)
-            .select(row.id, column.id, edit: true),
-        child: editing
-            ? cellBox(
-                CellField(
+    return CellRangeTarget(
+      cell: (rowId: row.id, columnId: column.id),
+      child: Semantics(
+        label: 'Cellule ${column.letter}${row.position + 1}',
+        selected: selected || inSelectedRange,
+        child: AppInkWell(
+          // A cell is not a button.
+          mouseCursor: SystemMouseCursors.basic,
+          // A click selects the cell and opens the input: the user types right
+          // away, in the cell.
+          onTap: () => ref
+              .read(selectionProvider.notifier)
+              .select(row.id, column.id, edit: true),
+          child: editing
+              ? cellBox(
+                  CellField(
+                    cell: (row: row, column: column),
+                    style: _textStyle(style),
+                    textAlign: _textAlign(style),
+                    wrap: style.wrap,
+                  ),
+                )
+              : choosing
+              ? CellChoiceField(
                   cell: (row: row, column: column),
-                  style: _textStyle(style),
-                  textAlign: _textAlign(style),
-                  wrap: style.wrap,
-                ),
-              )
-            : choosing
-            ? CellChoiceField(
-                cell: (row: row, column: column),
-                textStyle: _textStyle(style),
-                value: _pills(_choicePills(ref), style),
-                cellBuilder: cellBox,
-              )
-            : selected
-            ? CellKeyboardFocus(
-                cell: (row: row, column: column),
-                child: cellBox(_content(ref, style)),
-              )
-            : cellBox(_content(ref, style)),
+                  textStyle: _textStyle(style),
+                  value: _pills(_choicePills(ref), style),
+                  cellBuilder: cellBox,
+                )
+              : selected
+              ? CellKeyboardFocus(
+                  cell: (row: row, column: column),
+                  child: cellBox(_content(ref, style)),
+                )
+              : cellBox(_content(ref, style)),
+        ),
       ),
     );
   }

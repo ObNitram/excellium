@@ -22,6 +22,7 @@ import '../columns/rename_category.dart';
 import '../constraints/column_constraints_button.dart';
 import '../constraints/constraint_mark.dart';
 import '../constraints/constraint_text.dart';
+import '../grid/cell_range.dart';
 import '../grid/grid_providers.dart';
 import '../styling/pill_color_item.dart';
 import 'calc_editor.dart';
@@ -117,6 +118,7 @@ class _EditBarState extends ConsumerState<EditBar> {
     final row = ref.watch(selectedRowProvider);
     final selectedRows = ref.watch(selectedWholeRowsProvider);
     final selectedColumns = ref.watch(selectedWholeColumnsProvider);
+    final range = ref.watch(selectedCellRangeProvider);
 
     final Widget content;
     if (calcColumn != null && selection != null) {
@@ -160,6 +162,14 @@ class _EditBarState extends ConsumerState<EditBar> {
         child: const _SelectionHint(
           'Ligne entière sélectionnée : un clic droit sur son numéro ouvre '
           'son menu. Ctrl+clic ou Maj+clic en sélectionne d\'autres.',
+        ),
+      );
+    } else if (range != null) {
+      content = _Line(
+        reference: '${range.rows.length * range.columns.length} cellules',
+        child: const _SelectionHint(
+          'Cellules sélectionnées : Suppr les vide d\'un coup. Maj+clic '
+          'étend la sélection jusqu\'à la cellule cliquée.',
         ),
       );
     } else if (selection is RowsSelected && selectedRows.length > 1) {

@@ -57,6 +57,15 @@ Map<String, Object?>? _describeSelection(
       },
     };
   }
+  if (selectedColumns.isNotEmpty &&
+      selectedRows.isNotEmpty &&
+      selectedColumns.length + selectedRows.length > 2) {
+    return {
+      'kind': 'cells',
+      'columns': [for (final column in selectedColumns) describeColumn(column)],
+      'rows': [for (final row in selectedRows) row.position + 1],
+    };
+  }
   switch (selectedColumns) {
     case []:
       return null;

@@ -104,7 +104,12 @@ class _ColumnHeaderState extends ConsumerState<ColumnHeader> {
     final spec = ref.watch(viewSpecProvider(column.sheetId));
     final columnSelected =
         selection?.wholeColumnIds.contains(column.id) ?? false;
-    final active = selection is CellSelected && selection.columnId == column.id;
+    final active = switch (selection) {
+      CellSelected(:final columnId) => columnId == column.id,
+      CellRangeSelected() =>
+        selection.columnIdsAmong(widget.shownColumnIds).contains(column.id),
+      _ => false,
+    };
     final sort = spec.query.sort;
     final sorted = sort?.columnId == column.id;
     final filtered = spec.query.activeFilters.containsKey(column.id);

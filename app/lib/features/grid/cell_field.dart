@@ -47,13 +47,13 @@ class CellField extends ConsumerStatefulWidget {
 class _CellFieldState extends ConsumerState<CellField> {
   late final _focus = FocusNode(onKeyEvent: _moveFromCell);
   late final CellEntry _entry;
-  bool _arrowsMoveTheCursor = false;
 
   @override
   void initState() {
     super.initState();
     _entry = ref.read(cellEntryProvider.notifier);
     _entry.cellField = _focus;
+    _entry.editingTextInCell = false;
     WorkbookFields.register(_focus, pending: () => _entry.pending);
   }
 
@@ -79,7 +79,7 @@ class _CellFieldState extends ConsumerState<CellField> {
       case null:
       // Enter alone is the action of the field: see onSubmitted.
       case (key: CellMoveKey.enter, direction: AxisDirection.down):
-      case (key: CellMoveKey.arrow, direction: _) when _arrowsMoveTheCursor:
+      case (key: CellMoveKey.arrow, direction: _) when _entry.editingTextInCell:
         return KeyEventResult.ignored;
       case (key: _, :final direction):
         unawaited(_entry.submit(widget.cell, _focus, towards: direction));
@@ -87,7 +87,7 @@ class _CellFieldState extends ConsumerState<CellField> {
     }
   }
 
-  void _editText() => _arrowsMoveTheCursor = true;
+  void _editText() => _entry.editingTextInCell = true;
 
   @override
   Widget build(BuildContext context) {

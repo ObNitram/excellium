@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart' show immutable;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../shared/providers.dart';
+import '../grid/cell_range.dart';
 import '../grid/grid_providers.dart';
 import '../views/view_providers.dart';
 import '../workbook/workbook_providers.dart';
@@ -63,6 +64,14 @@ final workbookToolContextProvider = Provider<WorkbookToolContext>(
         rowIds: [...rowIds],
         calcCellIndex: null,
       ),
+      CellRangeSelected() => switch (ref.read(selectedCellRangeProvider)) {
+        null => null,
+        (:final rows, :final columns) => (
+          columnIds: [for (final column in columns) column.id],
+          rowIds: [for (final row in rows) row.id],
+          calcCellIndex: null,
+        ),
+      },
     },
     currentView: (sheetId) => ref.read(viewSpecProvider(sheetId)),
     showView: (sheetId, view) =>

@@ -12,6 +12,7 @@ import '../assistant/api_key_dialog.dart';
 import '../assistant/assistant_chat.dart';
 import '../columns/delete_column.dart';
 import '../files/workbook_file_actions.dart';
+import '../grid/cell_range.dart';
 import '../grid/grid_providers.dart';
 import '../grid/sheet_grid.dart' show deleteRows;
 import '../schema/schema_providers.dart';
@@ -190,6 +191,7 @@ List<Widget> _edit(
   final undo =
       watch.watch(undoStateProvider).value ?? (canUndo: false, canRedo: false);
   final cell = watch.watch(selectedCellProvider);
+  final range = watch.watch(selectedCellRangeProvider);
   final row = watch.watch(selectedRowProvider);
   final column = watch.watch(selectedColumnProvider);
   final selectedRows = watch.watch(selectedWholeRowsProvider);
@@ -218,16 +220,27 @@ List<Widget> _edit(
       onTap: undo.canRedo ? service.redo : null,
     ),
     _divider,
-    _item(
-      label: 'Vider la cellule',
-      icon: AppIcons.close,
-      close: close,
-      onTap: cell == null || cell.column.type == ColumnType.formula
-          ? null
-          : () => act.read(pendingSavesProvider.notifier).save(cell.row, {
-              cell.column: null,
-            }),
-    ),
+    if (range != null)
+      _item(
+        label: 'Vider les ${range.rows.length * range.columns.length} cellules',
+        icon: AppIcons.close,
+        shortcut: 'Suppr',
+        close: close,
+        onTap: () => act
+            .read(pendingSavesProvider.notifier)
+            .clearCells(range.rows, range.columns),
+      )
+    else
+      _item(
+        label: 'Vider la cellule',
+        icon: AppIcons.close,
+        close: close,
+        onTap: cell == null || cell.column.type == ColumnType.formula
+            ? null
+            : () => act.read(pendingSavesProvider.notifier).save(cell.row, {
+                cell.column: null,
+              }),
+      ),
     _item(
       label: switch (rowsToDelete) {
         [] => 'Supprimer la ligne',
