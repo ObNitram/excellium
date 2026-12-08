@@ -58,63 +58,7 @@ final class DriftStore implements ExcelliumStore {
       _db.transaction(action);
 
   @override
-  Future<WorkbookSnapshot> snapshot() => _db.transaction(
-    () async => _DriftSnapshot(
-      sheets: await _db.select(_db.sheetRecords).get(),
-      columns: await _db.select(_db.columnRecords).get(),
-      rows: await _db.select(_db.rowRecords).get(),
-      cells: await _db.select(_db.cellRecords).get(),
-      styles: await _db.select(_db.cellStyleRecords).get(),
-      views: await _db.select(_db.viewRecords).get(),
-    ),
-  );
-
-  @override
-  Future<void> restore(WorkbookSnapshot snapshot) {
-    if (snapshot is! _DriftSnapshot) {
-      throw ArgumentError('Instantané pris par un autre stockage.');
-    }
-    // The raw records are written back unchanged, so identifiers, positions and
-    // encoded content come back exactly as they were.
-    return _db.transaction(() async {
-      await _db.delete(_db.cellStyleRecords).go();
-      await _db.delete(_db.cellRecords).go();
-      await _db.delete(_db.viewRecords).go();
-      await _db.delete(_db.rowRecords).go();
-      await _db.delete(_db.columnRecords).go();
-      await _db.delete(_db.sheetRecords).go();
-      await _db.batch((batch) {
-        batch
-          ..insertAll(_db.sheetRecords, snapshot.sheets)
-          ..insertAll(_db.columnRecords, snapshot.columns)
-          ..insertAll(_db.rowRecords, snapshot.rows)
-          ..insertAll(_db.cellRecords, snapshot.cells)
-          ..insertAll(_db.cellStyleRecords, snapshot.styles)
-          ..insertAll(_db.viewRecords, snapshot.views);
-      });
-    });
-  }
-
-  @override
   Future<void> close() => _db.close();
-}
-
-final class _DriftSnapshot implements WorkbookSnapshot {
-  _DriftSnapshot({
-    required this.sheets,
-    required this.columns,
-    required this.rows,
-    required this.cells,
-    required this.styles,
-    required this.views,
-  });
-
-  final List<SheetRecord> sheets;
-  final List<ColumnRecord> columns;
-  final List<RowRecord> rows;
-  final List<CellRecord> cells;
-  final List<CellStyleRecord> styles;
-  final List<ViewRecord> views;
 }
 
 final class _Sheets implements SheetRepository {
@@ -190,6 +134,30 @@ final class _Sheets implements SheetRepository {
       }
     });
   }
+
+  @override
+  Future<void> insertSheet(Sheet sheet) {
+    return _db.transaction(() async {
+      final count = await _db.sheetRecords.count().getSingle();
+      final position = sheet.position.clamp(0, count);
+      await (_db.update(
+        _db.sheetRecords,
+      )..where((t) => t.position.isBiggerOrEqualValue(position))).write(
+        SheetRecordsCompanion.custom(
+          position: _db.sheetRecords.position + const Constant(1),
+        ),
+      );
+      await _db
+          .into(_db.sheetRecords)
+          .insert(
+            SheetRecordsCompanion.insert(
+              id: sheet.id.value,
+              name: sheet.name,
+              position: position,
+            ),
+          );
+    });
+  }
 }
 
 final class _Columns implements ColumnRepository {
@@ -249,6 +217,14 @@ final class _Columns implements ColumnRepository {
       (await _ordered(sheetId).get()).map(_toColumn).toList();
 
   @override
+  Future<ColumnDef?> getColumn(ColumnId id) async {
+    final record = await (_db.select(
+      _db.columnRecords,
+    )..where((t) => t.id.equals(id.value))).getSingleOrNull();
+    return record == null ? null : _toColumn(record);
+  }
+
+  @override
   Future<ColumnDef> addColumn(
     SheetId sheetId, {
     String name = '',
@@ -285,26 +261,27 @@ final class _Columns implements ColumnRepository {
     });
   }
 
-  @override
-  Future<void> updateColumn(ColumnDef column) =>
-      (_db.update(
-        _db.columnRecords,
-      )..where((t) => t.id.equals(column.id.value))).write(
-        ColumnRecordsCompanion(
-          name: Value(column.name),
-          type: Value(column.type.name),
-          width: Value(column.width),
-          reference: Value(_encodeReference(column)),
-          style: Value(encodeCellStyle(column.style)),
-          options: Value(encodeOptions(column.options)),
-          pillColors: Value(encodePillColors(column.pillColors)),
-          formula: Value(column.formula.isEmpty ? null : column.formula),
-          groupCalc: Value(column.groupCalc.isEmpty ? null : column.groupCalc),
-          calcCells: Value(encodeCalcCells(column.calcCells)),
-          quantityUnit: Value(column.quantityUnit?.name),
-          constraints: Value(encodeColumnConstraints(column.constraints)),
-        ),
+  /// Everything but the identifiers and the position.
+  static ColumnRecordsCompanion _savedFields(ColumnDef column) =>
+      ColumnRecordsCompanion(
+        name: Value(column.name),
+        type: Value(column.type.name),
+        width: Value(column.width),
+        reference: Value(_encodeReference(column)),
+        style: Value(encodeCellStyle(column.style)),
+        options: Value(encodeOptions(column.options)),
+        pillColors: Value(encodePillColors(column.pillColors)),
+        formula: Value(column.formula.isEmpty ? null : column.formula),
+        groupCalc: Value(column.groupCalc.isEmpty ? null : column.groupCalc),
+        calcCells: Value(encodeCalcCells(column.calcCells)),
+        quantityUnit: Value(column.quantityUnit?.name),
+        constraints: Value(encodeColumnConstraints(column.constraints)),
       );
+
+  @override
+  Future<void> updateColumn(ColumnDef column) => (_db.update(
+    _db.columnRecords,
+  )..where((t) => t.id.equals(column.id.value))).write(_savedFields(column));
 
   @override
   Future<void> reorderColumns(SheetId sheetId, List<ColumnId> orderedIds) {
@@ -335,6 +312,60 @@ final class _Columns implements ColumnRepository {
               ..where((t) => t.id.equals(other.id)))
             .write(ColumnRecordsCompanion(position: Value(index)));
       }
+    });
+  }
+
+  @override
+  Future<void> insertColumn(
+    ColumnDef column, {
+    Map<RowId, CellValue> cells = const {},
+    Map<RowId, CellStyle> styles = const {},
+  }) {
+    return _db.transaction(() async {
+      final sheetId = column.sheetId.value;
+      final count = await _db.columnRecords
+          .count(where: (t) => t.sheetId.equals(sheetId))
+          .getSingle();
+      final position = column.position.clamp(0, count);
+      await (_db.update(_db.columnRecords)..where(
+            (t) =>
+                t.sheetId.equals(sheetId) &
+                t.position.isBiggerOrEqualValue(position),
+          ))
+          .write(
+            ColumnRecordsCompanion.custom(
+              position: _db.columnRecords.position + const Constant(1),
+            ),
+          );
+      await _db
+          .into(_db.columnRecords)
+          .insert(
+            _savedFields(column).copyWith(
+              id: Value(column.id.value),
+              sheetId: Value(sheetId),
+              position: Value(position),
+            ),
+          );
+      await _db.batch((batch) {
+        batch
+          ..insertAll(_db.cellRecords, [
+            for (final MapEntry(key: rowId, :value) in cells.entries)
+              CellRecordsCompanion.insert(
+                rowId: rowId.value,
+                columnId: column.id.value,
+                value: encodeCellValue(value),
+              ),
+          ])
+          ..insertAll(_db.cellStyleRecords, [
+            for (final MapEntry(key: rowId, value: style) in styles.entries)
+              if (encodeCellStyle(style) case final encoded?)
+                CellStyleRecordsCompanion.insert(
+                  rowId: rowId.value,
+                  columnId: column.id.value,
+                  style: encoded,
+                ),
+          ]);
+      });
     });
   }
 }
@@ -409,6 +440,32 @@ final class _Rows implements RowRepository {
   @override
   Future<List<SheetRow>> getRows(SheetId sheetId) async =>
       _assemble(sheetId, await _rowsCellsAndStyles(sheetId).get());
+
+  @override
+  Future<SheetRow?> getRow(RowId id) async {
+    // A single query, like the rows of a sheet: the history reads the row
+    // before every cell it records.
+    final results = await _db
+        .customSelect(
+          'SELECT 0 AS kind, "rows".id AS row_id, "rows".sheet_id, '
+          '"rows".position, "rows".height, cells.column_id, '
+          'cells.value AS content '
+          'FROM "rows" LEFT JOIN cells ON cells.row_id = "rows".id '
+          'WHERE "rows".id = ?1 '
+          'UNION ALL '
+          'SELECT 1, row_id, NULL, NULL, NULL, column_id, style '
+          'FROM cell_styles WHERE row_id = ?1 '
+          'ORDER BY kind',
+          variables: [Variable.withString(id.value)],
+          readsFrom: {_db.rowRecords, _db.cellRecords, _db.cellStyleRecords},
+        )
+        .get();
+    if (results.isEmpty || results.first.read<int>('kind') != 0) return null;
+    return _assemble(
+      SheetId(results.first.read<String>('sheet_id')),
+      results,
+    ).single;
+  }
 
   @override
   Future<SheetRow> addRow(SheetId sheetId) {
@@ -570,6 +627,75 @@ final class _Rows implements RowRepository {
       }
     });
   }
+
+  @override
+  Future<void> insertRows(List<SheetRow> rows) {
+    return _db.transaction(() async {
+      final insertedBySheet = <SheetId, List<SheetRow>>{};
+      for (final row in rows) {
+        (insertedBySheet[row.sheetId] ??= []).add(row);
+      }
+      for (final MapEntry(key: sheetId, value: inserted)
+          in insertedBySheet.entries) {
+        // The new order is worked out here, then only the rows whose position
+        // changes are written: shifting the following rows once per inserted
+        // row would take a time that grows with the square of their number.
+        final existing =
+            await (_db.select(_db.rowRecords)
+                  ..where((t) => t.sheetId.equals(sheetId.value))
+                  ..orderBy([(t) => OrderingTerm.asc(t.position)]))
+                .get();
+        final ordered = <String>[for (final record in existing) record.id];
+        for (final row in inserted) {
+          ordered.insert(row.position.clamp(0, ordered.length), row.id.value);
+        }
+        final positions = {
+          for (final (index, id) in ordered.indexed) id: index,
+        };
+        await _db.batch((batch) {
+          for (final record in existing) {
+            final position = positions[record.id]!;
+            if (position == record.position) continue;
+            batch.update(
+              _db.rowRecords,
+              RowRecordsCompanion(position: Value(position)),
+              where: (t) => t.id.equals(record.id),
+            );
+          }
+          batch
+            ..insertAll(_db.rowRecords, [
+              for (final row in inserted)
+                RowRecordsCompanion.insert(
+                  id: row.id.value,
+                  sheetId: sheetId.value,
+                  position: positions[row.id.value]!,
+                  height: Value(row.height),
+                ),
+            ])
+            ..insertAll(_db.cellRecords, [
+              for (final row in inserted)
+                for (final MapEntry(key: columnId, :value) in row.cells.entries)
+                  CellRecordsCompanion.insert(
+                    rowId: row.id.value,
+                    columnId: columnId.value,
+                    value: encodeCellValue(value),
+                  ),
+            ])
+            ..insertAll(_db.cellStyleRecords, [
+              for (final row in inserted)
+                for (final MapEntry(key: columnId, value: style)
+                    in row.styles.entries)
+                  if (encodeCellStyle(style) case final encoded?)
+                    CellStyleRecordsCompanion.insert(
+                      rowId: row.id.value,
+                      columnId: columnId.value,
+                      style: encoded,
+                    ),
+            ]);
+        });
+      }
+    });
+  }
 }
 
 final class _Views implements ViewRepository {
@@ -599,6 +725,14 @@ final class _Views implements ViewRepository {
   @override
   Future<List<SavedView>> getViews(SheetId sheetId) async =>
       (await _ordered(sheetId).get()).map(_toView).toList();
+
+  @override
+  Future<SavedView?> getView(ViewId id) async {
+    final record = await (_db.select(
+      _db.viewRecords,
+    )..where((t) => t.id.equals(id.value))).getSingleOrNull();
+    return record == null ? null : _toView(record);
+  }
 
   @override
   Future<SavedView> createView(
@@ -671,6 +805,38 @@ final class _Views implements ViewRepository {
         await (_db.update(_db.viewRecords)..where((t) => t.id.equals(other.id)))
             .write(ViewRecordsCompanion(position: Value(index)));
       }
+    });
+  }
+
+  @override
+  Future<void> insertView(SavedView view) {
+    return _db.transaction(() async {
+      final sheetId = view.sheetId.value;
+      final count = await _db.viewRecords
+          .count(where: (t) => t.sheetId.equals(sheetId))
+          .getSingle();
+      final position = view.position.clamp(0, count);
+      await (_db.update(_db.viewRecords)..where(
+            (t) =>
+                t.sheetId.equals(sheetId) &
+                t.position.isBiggerOrEqualValue(position),
+          ))
+          .write(
+            ViewRecordsCompanion.custom(
+              position: _db.viewRecords.position + const Constant(1),
+            ),
+          );
+      await _db
+          .into(_db.viewRecords)
+          .insert(
+            ViewRecordsCompanion.insert(
+              id: view.id.value,
+              sheetId: sheetId,
+              name: view.name,
+              position: position,
+              spec: encodeViewSpec(view.spec),
+            ),
+          );
     });
   }
 }

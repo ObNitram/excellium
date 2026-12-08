@@ -23,49 +23,41 @@ import 'workbook_exchange.dart';
 final class WorkbookService {
   /// Without [formulaEngine], renaming a column leaves the formulas that cite
   /// it as they are, and the conditions of the constraints refuse nothing.
-  /// [clock] is what `Aujourdhui()` reads in those conditions.
+  /// [clock] is what `Aujourdhui()` reads in those conditions. [history], when
+  /// given, must record [store].
   WorkbookService(
     ExcelliumStore store, {
     UndoHistory? history,
     this._formulaEngine,
     DateTime Function()? clock,
-  }) : _store = store,
-       history = history ?? UndoHistory(store),
+  }) : history = history ?? UndoHistory(store),
        _clock = clock ?? DateTime.now;
 
-  final ExcelliumStore _store;
   final UndoHistory history;
   final FormulaEngine? _formulaEngine;
   final DateTime Function() _clock;
 
-  /// An action that calls another one is recorded only once.
-  int _nestedChangeDepth = 0;
+  /// Every write goes through it, for [history] to record it.
+  ExcelliumStore get _store => history.recordingStore;
 
-  /// Keeps the state of the workbook in the history, then runs [action].
-  /// [mergeKey] merges as-you-type input; [changed] tells, from the result,
-  /// whether anything changed.
+  /// While positive, changes are not recorded in the history.
+  int _unrecordedDepth = 0;
+
+  /// Runs [action] as one entry of the history, named [label]. An action that
+  /// calls another one makes a single entry, under its own label. A change
+  /// that writes nothing does not enter the history. [mergeKey] merges
+  /// as-you-type input.
   Future<T> _change<T>(
+    String label,
     Future<T> Function() action, {
     Object? mergeKey,
-    bool Function(T result)? changed,
-  }) async {
-    if (_nestedChangeDepth > 0) return action();
-    _nestedChangeDepth++;
-    var recorded = false;
-    try {
-      recorded = await history.record(mergeKey: mergeKey);
-      final result = await action();
-      if (recorded && changed != null && !changed(result)) {
-        history.discardLast();
-      }
-      return result;
-    } catch (_) {
-      if (recorded) history.discardLast();
-      rethrow;
-    } finally {
-      _nestedChangeDepth--;
-    }
+  }) {
+    if (_unrecordedDepth > 0) return action();
+    return history.change(label, action, mergeKey: mergeKey);
   }
+
+  static String _cellLabel(ColumnDef column, SheetRow row) =>
+      '« ${column.label} », ligne ${row.position + 1}';
 
   /// [change] receives the column as it is stored, not the caller's copy
   /// [column].
@@ -103,11 +95,11 @@ final class WorkbookService {
   }
 
   Future<T> _withoutRecordingInHistory<T>(Future<T> Function() action) async {
-    _nestedChangeDepth++;
+    _unrecordedDepth++;
     try {
       return await action();
     } finally {
-      _nestedChangeDepth--;
+      _unrecordedDepth--;
     }
   }
 
@@ -116,6 +108,116 @@ final class WorkbookService {
 
   /// Returns `false` if there is nothing to redo.
   Future<bool> redo() => history.redo();
+
+  /// Undoes [entry] alone, as a new entry of the history: see
+  /// [UndoHistory.revert]. What that breaks in the rules of the workbook is
+  /// then put right, in the same entry.
+  Future<void> revert(HistoryEntry entry) =>
+      history.revert(entry, repair: _repairAfterRevert);
+
+  /// Either every change of [changes] is saved, or none.
+  Future<T> atomically<T>(Future<T> Function() changes) =>
+      _store.transaction(changes);
+
+  /// Undoing an entry alone writes back what it had changed over the changes
+  /// made since, which may break the rules of the workbook. This puts them
+  /// right: a value that does not fit the type of its column is converted, or
+  /// erased; a category its column does not define is added to it; a
+  /// Reference column loses its link to a sheet that no longer exists, and its
+  /// cells the rows that are not in its linked sheet; views and searches stop
+  /// citing columns that no longer exist.
+  Future<void> _repairAfterRevert() async {
+    final sheets = await _store.sheets.getSheets();
+    final columnsBySheet = {
+      for (final sheet in sheets)
+        sheet.id: await _store.columns.getColumns(sheet.id),
+    };
+    final columnIdsBySheet = {
+      for (final MapEntry(key: sheetId, value: columns)
+          in columnsBySheet.entries)
+        sheetId: {for (final column in columns) column.id},
+    };
+    final rowsBySheet = {
+      for (final sheet in sheets) sheet.id: await _store.rows.getRows(sheet.id),
+    };
+    final rowIdsBySheet = {
+      for (final MapEntry(key: sheetId, value: rows) in rowsBySheet.entries)
+        sheetId: {for (final row in rows) row.id},
+    };
+    for (final sheet in sheets) {
+      for (final column in columnsBySheet[sheet.id]!) {
+        final reference = column.reference;
+        if (reference != null) {
+          final targetExists = columnIdsBySheet.containsKey(
+            reference.targetSheetId,
+          );
+          final searchColumnIds = [
+            for (final id in reference.searchColumnIds)
+              if (columnIdsBySheet[reference.targetSheetId]?.contains(id) ??
+                  false)
+                id,
+          ];
+          if (!targetExists && reference.targetSheetId != null ||
+              searchColumnIds.length != reference.searchColumnIds.length) {
+            await _updateColumn(
+              column,
+              (current) => current.copyWith(
+                reference: targetExists
+                    ? reference.copyWith(searchColumnIds: searchColumnIds)
+                    : ReferenceConfig(cardinality: reference.cardinality),
+              ),
+            );
+          }
+        }
+        final values = <CellValue>[];
+        for (final row in rowsBySheet[sheet.id]!) {
+          final value = row[column.id];
+          if (value == null) continue;
+          final fitting = switch (value) {
+            ReferenceValue(:final rowIds)
+                when column.type == ColumnType.reference =>
+              switch ([
+                for (final id in rowIds)
+                  if (rowIdsBySheet[reference?.targetSheetId]?.contains(id) ??
+                      false)
+                    id,
+              ]) {
+                [] => null,
+                final kept when kept.length == rowIds.length => value,
+                final kept => ReferenceValue(kept),
+              },
+            _ => convertCellValue(
+              value,
+              column.type,
+              targetUnit: column.quantityUnit,
+            ),
+          };
+          if (fitting != value) {
+            await _store.rows.setCell(row.id, column.id, fitting);
+          }
+          if (fitting != null) values.add(fitting);
+        }
+        await _addCategoriesOf(column, values);
+      }
+      final columnIds = columnIdsBySheet[sheet.id]!;
+      for (final view in await _store.views.getViews(sheet.id)) {
+        final spec = view.spec;
+        final citedColumnIds = {
+          ?spec.layout.keyColumnId,
+          ?spec.query.sort?.columnId,
+          ...spec.query.filters.keys,
+          ...spec.hiddenColumnIds,
+          ?spec.groupBy,
+        };
+        final cleaned = citedColumnIds
+            .where((id) => !columnIds.contains(id))
+            .fold(spec, (spec, id) => spec.withoutColumn(id));
+        if (cleaned != spec) {
+          await _store.views.updateView(view.copyWith(spec: cleaned));
+        }
+      }
+    }
+  }
 
   /// Meant to be written to a file (see `encodeWorkbookFile`).
   Future<WorkbookContent> exportWorkbook() => readWorkbook(_store);
@@ -129,6 +231,7 @@ final class WorkbookService {
       throw ArgumentError.value(content, 'content', 'aucune feuille');
     }
     return _change(
+      'Remplacement du classeur',
       () => _store.transaction(() => writeWorkbook(_store, content)),
     );
   }
@@ -148,45 +251,61 @@ final class WorkbookService {
     String? name,
     int columnCount = defaultColumnCount,
     int rowCount = defaultRowCount,
-  }) => _change(() async {
-    return _store.transaction(() async {
-      final existing = await _store.sheets.getSheets();
-      final sheet = await _store.sheets.createSheet(
-        name: name?.trim().isNotEmpty == true
-            ? name!.trim()
-            : _nextSheetName(existing),
-      );
-      for (var i = 0; i < columnCount; i++) {
-        await _store.columns.addColumn(sheet.id);
-      }
-      for (var i = 0; i < rowCount; i++) {
-        await _store.rows.addRow(sheet.id);
-      }
-      return sheet;
-    });
-  });
+  }) => _change(
+    name?.trim().isNotEmpty == true
+        ? 'Ajout de la feuille « ${name!.trim()} »'
+        : 'Ajout d\'une feuille',
+    () async {
+      return _store.transaction(() async {
+        final existing = await _store.sheets.getSheets();
+        final sheet = await _store.sheets.createSheet(
+          name: name?.trim().isNotEmpty == true
+              ? name!.trim()
+              : _nextSheetName(existing),
+        );
+        for (var i = 0; i < columnCount; i++) {
+          await _store.columns.addColumn(sheet.id);
+        }
+        for (var i = 0; i < rowCount; i++) {
+          await _store.rows.addRow(sheet.id);
+        }
+        return sheet;
+      });
+    },
+  );
 
   Future<SheetRow> addRow(SheetId sheetId) =>
-      _change(() => _store.rows.addRow(sheetId));
+      _change('Ajout d\'une ligne', () => _store.rows.addRow(sheetId));
 
   Future<ColumnDef> addColumn(SheetId sheetId) =>
-      _change(() => _store.columns.addColumn(sheetId));
+      _change('Ajout d\'une colonne', () => _store.columns.addColumn(sheetId));
 
-  Future<void> deleteView(ViewId id) =>
-      _change(() => _store.views.deleteView(id));
+  Future<void> deleteView(ViewId id) async {
+    final view = await _store.views.getView(id);
+    await _change(
+      view == null
+          ? 'Suppression d\'une vue'
+          : 'Suppression de la vue « ${view.name} »',
+      () => _store.views.deleteView(id),
+    );
+  }
 
   /// The view [sheetId] opens on; `null` for the full view. The history is
   /// left untouched if that view already is the default.
-  Future<void> setDefaultView(SheetId sheetId, ViewId? viewId) => _change<bool>(
-    () => _store.transaction(() async {
-      final views = await _store.views.getViews(sheetId);
-      final current = views.where((view) => view.isDefault).firstOrNull;
-      if (current?.id == viewId) return false;
-      await _store.views.setDefaultView(sheetId, viewId);
-      return true;
-    }),
-    changed: (changed) => changed,
-  );
+  Future<void> setDefaultView(SheetId sheetId, ViewId? viewId) async {
+    final view = viewId == null ? null : await _store.views.getView(viewId);
+    await _change(
+      view == null
+          ? 'Vue complète par défaut'
+          : 'Vue par défaut : « ${view.name} »',
+      () => _store.transaction(() async {
+        final views = await _store.views.getViews(sheetId);
+        final current = views.where((view) => view.isDefault).firstOrNull;
+        if (current?.id == viewId) return;
+        await _store.views.setDefaultView(sheetId, viewId);
+      }),
+    );
+  }
 
   /// An empty name is rejected. In that case, or if the name is unchanged, the
   /// history is left untouched.
@@ -203,6 +322,7 @@ final class WorkbookService {
     );
     if (taken) return false;
     await _change(
+      'Renommage de la feuille « ${sheet.name} » en « $trimmed »',
       () => _store.transaction(() async {
         await _rewriteFormulasOfTheWorkbook(
           renamedSheet: sheet,
@@ -217,40 +337,49 @@ final class WorkbookService {
   /// Reference columns of other sheets that targeted it lose their linked sheet
   /// and their values. Returns `false`, without changing anything, if it is the
   /// last sheet: a workbook always has at least one.
-  Future<bool> deleteSheet(SheetId id) => _change(() async {
-    return _store.transaction(() async {
-      final sheets = await _store.sheets.getSheets();
-      if (sheets.length <= 1 || !sheets.any((sheet) => sheet.id == id)) {
-        return false;
-      }
-      for (final other in sheets) {
-        if (other.id == id) continue;
-        final columns = await _store.columns.getColumns(other.id);
-        final linked = [
-          for (final column in columns)
-            if (column.reference?.targetSheetId == id) column,
-        ];
-        if (linked.isEmpty) continue;
-        final rows = await _store.rows.getRows(other.id);
-        for (final column in linked) {
-          await _store.columns.updateColumn(
-            column.copyWith(
-              reference: ReferenceConfig(
-                cardinality: column.reference!.cardinality,
+  Future<bool> deleteSheet(SheetId id) async {
+    final name = (await _store.sheets.getSheets())
+        .where((sheet) => sheet.id == id)
+        .firstOrNull
+        ?.name;
+    return _change(
+      name == null
+          ? 'Suppression d\'une feuille'
+          : 'Suppression de la feuille « $name »',
+      () => _store.transaction(() async {
+        final sheets = await _store.sheets.getSheets();
+        if (sheets.length <= 1 || !sheets.any((sheet) => sheet.id == id)) {
+          return false;
+        }
+        for (final other in sheets) {
+          if (other.id == id) continue;
+          final columns = await _store.columns.getColumns(other.id);
+          final linked = [
+            for (final column in columns)
+              if (column.reference?.targetSheetId == id) column,
+          ];
+          if (linked.isEmpty) continue;
+          final rows = await _store.rows.getRows(other.id);
+          for (final column in linked) {
+            await _store.columns.updateColumn(
+              column.copyWith(
+                reference: ReferenceConfig(
+                  cardinality: column.reference!.cardinality,
+                ),
               ),
-            ),
-          );
-          for (final row in rows) {
-            if (row[column.id] != null) {
-              await _store.rows.setCell(row.id, column.id, null);
+            );
+            for (final row in rows) {
+              if (row[column.id] != null) {
+                await _store.rows.setCell(row.id, column.id, null);
+              }
             }
           }
         }
-      }
-      await _store.sheets.deleteSheet(id);
-      return true;
-    });
-  }, changed: (done) => done);
+        await _store.sheets.deleteSheet(id);
+        return true;
+      }),
+    );
+  }
 
   /// See [deleteColumns]. Returns `false`, without changing anything, if it is
   /// the last column of the sheet.
@@ -261,98 +390,110 @@ final class WorkbookService {
   ///
   /// Returns `false`, without changing anything, if that would leave a sheet
   /// without columns, or if none of them exists any more.
-  Future<bool> deleteColumns(Iterable<ColumnDef> columns) => _change(() async {
-    final requestedIds = {for (final column in columns) column.id};
-    final sheetIds = {for (final column in columns) column.sheetId};
-    return _store.transaction(() async {
-      final deletedIds = <ColumnId>{};
-      for (final sheetId in sheetIds) {
-        final columnsOfSheet = await _store.columns.getColumns(sheetId);
-        final deletedOfSheet = [
-          for (final column in columnsOfSheet)
-            if (requestedIds.contains(column.id)) column.id,
-        ];
-        if (deletedOfSheet.length == columnsOfSheet.length) return false;
-        deletedIds.addAll(deletedOfSheet);
-      }
-      if (deletedIds.isEmpty) return false;
-      for (final sheet in await _store.sheets.getSheets()) {
-        for (final other in await _store.columns.getColumns(sheet.id)) {
-          final reference = other.reference;
-          if (deletedIds.contains(other.id) ||
-              reference == null ||
-              !reference.searchColumnIds.any(deletedIds.contains)) {
-            continue;
-          }
-          await _store.columns.updateColumn(
-            other.copyWith(
-              reference: reference.copyWith(
-                searchColumnIds: [
-                  for (final id in reference.searchColumnIds)
-                    if (!deletedIds.contains(id)) id,
-                ],
+  Future<bool> deleteColumns(Iterable<ColumnDef> columns) => _change(
+    switch (columns.toList()) {
+      [final column] => 'Suppression de la colonne « ${column.label} »',
+      final several => 'Suppression de ${several.length} colonnes',
+    },
+    () async {
+      final requestedIds = {for (final column in columns) column.id};
+      final sheetIds = {for (final column in columns) column.sheetId};
+      return _store.transaction(() async {
+        final deletedIds = <ColumnId>{};
+        for (final sheetId in sheetIds) {
+          final columnsOfSheet = await _store.columns.getColumns(sheetId);
+          final deletedOfSheet = [
+            for (final column in columnsOfSheet)
+              if (requestedIds.contains(column.id)) column.id,
+          ];
+          if (deletedOfSheet.length == columnsOfSheet.length) return false;
+          deletedIds.addAll(deletedOfSheet);
+        }
+        if (deletedIds.isEmpty) return false;
+        for (final sheet in await _store.sheets.getSheets()) {
+          for (final other in await _store.columns.getColumns(sheet.id)) {
+            final reference = other.reference;
+            if (deletedIds.contains(other.id) ||
+                reference == null ||
+                !reference.searchColumnIds.any(deletedIds.contains)) {
+              continue;
+            }
+            await _store.columns.updateColumn(
+              other.copyWith(
+                reference: reference.copyWith(
+                  searchColumnIds: [
+                    for (final id in reference.searchColumnIds)
+                      if (!deletedIds.contains(id)) id,
+                  ],
+                ),
               ),
-            ),
-          );
-        }
-      }
-      for (final sheetId in sheetIds) {
-        for (final view in await _store.views.getViews(sheetId)) {
-          final cleaned = deletedIds.fold(
-            view.spec,
-            (spec, id) => spec.withoutColumn(id),
-          );
-          if (cleaned != view.spec) {
-            await _store.views.updateView(view.copyWith(spec: cleaned));
+            );
           }
         }
-      }
-      for (final id in deletedIds) {
-        await _store.columns.deleteColumn(id);
-      }
-      return true;
-    });
-  }, changed: (done) => done);
+        for (final sheetId in sheetIds) {
+          for (final view in await _store.views.getViews(sheetId)) {
+            final cleaned = deletedIds.fold(
+              view.spec,
+              (spec, id) => spec.withoutColumn(id),
+            );
+            if (cleaned != view.spec) {
+              await _store.views.updateView(view.copyWith(spec: cleaned));
+            }
+          }
+        }
+        for (final id in deletedIds) {
+          await _store.columns.deleteColumn(id);
+        }
+        return true;
+      });
+    },
+  );
 
   /// See [deleteRows].
   Future<void> deleteRow(SheetRow row) => deleteRows([row]);
 
   /// Undone in one step. Also removes the rows from the Reference cells that
   /// targeted them.
-  Future<void> deleteRows(Iterable<SheetRow> rows) => _change(() async {
-    final deletedIds = {for (final row in rows) row.id};
-    final sheetIdsOfDeleted = {for (final row in rows) row.sheetId};
-    return _store.transaction(() async {
-      for (final sheet in await _store.sheets.getSheets()) {
-        final linked = [
-          for (final column in await _store.columns.getColumns(sheet.id))
-            if (sheetIdsOfDeleted.contains(column.reference?.targetSheetId))
-              column,
-        ];
-        if (linked.isEmpty) continue;
-        for (final other in await _store.rows.getRows(sheet.id)) {
-          if (deletedIds.contains(other.id)) continue;
-          for (final column in linked) {
-            final value = other[column.id];
-            if (value is! ReferenceValue ||
-                !value.rowIds.any(deletedIds.contains)) {
-              continue;
+  Future<void> deleteRows(Iterable<SheetRow> rows) => _change(
+    switch (rows.toList()) {
+      [final row] => 'Suppression de la ligne ${row.position + 1}',
+      final several => 'Suppression de ${several.length} lignes',
+    },
+    () async {
+      final deletedIds = {for (final row in rows) row.id};
+      final sheetIdsOfDeleted = {for (final row in rows) row.sheetId};
+      return _store.transaction(() async {
+        for (final sheet in await _store.sheets.getSheets()) {
+          final linked = [
+            for (final column in await _store.columns.getColumns(sheet.id))
+              if (sheetIdsOfDeleted.contains(column.reference?.targetSheetId))
+                column,
+          ];
+          if (linked.isEmpty) continue;
+          for (final other in await _store.rows.getRows(sheet.id)) {
+            if (deletedIds.contains(other.id)) continue;
+            for (final column in linked) {
+              final value = other[column.id];
+              if (value is! ReferenceValue ||
+                  !value.rowIds.any(deletedIds.contains)) {
+                continue;
+              }
+              final rest = [
+                for (final id in value.rowIds)
+                  if (!deletedIds.contains(id)) id,
+              ];
+              await _store.rows.setCell(
+                other.id,
+                column.id,
+                rest.isEmpty ? null : ReferenceValue(rest),
+              );
             }
-            final rest = [
-              for (final id in value.rowIds)
-                if (!deletedIds.contains(id)) id,
-            ];
-            await _store.rows.setCell(
-              other.id,
-              column.id,
-              rest.isEmpty ? null : ReferenceValue(rest),
-            );
           }
         }
-      }
-      await _store.rows.deleteRows(deletedIds);
-    });
-  });
+        await _store.rows.deleteRows(deletedIds);
+      });
+    },
+  );
 
   /// The first entirely empty row of the sheet is reused; otherwise a row is
   /// added at the end.
@@ -365,7 +506,7 @@ final class WorkbookService {
   Future<SheetRow> addRowWith(
     SheetId sheetId,
     Map<ColumnId, CellValue> values,
-  ) => _change(() async {
+  ) => _change('Ajout d\'une ligne', () async {
     return _store.transaction(() async {
       final columns = {
         for (final column in await _store.columns.getColumns(sheetId))
@@ -423,24 +564,28 @@ final class WorkbookService {
 
   /// Adds a category without assigning it to any cell: a new kanban step, for
   /// example. Returns `false` if the name is empty or already defined.
-  Future<bool> addCategory(ColumnDef column, String name) => _change(() async {
-    final trimmed = name.trim();
-    if (trimmed.isEmpty || column.options.contains(trimmed)) return false;
-    await _updateColumn(
-      column,
-      (current) => current.options.contains(trimmed)
-          ? current
-          : current.copyWith(options: [...current.options, trimmed]),
-    );
-    return true;
-  }, changed: (done) => done);
+  Future<bool> addCategory(ColumnDef column, String name) => _change(
+    'Ajout de la catégorie « ${name.trim()} » à « ${column.label} »',
+    () async {
+      final trimmed = name.trim();
+      if (trimmed.isEmpty || column.options.contains(trimmed)) return false;
+      await _updateColumn(
+        column,
+        (current) => current.options.contains(trimmed)
+            ? current
+            : current.copyWith(options: [...current.options, trimmed]),
+      );
+      return true;
+    },
+  );
 
   /// Removes [category] from those of [column] and from the cells that hold
   /// it: a cell of a single-category column becomes empty, a cell of a
   /// multiple-category one loses it. The saved views that filtered on it no
   /// longer do. Returns `false` if [column] has no such category.
   Future<bool> deleteCategory(ColumnDef column, String category) =>
-      _change(() async {
+      _change('Suppression de la catégorie « ${category.trim()} » de '
+          '« ${column.label} »', () async {
         final name = category.trim();
         return _store.transaction(() async {
           var wasACategory = false;
@@ -479,7 +624,7 @@ final class WorkbookService {
           }
           return true;
         });
-      }, changed: (done) => done);
+      });
 
   /// Gives [newName] to [category] in [column]: in its list, where it keeps its
   /// place, in the cells that hold it and in the filters of the saved views.
@@ -489,67 +634,75 @@ final class WorkbookService {
     ColumnDef column,
     String category,
     String newName,
-  ) => _change(() async {
-    final oldName = category.trim();
-    final name = newName.trim();
-    if (name.isEmpty || name == oldName) return false;
-    return _store.transaction(() async {
-      var renamed = false;
-      await _updateColumn(column, (current) {
-        if (!current.options.contains(oldName) ||
-            current.options.contains(name)) {
-          return current;
+  ) => _change(
+    'Renommage de la catégorie « ${category.trim()} » en « ${newName.trim()} »',
+    () async {
+      final oldName = category.trim();
+      final name = newName.trim();
+      if (name.isEmpty || name == oldName) return false;
+      return _store.transaction(() async {
+        var renamed = false;
+        await _updateColumn(column, (current) {
+          if (!current.options.contains(oldName) ||
+              current.options.contains(name)) {
+            return current;
+          }
+          renamed = true;
+          return current.copyWith(
+            options: [
+              for (final other in current.options)
+                other == oldName ? name : other,
+            ],
+            pillColors: {
+              for (final MapEntry(:key, :value) in current.pillColors.entries)
+                key == oldName ? name : key: value,
+            },
+          );
+        });
+        if (!renamed) return false;
+
+        for (final row in await _store.rows.getRows(column.sheetId)) {
+          final value = row[column.id];
+          if (value is! CategoryValue || !value.categories.contains(oldName)) {
+            continue;
+          }
+          await _store.rows.setCell(
+            row.id,
+            column.id,
+            CategoryValue([
+              for (final other in value.categories)
+                other == oldName ? name : other,
+            ]),
+          );
         }
-        renamed = true;
-        return current.copyWith(
-          options: [
-            for (final other in current.options)
-              other == oldName ? name : other,
-          ],
-          pillColors: {
-            for (final MapEntry(:key, :value) in current.pillColors.entries)
-              key == oldName ? name : key: value,
-          },
-        );
+        for (final view in await _store.views.getViews(column.sheetId)) {
+          final updated = view.spec.withRenamedCategory(
+            column.id,
+            oldName,
+            name,
+          );
+          if (updated != view.spec) {
+            await _store.views.updateView(view.copyWith(spec: updated));
+          }
+        }
+        return true;
       });
-      if (!renamed) return false;
+    },
+  );
 
-      for (final row in await _store.rows.getRows(column.sheetId)) {
-        final value = row[column.id];
-        if (value is! CategoryValue || !value.categories.contains(oldName)) {
-          continue;
-        }
-        await _store.rows.setCell(
-          row.id,
-          column.id,
-          CategoryValue([
-            for (final other in value.categories)
-              other == oldName ? name : other,
-          ]),
+  Future<void> moveSheet(int from, int to) =>
+      _change('Déplacement d\'une feuille', () async {
+        final sheets = await _store.sheets.getSheets();
+        final ids = _reorderedOrNullIfUnchanged(
+          [for (final sheet in sheets) sheet.id],
+          from,
+          to,
         );
-      }
-      for (final view in await _store.views.getViews(column.sheetId)) {
-        final updated = view.spec.withRenamedCategory(column.id, oldName, name);
-        if (updated != view.spec) {
-          await _store.views.updateView(view.copyWith(spec: updated));
-        }
-      }
-      return true;
-    });
-  }, changed: (done) => done);
-
-  Future<void> moveSheet(int from, int to) => _change(() async {
-    final sheets = await _store.sheets.getSheets();
-    final ids = _reorderedOrNullIfUnchanged(
-      [for (final sheet in sheets) sheet.id],
-      from,
-      to,
-    );
-    if (ids != null) await _store.sheets.reorderSheets(ids);
-  });
+        if (ids != null) await _store.sheets.reorderSheets(ids);
+      });
 
   Future<void> moveColumn(SheetId sheetId, int from, int to) =>
-      _change(() async {
+      _change('Déplacement d\'une colonne', () async {
         final columns = await _store.columns.getColumns(sheetId);
         final ids = _reorderedOrNullIfUnchanged(
           [for (final column in columns) column.id],
@@ -568,6 +721,9 @@ final class WorkbookService {
     final trimmed = name.trim();
     if (trimmed == column.name) return;
     await _change(
+      trimmed.isEmpty
+          ? 'Suppression du nom de la colonne « ${column.label} »'
+          : 'Renommage de la colonne « ${column.label} » en « $trimmed »',
       () => _store.transaction(() async {
         // Without a name, the column is cited by its letter, which stays;
         // a column whose name is cleared is then cited by its letter.
@@ -641,6 +797,7 @@ final class WorkbookService {
         .toDouble();
     if (clamped == column.width) return;
     await _change(
+      'Largeur de la colonne « ${column.label} »',
       () =>
           _updateColumn(column, (current) => current.copyWith(width: clamped)),
     );
@@ -652,13 +809,16 @@ final class WorkbookService {
         ?.clamp(SheetRow.minHeight, SheetRow.maxHeight)
         .toDouble();
     if (clamped == row.height) return;
-    await _change(() => _store.rows.setRowHeight(row.id, clamped));
+    await _change(
+      'Hauteur de la ligne ${row.position + 1}',
+      () => _store.rows.setRowHeight(row.id, clamped),
+    );
   }
 
   /// Cells that had an individual setting for these properties lose it: the
   /// setting of the column applies everywhere.
   Future<void> styleColumn(ColumnDef column, CellStyle patch) =>
-      _change(() async {
+      _change('Mise en forme de la colonne « ${column.label} »', () async {
         return _store.transaction(() async {
           await _updateColumn(
             column,
@@ -678,6 +838,7 @@ final class WorkbookService {
 
   Future<void> styleCell(SheetRow row, ColumnDef column, CellStyle patch) =>
       _change(
+        'Mise en forme de ${_cellLabel(column, row)}',
         () => _store.rows.setCellStyle(
           row.id,
           column.id,
@@ -690,7 +851,7 @@ final class WorkbookService {
     SheetRow row,
     ColumnDef column,
     String category,
-  ) => _change(() async {
+  ) => _change('Saisie dans ${_cellLabel(column, row)}', () async {
     final name = category.trim();
     if (name.isEmpty) return Future.value();
     return _store.transaction(() async {
@@ -709,6 +870,7 @@ final class WorkbookService {
   /// the column.
   Future<void> reorderCategories(ColumnDef column, List<String> ordered) =>
       _change(
+        'Ordre des catégories de « ${column.label} »',
         () => _updateColumn(
           column,
           (current) => current.copyWith(options: ordered),
@@ -720,6 +882,7 @@ final class WorkbookService {
   /// a Reference column. `null` gives them back the default color.
   Future<void> setPillColor(ColumnDef column, String key, int? color) =>
       _change(
+        'Couleur d\'une pastille de « ${column.label} »',
         () => _updateColumn(
           column,
           (current) => current.copyWith(
@@ -748,6 +911,7 @@ final class WorkbookService {
     ColumnDef column,
     ColumnConstraints Function(ColumnConstraints stored) update,
   ) => _change(
+    'Contraintes de la colonne « ${column.label} »',
     () => _updateColumn(
       column,
       (current) => current.copyWith(constraints: update(current.constraints)),
@@ -756,6 +920,7 @@ final class WorkbookService {
 
   Future<void> configureReference(ColumnDef column, ReferenceConfig config) =>
       _change(
+        'Liaison de la colonne « ${column.label} »',
         () => _updateColumn(
           column,
           (current) => current.copyWith(reference: config),
@@ -769,6 +934,10 @@ final class WorkbookService {
     Iterable<ColumnDef> columns,
     ReferenceConfig Function(ReferenceConfig current) change,
   ) => _change(
+    switch (columns.toList()) {
+      [final column] => 'Liaison de la colonne « ${column.label} »',
+      final several => 'Liaison de ${several.length} colonnes',
+    },
     () => _store.transaction(() async {
       for (final column in columns) {
         await _updateColumn(
@@ -782,12 +951,14 @@ final class WorkbookService {
   );
 
   Future<void> setFormula(ColumnDef column, String formula) => _change(
+    'Formule de la colonne « ${column.label} »',
     () =>
         _updateColumn(column, (current) => current.copyWith(formula: formula)),
     mergeKey: ('formula', column.id),
   );
 
   Future<void> setGroupCalc(ColumnDef column, String content) => _change(
+    'Calcul de groupe de la colonne « ${column.label} »',
     () => _updateColumn(
       column,
       (current) => current.copyWith(groupCalc: content),
@@ -799,6 +970,7 @@ final class WorkbookService {
   /// cell.
   Future<void> setCalcCell(ColumnDef column, int index, String content) =>
       _change(
+        'Case de calcul de la colonne « ${column.label} »',
         () => _updateColumn(column, (current) {
           final cells = Map<int, String>.of(current.calcCells);
           if (content.trim().isEmpty) {
@@ -813,25 +985,30 @@ final class WorkbookService {
 
   /// Without [name], the view is called "Vue N".
   Future<SavedView> saveView(SheetId sheetId, ViewSpec spec, {String? name}) =>
-      _change(() async {
-        return _store.transaction(() async {
-          final existing = await _store.views.getViews(sheetId);
-          final names = {for (final view in existing) view.name};
-          var label = name?.trim() ?? '';
-          if (label.isEmpty) {
-            var n = existing.length + 1;
-            while (names.contains('Vue $n')) {
-              n++;
+      _change(
+        name?.trim().isNotEmpty == true
+            ? 'Enregistrement de la vue « ${name!.trim()} »'
+            : 'Enregistrement d\'une vue',
+        () async {
+          return _store.transaction(() async {
+            final existing = await _store.views.getViews(sheetId);
+            final names = {for (final view in existing) view.name};
+            var label = name?.trim() ?? '';
+            if (label.isEmpty) {
+              var n = existing.length + 1;
+              while (names.contains('Vue $n')) {
+                n++;
+              }
+              label = 'Vue $n';
             }
-            label = 'Vue $n';
-          }
-          return _store.views.createView(
-            sheetId,
-            name: label,
-            spec: spec.normalized,
-          );
-        });
-      });
+            return _store.views.createView(
+              sheetId,
+              name: label,
+              spec: spec.normalized,
+            );
+          });
+        },
+      );
 
   /// [changeColumnType] for each of [columns], undone in one step.
   ///
@@ -845,6 +1022,10 @@ final class WorkbookService {
   }) {
     assert(quantityUnit == null || type == ColumnType.quantity);
     return _change(
+      switch (columns.toList()) {
+        [final column] => 'Type de la colonne « ${column.label} »',
+        final several => 'Type de ${several.length} colonnes',
+      },
       () => _store.transaction(() async {
         // Converting a column only writes its own cells: the rows read once
         // stay valid for the other columns of the sheet.
@@ -873,6 +1054,7 @@ final class WorkbookService {
   Future<void> changeColumnType(ColumnDef column, ColumnType type) async {
     if (column.type == type) return;
     await _change(
+      'Type de la colonne « ${column.label} »',
       () => _store.transaction(
         () async => _convertColumn(
           column,
@@ -944,6 +1126,7 @@ final class WorkbookService {
   /// `Distance <= 3` keeps its 3, which then counts in the new unit.
   Future<QuantityUnit?> setQuantityUnit(ColumnDef column, QuantityUnit unit) =>
       _change(
+        'Unité de la colonne « ${column.label} »',
         () => _store.transaction(() async {
           final previous = (await _storedColumn(column)).quantityUnit;
           if (previous == unit) return previous;
@@ -974,7 +1157,6 @@ final class WorkbookService {
           }
           return previous;
         }),
-        changed: (previous) => previous != unit,
       );
 
   /// [setQuantityUnit] for each of [columns], undone in one step. Returns the
@@ -983,14 +1165,16 @@ final class WorkbookService {
     Iterable<ColumnDef> columns,
     QuantityUnit unit,
   ) => _change(
+    switch (columns.toList()) {
+      [final column] => 'Unité de la colonne « ${column.label} »',
+      final several => 'Unité de ${several.length} colonnes',
+    },
     () => _store.transaction(
       () async => {
         for (final column in columns)
           column.id: await setQuantityUnit(column, unit),
       },
     ),
-    changed: (previousUnits) =>
-        previousUnits.values.any((previous) => previous != unit),
   );
 
   /// The column as it is stored; [column] if it no longer exists.
@@ -1068,6 +1252,7 @@ final class WorkbookService {
     };
     if (changed.isEmpty) return Future.value();
     return _change(
+      'Saisie dans la ligne ${row.position + 1}',
       () => _store.transaction(() async {
         var filled = row;
         for (final MapEntry(key: column, :value) in changed.entries) {
@@ -1089,6 +1274,8 @@ final class WorkbookService {
     ColumnDef column,
     CellValue? value,
   ) => _change(
+    '${value == null ? 'Effacement de' : 'Saisie dans'} '
+    '${_cellLabel(column, row)}',
     () => _store.transaction(() async {
       await _refuseIfConstraintBroken(column, row, value);
       await _addCategoriesOf(column, [value]);

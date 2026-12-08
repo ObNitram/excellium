@@ -43,6 +43,18 @@ final undoStateProvider = StreamProvider<UndoState>((ref) async* {
   }
 });
 
+/// [UndoHistory.done] and [UndoHistory.undone].
+typedef UndoEntries = ({List<HistoryEntry> done, List<HistoryEntry> undone});
+
+final undoEntriesProvider = StreamProvider<UndoEntries>((ref) async* {
+  final history = ref.watch(workbookServiceProvider).history;
+  UndoEntries read() => (done: history.done, undone: history.undone);
+  yield read();
+  await for (final _ in history.changes) {
+    yield read();
+  }
+});
+
 /// Only kept for the session.
 final zoomProvider = NotifierProvider<Zoom, double>(Zoom.new);
 

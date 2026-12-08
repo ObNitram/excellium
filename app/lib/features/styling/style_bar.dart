@@ -14,6 +14,7 @@ import '../../shared/workbook_fields.dart';
 import '../formulas/formula_text.dart';
 import '../grid/calc_pane.dart' show calcRowCount;
 import '../grid/grid_providers.dart';
+import '../history/undo_history_button.dart';
 import 'colors.dart';
 import 'style_settings.dart';
 
@@ -107,6 +108,7 @@ class _History extends ConsumerWidget {
         icon: AppIcons.redo,
         onPressed: state.canRedo ? service.redo : null,
       ),
+      const UndoHistoryButton(),
     ]);
   }
 }

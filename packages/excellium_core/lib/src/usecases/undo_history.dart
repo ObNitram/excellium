@@ -1,129 +1,308 @@
 import 'dart:async';
 
 import '../ports/store.dart';
+import 'recording_store.dart';
 
-/// Before each change, [WorkbookService] asks the history to keep a snapshot of
-/// the workbook ([record]). Undoing puts the last snapshot back in place, and
-/// the state being left goes to the redo stack.
+/// One step of the history: a change of the workbook, and the writes that take
+/// it back.
+final class HistoryEntry {
+  HistoryEntry._(this.label, this.at, this._inverse, {this.revertedEntry});
+
+  /// Says what the change did, for the user.
+  final String label;
+
+  /// When the change began.
+  final DateTime at;
+
+  /// The entry this one undid alone, through [UndoHistory.revert]; `null` for
+  /// any other change.
+  final HistoryEntry? revertedEntry;
+
+  /// Undoes the change while the entry is done, redoes it once undone.
+  List<InverseWrite> _inverse;
+
+  @override
+  String toString() => 'HistoryEntry($label)';
+}
+
+/// Every change of the workbook goes through [recordingStore], which keeps the
+/// inverse of each write. The writes of a change make one entry: undoing it
+/// applies their inverses, from the last one, and keeps the inverses of those
+/// in turn, which redo it.
 ///
 /// As-you-type input (a formula, a calc cell) saves on every character: it
-/// carries a merge key, and records with the same key that are close in time
-/// count as one. Undoing then erases the whole input, not a single letter.
+/// carries a merge key, and changes with the same key that are close in time
+/// make one entry. Undoing then erases the whole input, not a single letter.
 ///
-/// Changes made inside a [group] count as one too, however long they take: a
-/// whole request to the assistant is undone at once.
-final class UndoHistory {
+/// Changes made inside a [group] make one entry too, however long they take:
+/// a whole request to the assistant is undone at once.
+final class UndoHistory implements InverseWriteJournal {
   UndoHistory(
-    this._store, {
+    ExcelliumStore store, {
     this.limit = 100,
     this.mergeWindow = const Duration(seconds: 2),
     DateTime Function()? clock,
-  }) : _clock = clock ?? DateTime.now;
+  }) : _clock = clock ?? DateTime.now {
+    recordingStore = RecordingStore(store, this);
+  }
 
-  final ExcelliumStore _store;
+  /// The store to write through for the writes to be recorded.
+  late final ExcelliumStore recordingStore;
+
   final int limit;
 
   final Duration mergeWindow;
   final DateTime Function() _clock;
 
-  final List<WorkbookSnapshot> _undo = [];
-  final List<WorkbookSnapshot> _redo = [];
+  /// The oldest first.
+  final List<HistoryEntry> _done = [];
 
-  /// What the last [record] cleared from the redo stack: [discardLast] puts it
-  /// back, since nothing changed after all.
-  List<WorkbookSnapshot> _redoClearedByLastRecord = const [];
+  /// The next one to redo last.
+  final List<HistoryEntry> _undone = [];
+
+  /// Changes and groups in progress: the entry is recorded until the last one
+  /// ends.
+  int _changesInProgress = 0;
+  int _groupsInProgress = 0;
+
+  /// What the changes in progress wrote so far; `null` before their first
+  /// write.
+  List<InverseWrite>? _openStep;
+  DateTime? _openStepAt;
+  String? _openStepLabel;
+  bool _openStepMergesIntoLast = false;
+  Object? _openStepMergeKey;
+
+  /// While an undo or a redo applies an entry, what it writes goes here rather
+  /// than into the open step: it is the way back.
+  List<InverseWrite>? _capture;
+
   Object? _lastKey;
   DateTime? _lastAt;
-  int _openGroupCount = 0;
 
-  /// Whether the open group already added its snapshot. Reset by an undo or a
-  /// redo: what the group changes afterwards is a new step.
-  bool _openGroupHasSnapshot = false;
+  /// Undoing, redoing and reverting each wait for the previous one to end;
+  /// `null` when none is in progress.
+  Future<void>? _previousMove;
+
   final StreamController<void> _changes = StreamController.broadcast();
 
-  bool get canUndo => _undo.isNotEmpty;
-  bool get canRedo => _redo.isNotEmpty;
+  bool get canUndo => _done.isNotEmpty || (_openStep?.isNotEmpty ?? false);
+  bool get canRedo => _undone.isNotEmpty;
 
-  /// Emits when [canUndo] or [canRedo] may have changed.
+  /// The entries that [undo] can take back, the oldest first. A change still
+  /// in progress is not among them yet.
+  List<HistoryEntry> get done => List.unmodifiable(_done);
+
+  /// The entries that [redo] can bring back, the next one first.
+  List<HistoryEntry> get undone => List.unmodifiable(_undone.reversed);
+
+  /// Emits when [done], [undone], [canUndo] or [canRedo] may have changed.
   Stream<void> get changes => _changes.stream;
 
-  /// Must be called right before a change.
-  ///
-  /// Returns `false` if no snapshot was added because the change extends the
-  /// previous one (same [mergeKey], shortly after).
-  Future<bool> record({Object? mergeKey}) async {
-    final inGroup = _openGroupCount > 0;
-    if (inGroup && _openGroupHasSnapshot) return false;
-    final now = _clock();
-    // A group merges neither into the input that precedes it nor with the one
-    // that follows.
-    final merged =
-        !inGroup &&
-        mergeKey != null &&
-        mergeKey == _lastKey &&
-        _lastAt != null &&
-        now.difference(_lastAt!) < mergeWindow &&
-        _undo.isNotEmpty;
-    _lastKey = inGroup ? null : mergeKey;
-    _lastAt = now;
-    if (merged) return false;
-    if (inGroup) _openGroupHasSnapshot = true;
-    _undo.add(await _store.snapshot());
-    if (_undo.length > limit) _undo.removeAt(0);
-    _redoClearedByLastRecord = List.of(_redo);
-    _redo.clear();
-    _changes.add(null);
-    return true;
+  @override
+  bool get isRecording => _capture != null || _changesInProgress > 0;
+
+  @override
+  List<InverseWrite>? get keptInverses => _capture ?? _openStep;
+
+  @override
+  void keep(InverseWrite inverse) {
+    if (_capture case final capture?) {
+      capture.add(inverse);
+      return;
+    }
+    if (_openStep == null) {
+      _openStepAt = _clock();
+      // Undoing becomes possible while a group is still in progress.
+      if (_groupsInProgress > 0) _changes.add(null);
+    }
+    (_openStep ??= []).add(inverse);
   }
 
-  /// Every change recorded while [changes] runs is undone in one step. That
-  /// includes the changes made elsewhere in the meantime: the user typing in a
-  /// cell while the assistant works, for example.
-  Future<T> group<T>(Future<T> Function() changes) async {
-    _openGroupCount++;
+  /// Runs [action] as one entry named [label]. Begun while another change or
+  /// a group is in progress, it is part of their entry.
+  ///
+  /// With [mergeKey], it joins the previous entry if that one had the same key
+  /// and began less than [mergeWindow] before.
+  Future<T> change<T>(
+    String label,
+    Future<T> Function() action, {
+    Object? mergeKey,
+  }) => _inProgress(label, action, mergeKey: mergeKey, isGroup: false);
+
+  /// Every change made while [changes] runs is undone in one step, under
+  /// [label], or the label of the first change without one. That includes the
+  /// changes made elsewhere in the meantime: the user typing in a cell while
+  /// the assistant works, for example.
+  Future<T> group<T>(Future<T> Function() changes, {String? label}) =>
+      _inProgress(label, changes, isGroup: true);
+
+  Future<T> _inProgress<T>(
+    String? label,
+    Future<T> Function() action, {
+    Object? mergeKey,
+    required bool isGroup,
+  }) async {
+    if (_changesInProgress == 0) {
+      final now = _clock();
+      _openStepLabel = label;
+      _openStepMergeKey = isGroup ? null : mergeKey;
+      // A group merges neither into the input that precedes it nor with the
+      // one that follows.
+      _openStepMergesIntoLast =
+          !isGroup &&
+          mergeKey != null &&
+          mergeKey == _lastKey &&
+          _lastAt != null &&
+          now.difference(_lastAt!) < mergeWindow &&
+          _done.isNotEmpty;
+      _lastAt = now;
+    } else {
+      _openStepLabel ??= label;
+    }
+    _changesInProgress++;
+    if (isGroup) _groupsInProgress++;
     try {
-      return await changes();
+      return await action();
     } finally {
-      _openGroupCount--;
-      if (_openGroupCount == 0) _openGroupHasSnapshot = false;
+      _changesInProgress--;
+      if (isGroup) _groupsInProgress--;
+      if (_changesInProgress == 0) {
+        _closeOpenStep();
+        _openStepLabel = null;
+      }
     }
   }
 
-  /// Meant for when the change finally did nothing (rejected, or in error).
-  void discardLast() {
-    if (_undo.isEmpty) return;
-    _undo.removeLast();
-    if (_redo.isEmpty) _redo.addAll(_redoClearedByLastRecord);
-    _redoClearedByLastRecord = const [];
-    _openGroupHasSnapshot = false;
-    _lastKey = null;
+  /// Turns what the changes in progress wrote so far into an entry. What they
+  /// write afterwards makes another one.
+  void _closeOpenStep() {
+    final step = _openStep;
+    final mergesIntoLast = _openStepMergesIntoLast;
+    _openStep = null;
+    _openStepMergesIntoLast = false;
+    if (step == null || step.isEmpty) {
+      _lastKey = null;
+      return;
+    }
+    _lastKey = _openStepMergeKey;
+    if (mergesIntoLast) {
+      _done.last._inverse.addAll(step);
+      return;
+    }
+    _push(
+      HistoryEntry._(
+        _openStepLabel ?? 'Modification',
+        _openStepAt ?? _clock(),
+        step,
+      ),
+    );
+  }
+
+  void _push(HistoryEntry entry) {
+    _done.add(entry);
+    if (_done.length > limit) _done.removeAt(0);
+    _undone.clear();
     _changes.add(null);
   }
 
   /// Returns `false` if there is nothing to undo.
-  Future<bool> undo() => _move(_undo, _redo);
+  Future<bool> undo() => _oneAtATime(() => _move(_done, _undone));
 
   /// Returns `false` if there is nothing to redo.
-  Future<bool> redo() => _move(_redo, _undo);
+  Future<bool> redo() => _oneAtATime(() => _move(_undone, _done));
 
-  Future<bool> _move(
-    List<WorkbookSnapshot> from,
-    List<WorkbookSnapshot> to,
-  ) async {
+  /// Undoes or redoes entries until the workbook is as it was right after
+  /// [entry]; `null` takes it back to before the oldest entry.
+  Future<void> goTo(HistoryEntry? entry) async {
+    if (entry == null) {
+      while (await undo()) {}
+    } else if (_undone.contains(entry)) {
+      while (!_done.contains(entry) && await redo()) {}
+    } else {
+      while (_done.contains(entry) && _done.last != entry && await undo()) {}
+    }
+  }
+
+  /// Undoes [entry] alone: the changes made after it stay, except where they
+  /// changed the same thing, which gets back its value from before [entry].
+  /// Recorded as a new entry, which undoing takes back.
+  ///
+  /// [repair], run right after, puts right what that breaks in the rules of the
+  /// workbook; its writes are part of the new entry. Does nothing if [entry]
+  /// is not done.
+  Future<void> revert(HistoryEntry entry, {Future<void> Function()? repair}) =>
+      _oneAtATime(() async {
+        _closeOpenStep();
+        if (!_done.contains(entry)) return;
+        final inverse = await _applied(
+          entry._inverse,
+          laterChangesKept: true,
+          andThen: repair,
+        );
+        _lastKey = null;
+        if (inverse.isEmpty) return;
+        _push(
+          HistoryEntry._(
+            'Annulation : ${entry.label}',
+            _clock(),
+            inverse,
+            revertedEntry: entry,
+          ),
+        );
+      });
+
+  Future<T> _oneAtATime<T>(Future<T> Function() move) {
+    final previous = _previousMove;
+    final result = previous == null ? move() : previous.then((_) => move());
+    late final Future<void> settled;
+    settled = result.then<void>((_) {}, onError: (_) {}).whenComplete(() {
+      if (identical(_previousMove, settled)) _previousMove = null;
+    });
+    _previousMove = settled;
+    return result;
+  }
+
+  Future<bool> _move(List<HistoryEntry> from, List<HistoryEntry> to) async {
+    _closeOpenStep();
     if (from.isEmpty) return false;
-    final target = from.removeLast();
-    to.add(await _store.snapshot());
-    await _store.restore(target);
-    // After going back, new input must not merge into the previous one.
+    final entry = from.removeLast();
+    try {
+      entry._inverse = await _applied(entry._inverse, laterChangesKept: false);
+    } catch (_) {
+      from.add(entry);
+      rethrow;
+    }
+    to.add(entry);
     _lastKey = null;
-    _openGroupHasSnapshot = false;
     _changes.add(null);
     return true;
   }
 
+  /// Applies [inverse], from the last write, in one transaction, and returns
+  /// the inverses of what that wrote.
+  Future<List<InverseWrite>> _applied(
+    List<InverseWrite> inverse, {
+    required bool laterChangesKept,
+    Future<void> Function()? andThen,
+  }) async {
+    final capture = _capture = [];
+    try {
+      await recordingStore.transaction(() async {
+        for (final write in inverse.reversed) {
+          await write(recordingStore, laterChangesKept: laterChangesKept);
+        }
+        if (andThen != null) await andThen();
+      });
+    } finally {
+      _capture = null;
+    }
+    return capture;
+  }
+
   void clear() {
-    _undo.clear();
-    _redo.clear();
+    _done.clear();
+    _undone.clear();
     _lastKey = null;
     _changes.add(null);
   }

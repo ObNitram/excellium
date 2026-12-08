@@ -280,7 +280,7 @@ Le bouton « Historique des conversations » du panneau liste les conversations 
 - Une réponse interrompue reste affichée telle qu'elle était, mais le modèle ne se souvient que des échanges menés à leur terme.
 - La corbeille de chaque ligne supprime la conversation, après une confirmation qui annonce que c'est définitif : contrairement aux suppressions du classeur, Ctrl+Z ne la fait pas revenir. Supprimer la conversation affichée arrête sa réponse en cours et repart sur une nouvelle conversation.
 
-Les conversations sont rangées dans la base de l'application, à côté du classeur et pas dedans (`AssistantConversationRepository`, dans `excellium_core`) : elles ne font partie ni des instantanés de l'annulation, ni des fichiers `.excellium`, et ouvrir un autre fichier les laisse en place. Le stockage n'en connaît que le titre, la date et le modèle ; le reste lui arrive en texte, écrit et relu par ceux à qui il appartient : ce que le panneau affichait par l'interface (`chat_transcript.dart`), la mémoire du modèle par son moteur (`AssistantConversation.memory`, rendue à `AssistantEngine.startConversation`). Une mémoire qu'un moteur ne sait pas relire est ignorée, et la conversation repart de zéro.
+Les conversations sont rangées dans la base de l'application, à côté du classeur et pas dedans (`AssistantConversationRepository`, dans `excellium_core`) : l'annulation ne les touche pas, elles ne vont pas dans les fichiers `.excellium`, et ouvrir un autre fichier les laisse en place. Le stockage n'en connaît que le titre, la date et le modèle ; le reste lui arrive en texte, écrit et relu par ceux à qui il appartient : ce que le panneau affichait par l'interface (`chat_transcript.dart`), la mémoire du modèle par son moteur (`AssistantConversation.memory`, rendue à `AssistantEngine.startConversation`). Une mémoire qu'un moteur ne sait pas relire est ignorée, et la conversation repart de zéro.
 
 ### Ajouter un outil
 
@@ -463,16 +463,27 @@ Les boîtes « Ouvrir » et « Enregistrer » sont celles du système (paquet `f
 
 ## Annuler et rétablir
 
-Avant chaque modification, `WorkbookService` demande à son `UndoHistory` (`excellium_core`) de garder un instantané du classeur ; annuler remet le dernier instantané en place, rétablir refait ce qui a été annulé. Les instantanés viennent du stockage (`ExcelliumStore.snapshot` et `restore`) : chaque moteur copie et réécrit ses propres données, identifiants compris, ce qui rend l'annulation exacte quelle que soit l'action (suppression d'une feuille, changement de type, style…).
+L'historique repose sur des opérations inverses, pas sur des copies du classeur. `WorkbookService` écrit à travers le `recordingStore` de son `UndoHistory` (`excellium_core`) : à chaque écriture, ce stockage enregistreur (`RecordingStore`) lit ce qu'elle va remplacer et garde l'écriture inverse (remettre l'ancienne valeur d'une cellule, réinsérer une ligne supprimée avec son identifiant, ses cellules et sa place…). Les écritures d'une modification forment une étape, nommée pour l'utilisateur (« Saisie dans « Budget », ligne 3 »). Annuler applique ses inverses, de la dernière à la première, dans une transaction ; les inverses de ces écritures-là, gardées au passage, servent à rétablir. Le coût d'une étape est donc celui de ce qu'elle change, et non celui du classeur entier.
+
+Pour remettre exactement en place ce qu'une suppression a retiré, le stockage sait réinsérer une feuille, une colonne (avec ses cellules), des lignes ou une vue à leur place, identifiants compris (`insertSheet`, `insertColumn`, `insertRows`, `insertView`), et relire un élément seul (`getColumn`, `getRow`, `getView`).
+
+- Une écriture qui ne change rien ne garde rien, et une étape sans écriture n'entre pas dans l'historique. Une transaction qui échoue oublie les inverses de ce qu'elle a écrit.
 
 - Une action composée (créer une feuille avec ses colonnes et ses lignes) s'annule d'un coup.
 - Une formule ou une case de calcul tapée lettre par lettre s'annule d'un coup : les enregistrements de même clé, à moins de deux secondes d'intervalle, sont fusionnés.
 - Tout ce que l'assistant change pendant une réponse s'annule d'un coup (`UndoHistory.group`), quel que soit le nombre d'outils appelés. Une modification faite à la main pendant qu'il répond fait partie de la même étape.
 - Valider une cellule sans la changer, ou une suppression refusée, ne crée pas d'étape.
-- L'historique garde les 100 dernières modifications, le temps de la session.
+- L'historique garde les 100 dernières modifications, en mémoire, le temps de la session.
 - La vue en cours (tri, filtres, regroupement, colonnes masquées) n'en fait pas partie : c'est un réglage d'affichage.
 
 Dans l'application : boutons de la barre de style, menu Édition, Ctrl+Z et Ctrl+Y (ou Ctrl+Maj+Z). Dans un champ où une saisie est en cours, Ctrl+Z annule la frappe ; sinon il annule la dernière modification du classeur.
+
+### Panneau d'historique
+
+Le bouton « Historique des modifications », à droite d'Annuler et Rétablir, liste les étapes, la plus récente en haut ; celles qu'on peut rétablir sont en gris.
+
+- **Revenir à un point** : un clic sur une étape ramène le classeur juste après elle (`UndoHistory.goTo`), en annulant ou en rétablissant les étapes intermédiaires. « Début de l'historique » annule tout.
+- **Annuler une seule étape** : le bouton d'une étape l'annule seule (`WorkbookService.revert`) et garde les suivantes. L'annulation devient une nouvelle étape (« Annulation : … »), que Ctrl+Z défait ; l'étape annulée est barrée. Si une étape plus récente a modifié la même chose (la même cellule, le même réglage d'une colonne ou d'une vue), l'ancienne valeur revient par-dessus. Les inverses d'une colonne ou d'une vue ne remettent que les réglages que l'étape avait changés : annuler un redimensionnement garde un renommage fait depuis. Ce qui n'existe plus est laissé de côté, et la dernière feuille comme la dernière colonne d'une feuille ne sont jamais supprimées. Enfin, ce qui enfreindrait les règles du classeur est remis d'aplomb dans la même étape : une valeur qui ne correspond plus au type de sa colonne est convertie ou effacée, une catégorie utilisée est ajoutée à sa colonne, une référence perd les lignes qui ne sont plus dans sa feuille liée, et vues comme recherches cessent de citer des colonnes disparues.
 
 ## Suppressions
 

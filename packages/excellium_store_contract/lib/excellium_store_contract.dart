@@ -808,7 +808,7 @@ void runStoreContractTests(
           await seen;
         });
 
-        test('la vue par défaut revient avec l\'instantané', () async {
+        test('annuler remet la vue par défaut', () async {
           final a = await store.views.createView(
             sheet.id,
             name: 'A',
@@ -820,10 +820,13 @@ void runStoreContractTests(
             spec: ViewSpec.full,
           );
           await store.views.setDefaultView(sheet.id, a.id);
-          final snapshot = await store.snapshot();
+          final history = UndoHistory(store);
 
-          await store.views.setDefaultView(sheet.id, b.id);
-          await store.restore(snapshot);
+          await history.change(
+            'Vue par défaut',
+            () => history.recordingStore.views.setDefaultView(sheet.id, b.id),
+          );
+          await history.undo();
 
           expect(await defaultViewNames(sheet.id), ['A']);
         });
@@ -918,8 +921,9 @@ void runStoreContractTests(
       });
     });
 
-    group('instantané', () {
-      test('restaurer remet tout le classeur à l\'identique', () async {
+    group('annulation par opérations inverses', () {
+      test('annuler remet tout le classeur à l\'identique, rétablir refait '
+          'tout', () async {
         final sheet = await store.sheets.createSheet(name: 'Tâches');
         final other = await store.sheets.createSheet(name: 'Équipe');
         final column = await store.columns.addColumn(
@@ -930,8 +934,12 @@ void runStoreContractTests(
         await store.columns.updateColumn(
           column.copyWith(style: const CellStyle(bold: true), formula: 'x'),
         );
+        final second = await store.columns.addColumn(sheet.id, name: 'Note');
         final row = await store.rows.addRow(sheet.id);
+        final next = await store.rows.addRow(sheet.id);
         await store.rows.setCell(row.id, column.id, const TextValue('A'));
+        await store.rows.setCell(next.id, column.id, const TextValue('C'));
+        await store.rows.setCell(next.id, second.id, const TextValue('D'));
         await store.rows.setCellStyle(
           row.id,
           column.id,
@@ -943,35 +951,71 @@ void runStoreContractTests(
           name: 'Vue',
           spec: ViewSpec(hiddenColumnIds: {column.id}),
         );
+        await store.views.setDefaultView(sheet.id, view.id);
+        final otherColumn = await store.columns.addColumn(other.id);
+        final otherRow = await store.rows.addRow(other.id);
+        await store.rows.setCell(
+          otherRow.id,
+          otherColumn.id,
+          const TextValue('E'),
+        );
+        await store.views.createView(
+          other.id,
+          name: 'Équipe',
+          spec: ViewSpec.full,
+        );
 
-        Future<Object> read() async => [
+        Future<List<Object>> read() async => [
           await store.sheets.getSheets(),
           for (final s in await store.sheets.getSheets()) ...[
             await store.columns.getColumns(s.id),
             await store.rows.getRows(s.id),
             await store.views.getViews(s.id),
           ],
-        ].toString();
+        ];
         final before = await read();
-        final snapshot = await store.snapshot();
+        final history = UndoHistory(store);
+        final recording = history.recordingStore;
 
         // Everything changes: content, styles, additions, deletions.
-        await store.rows.setCell(row.id, column.id, const TextValue('B'));
-        await store.rows.setCellStyle(row.id, column.id, null);
-        await store.rows.addRow(sheet.id);
-        await store.columns.addColumn(sheet.id, name: 'Neuve');
-        await store.views.deleteView(view.id);
-        await store.sheets.deleteSheet(other.id);
-        expect(await read(), isNot(before));
+        await history.change('Tout', () async {
+          await recording.rows.setCell(row.id, column.id, const TextValue('B'));
+          await recording.rows.setCellStyle(row.id, column.id, null);
+          await recording.rows.setRowHeight(row.id, null);
+          await recording.columns.updateColumn(
+            column.copyWith(name: 'Intitulé', formula: ''),
+          );
+          await recording.rows.addRow(sheet.id);
+          await recording.columns.addColumn(sheet.id, name: 'Neuve');
+          await recording.columns.reorderColumns(sheet.id, [
+            second.id,
+            column.id,
+            for (final c in await recording.columns.getColumns(sheet.id))
+              if (c.id != second.id && c.id != column.id) c.id,
+          ]);
+          await recording.views.updateView(view.copyWith(name: 'Renommée'));
+          await recording.views.deleteView(view.id);
+          await recording.rows.deleteRows([row.id]);
+          await recording.columns.deleteColumn(second.id);
+          await recording.sheets.renameSheet(sheet.id, 'Tâches 2');
+          await recording.sheets.deleteSheet(other.id);
+        });
+        final after = await read();
+        expect(after, isNot(before));
 
-        await store.restore(snapshot);
+        expect(await history.undo(), isTrue);
         expect(await read(), before);
-        final restored = (await store.rows.getRows(sheet.id)).single;
+        final restored = (await store.rows.getRows(sheet.id)).first;
         expect(restored.id, row.id);
         expect(restored.cells, {column.id: const TextValue('A')});
+
+        expect(await history.redo(), isTrue);
+        expect(await read(), after);
+        expect(await history.undo(), isTrue);
+        expect(await read(), before);
       });
 
-      test('l\'unité d\'une colonne revient avec l\'instantané', () async {
+      test('l\'unité d\'une colonne revient en annulant', () async {
         final sheet = await store.sheets.createSheet(name: 'Trajets');
         final column = await store.columns.addColumn(
           sheet.id,
@@ -982,20 +1026,26 @@ void runStoreContractTests(
         );
         Future<ColumnDef> saved() async =>
             (await store.columns.getColumns(sheet.id)).single;
-        final snapshot = await store.snapshot();
+        final history = UndoHistory(store);
 
-        await store.columns.updateColumn(
-          (await saved()).copyWith(quantityUnit: QuantityUnit.meter),
+        await history.change(
+          'Unité',
+          () async => history.recordingStore.columns.updateColumn(
+            (await saved()).copyWith(quantityUnit: QuantityUnit.meter),
+          ),
         );
-        await store.restore(snapshot);
+        await history.undo();
 
         expect((await saved()).quantityUnit, QuantityUnit.kilometer);
       });
 
-      test('les flux ouverts voient la restauration', () async {
+      test('les flux ouverts voient l\'annulation', () async {
         final sheet = await store.sheets.createSheet(name: 'A');
-        final snapshot = await store.snapshot();
-        await store.sheets.renameSheet(sheet.id, 'B');
+        final history = UndoHistory(store);
+        await history.change(
+          'Renommage',
+          () => history.recordingStore.sheets.renameSheet(sheet.id, 'B'),
+        );
 
         final names = store.sheets.watchSheets().map(
           (sheets) => sheets.map((s) => s.name).join(),
@@ -1003,7 +1053,7 @@ void runStoreContractTests(
         final seen = <String>[];
         final subscription = names.listen(seen.add);
         await pumpEventQueue();
-        await store.restore(snapshot);
+        await history.undo();
         await pumpEventQueue();
         await subscription.cancel();
 
@@ -1011,13 +1061,18 @@ void runStoreContractTests(
         expect(seen.last, 'A');
       });
 
-      test('un instantané se restaure plusieurs fois', () async {
+      test('annuler et rétablir se répètent', () async {
         final sheet = await store.sheets.createSheet(name: 'A');
-        final snapshot = await store.snapshot();
-        for (final name in ['B', 'C']) {
-          await store.sheets.renameSheet(sheet.id, name);
-          await store.restore(snapshot);
+        final history = UndoHistory(store);
+        await history.change(
+          'Renommage',
+          () => history.recordingStore.sheets.renameSheet(sheet.id, 'B'),
+        );
+        for (var i = 0; i < 2; i++) {
+          await history.undo();
           expect((await store.sheets.getSheets()).single.name, 'A');
+          await history.redo();
+          expect((await store.sheets.getSheets()).single.name, 'B');
         }
       });
     });
@@ -1356,38 +1411,43 @@ void runStoreContractTests(
         await seen;
       });
 
-      test('restaurer un instantané ne fait pas revenir une conversation '
-          'supprimée depuis', () async {
+      test('annuler ne fait pas revenir une conversation supprimée', () async {
+        await store.sheets.createSheet(name: 'Feuille');
         await store.assistantConversations.saveConversation(conversation('a'));
-        final snapshot = await store.snapshot();
+        final history = UndoHistory(store);
+        final recording = history.recordingStore;
 
-        await store.assistantConversations.deleteConversation(
-          const AssistantConversationId('a'),
-        );
-        await store.restore(snapshot);
+        await history.change('Ajout', () async {
+          await recording.sheets.createSheet(name: 'Ajoutée ensuite');
+          await recording.assistantConversations.deleteConversation(
+            const AssistantConversationId('a'),
+          );
+        });
+        await history.undo();
 
         expect(await listedIds(), isEmpty);
       });
 
-      test('restaurer un instantané du classeur laisse les conversations '
-          'telles qu\'elles sont', () async {
+      test('annuler laisse les conversations telles qu\'elles sont', () async {
         await store.sheets.createSheet(name: 'Feuille');
         await store.assistantConversations.saveConversation(
-          conversation('a', title: 'Avant l\'instantané'),
+          conversation('a', title: 'Avant la modification'),
         );
-        final snapshot = await store.snapshot();
-
-        await store.sheets.createSheet(name: 'Ajoutée ensuite');
+        final history = UndoHistory(store);
+        final recording = history.recordingStore;
         final changed = conversation(
           'a',
           title: 'Continuée ensuite',
           lastMessageAt: DateTime(2026, 12, 4),
         );
         final added = conversation('b', lastMessageAt: DateTime(2026, 12, 3));
-        await store.assistantConversations.saveConversation(changed);
-        await store.assistantConversations.saveConversation(added);
 
-        await store.restore(snapshot);
+        await history.change('Ajout', () async {
+          await recording.sheets.createSheet(name: 'Ajoutée ensuite');
+          await recording.assistantConversations.saveConversation(changed);
+          await recording.assistantConversations.saveConversation(added);
+        });
+        await history.undo();
 
         expect((await store.sheets.getSheets()).map((sheet) => sheet.name), [
           'Feuille',
@@ -1417,16 +1477,19 @@ void runStoreContractTests(
         expect(await store.assistantChoice.getChoice(), withoutEffort);
       });
 
-      test('restaurer un instantané du classeur laisse le choix tel '
-          'qu\'il est', () async {
+      test('annuler laisse le choix tel qu\'il est', () async {
         await store.assistantChoice.saveChoice(
           const AssistantChoice(modelId: 'avant', effort: 'low'),
         );
-        final snapshot = await store.snapshot();
+        final history = UndoHistory(store);
+        final recording = history.recordingStore;
         const after = AssistantChoice(modelId: 'apres', effort: 'high');
-        await store.assistantChoice.saveChoice(after);
 
-        await store.restore(snapshot);
+        await history.change('Choix', () async {
+          await recording.sheets.createSheet(name: 'Feuille');
+          await recording.assistantChoice.saveChoice(after);
+        });
+        await history.undo();
 
         expect(await store.assistantChoice.getChoice(), after);
       });

@@ -619,7 +619,7 @@ class AssistantChat extends Notifier<AssistantChatState> {
             },
           );
       return replyEnd.future;
-    });
+    }, label: _historyLabel(message));
 
     // The conversation may have been replaced in the meantime.
     if (!ref.mounted || _replyEnd != replyEnd) return;
@@ -627,6 +627,17 @@ class AssistantChat extends Notifier<AssistantChatState> {
     _replyEnd = null;
     _updateReply((reply) => reply.ended, isReplying: false);
     await _saveShownConversation();
+  }
+
+  /// Names in the history of the workbook what the model changes while it
+  /// answers [message].
+  static String _historyLabel(String message) {
+    const longestQuotedMessage = 60;
+    final oneLine = message.trim().replaceAll(RegExp(r'\s+'), ' ');
+    final quoted = oneLine.length > longestQuotedMessage
+        ? '${oneLine.substring(0, longestQuotedMessage).trimRight()}…'
+        : oneLine;
+    return 'Assistant : « $quoted »';
   }
 
   void _onReplyEvent(AssistantEvent event) {

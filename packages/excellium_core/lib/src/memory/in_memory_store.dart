@@ -43,7 +43,8 @@ final class InMemoryStore implements ExcelliumStore {
   @override
   late final AssistantChoiceRepository assistantChoice;
 
-  /// Not in the snapshots: undoing leaves the conversations alone.
+  /// Not in the [_Tables] of a transaction, so that undoing leaves the
+  /// conversations alone.
   final Map<AssistantConversationId, SavedAssistantConversation>
   _assistantConversations = {};
 
@@ -75,38 +76,22 @@ final class InMemoryStore implements ExcelliumStore {
   });
 
   /// Models are immutable, so copying the tables is enough.
-  _MemorySnapshot _copy() => _MemorySnapshot(
-    Map.of(_sheets),
-    Map.of(_columns),
-    Map.of(_rows),
-    Map.of(_views),
-  );
+  _Tables _copy() =>
+      _Tables(Map.of(_sheets), Map.of(_columns), Map.of(_rows), Map.of(_views));
 
-  void _put(_MemorySnapshot snapshot) {
+  void _put(_Tables tables) {
     _sheets
       ..clear()
-      ..addAll(snapshot.sheets);
+      ..addAll(tables.sheets);
     _columns
       ..clear()
-      ..addAll(snapshot.columns);
+      ..addAll(tables.columns);
     _rows
       ..clear()
-      ..addAll(snapshot.rows);
+      ..addAll(tables.rows);
     _views
       ..clear()
-      ..addAll(snapshot.views);
-  }
-
-  @override
-  Future<WorkbookSnapshot> snapshot() async => _copy();
-
-  @override
-  Future<void> restore(WorkbookSnapshot snapshot) async {
-    if (snapshot is! _MemorySnapshot) {
-      throw ArgumentError('Instantané pris par un autre stockage.');
-    }
-    _put(snapshot);
-    _notify();
+      ..addAll(tables.views);
   }
 
   /// End of the last started or pending transaction, if any.
@@ -172,6 +157,10 @@ final class InMemoryStore implements ExcelliumStore {
   List<SavedView> _sortedViews(SheetId sheetId) => _views.values
       .where((view) => view.sheetId == sheetId)
       .sortedBy<num>((view) => view.position);
+
+  /// [ordered] with [item] inserted at [position], or last past the end.
+  static List<T> _withInserted<T>(List<T> ordered, T item, int position) =>
+      [...ordered]..insert(position.clamp(0, ordered.length), item);
 }
 
 final class _Sheets implements SheetRepository {
@@ -225,6 +214,19 @@ final class _Sheets implements SheetRepository {
     }
     _store._notify();
   }
+
+  @override
+  Future<void> insertSheet(Sheet sheet) async {
+    final ordered = InMemoryStore._withInserted(
+      _store._sortedSheets(),
+      sheet,
+      sheet.position,
+    );
+    for (final (index, each) in ordered.indexed) {
+      _store._sheets[each.id] = each.copyWith(position: index);
+    }
+    _store._notify();
+  }
 }
 
 final class _Columns implements ColumnRepository {
@@ -239,6 +241,9 @@ final class _Columns implements ColumnRepository {
   @override
   Future<List<ColumnDef>> getColumns(SheetId sheetId) async =>
       _store._sortedColumns(sheetId);
+
+  @override
+  Future<ColumnDef?> getColumn(ColumnId id) async => _store._columns[id];
 
   @override
   Future<ColumnDef> addColumn(
@@ -296,6 +301,31 @@ final class _Columns implements ColumnRepository {
     }
     _store._notify();
   }
+
+  @override
+  Future<void> insertColumn(
+    ColumnDef column, {
+    Map<RowId, CellValue> cells = const {},
+    Map<RowId, CellStyle> styles = const {},
+  }) async {
+    final ordered = InMemoryStore._withInserted(
+      _store._sortedColumns(column.sheetId),
+      column,
+      column.position,
+    );
+    for (final (index, each) in ordered.indexed) {
+      _store._columns[each.id] = each.copyWith(position: index);
+    }
+    for (final MapEntry(key: rowId, :value) in cells.entries) {
+      final row = _store._rows[rowId];
+      if (row != null) _store._rows[rowId] = row.withCell(column.id, value);
+    }
+    for (final MapEntry(key: rowId, value: style) in styles.entries) {
+      final row = _store._rows[rowId];
+      if (row != null) _store._rows[rowId] = row.withStyle(column.id, style);
+    }
+    _store._notify();
+  }
 }
 
 final class _Rows implements RowRepository {
@@ -310,6 +340,9 @@ final class _Rows implements RowRepository {
   @override
   Future<List<SheetRow>> getRows(SheetId sheetId) async =>
       _store._sortedRows(sheetId);
+
+  @override
+  Future<SheetRow?> getRow(RowId id) async => _store._rows[id];
 
   @override
   Future<SheetRow> addRow(SheetId sheetId) async {
@@ -392,6 +425,27 @@ final class _Rows implements RowRepository {
     }
     _store._notify();
   }
+
+  @override
+  Future<void> insertRows(List<SheetRow> rows) async {
+    for (final row in rows) {
+      final ordered = InMemoryStore._withInserted(
+        _store._sortedRows(row.sheetId),
+        row.copyWith(
+          styles: {
+            for (final MapEntry(key: columnId, value: style)
+                in row.styles.entries)
+              if (!style.isEmpty) columnId: style,
+          },
+        ),
+        row.position,
+      );
+      for (final (index, each) in ordered.indexed) {
+        _store._rows[each.id] = each.copyWith(position: index);
+      }
+    }
+    _store._notify();
+  }
 }
 
 final class _Views implements ViewRepository {
@@ -406,6 +460,9 @@ final class _Views implements ViewRepository {
   @override
   Future<List<SavedView>> getViews(SheetId sheetId) async =>
       _store._sortedViews(sheetId);
+
+  @override
+  Future<SavedView?> getView(ViewId id) async => _store._views[id];
 
   @override
   Future<SavedView> createView(
@@ -450,6 +507,19 @@ final class _Views implements ViewRepository {
     }
     _store._notify();
   }
+
+  @override
+  Future<void> insertView(SavedView view) async {
+    final ordered = InMemoryStore._withInserted(
+      _store._sortedViews(view.sheetId),
+      view.copyWith(isDefault: false),
+      view.position,
+    );
+    for (final (index, each) in ordered.indexed) {
+      _store._views[each.id] = each.copyWith(position: index);
+    }
+    _store._notify();
+  }
 }
 
 final class _AssistantConversations implements AssistantConversationRepository {
@@ -487,7 +557,7 @@ final class _AssistantConversations implements AssistantConversationRepository {
   }
 }
 
-/// Not in the snapshots, like the conversations.
+/// Not in the [_Tables] of a transaction, like the conversations.
 final class _AssistantChoice implements AssistantChoiceRepository {
   AssistantChoice? _choice;
 
@@ -498,8 +568,8 @@ final class _AssistantChoice implements AssistantChoiceRepository {
   Future<void> saveChoice(AssistantChoice choice) async => _choice = choice;
 }
 
-final class _MemorySnapshot implements WorkbookSnapshot {
-  _MemorySnapshot(this.sheets, this.columns, this.rows, this.views);
+final class _Tables {
+  _Tables(this.sheets, this.columns, this.rows, this.views);
 
   final Map<SheetId, Sheet> sheets;
   final Map<ColumnId, ColumnDef> columns;

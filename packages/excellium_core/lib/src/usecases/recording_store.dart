@@ -1,0 +1,633 @@
+import 'package:collection/collection.dart';
+
+import '../model/cell_value.dart';
+import '../model/column.dart';
+import '../model/ids.dart';
+import '../model/row.dart';
+import '../model/sheet.dart';
+import '../model/style.dart';
+import '../model/view.dart';
+import '../ports/store.dart';
+
+/// Undoes one write to the store, by writing back what it replaced.
+///
+/// [laterChangesKept] is true when an entry of the history is undone alone,
+/// while the changes made after it stay: what the write targets may have been
+/// deleted since, and a deletion must not leave the workbook without a sheet,
+/// nor a sheet without a column.
+typedef InverseWrite = Future<void> Function(
+  ExcelliumStore store, {
+  required bool laterChangesKept,
+});
+
+/// Where [RecordingStore] keeps the inverse of each write.
+abstract interface class InverseWriteJournal {
+  bool get isRecording;
+
+  /// The inverses kept so far for the step being recorded; `null` before its
+  /// first write.
+  List<InverseWrite>? get keptInverses;
+
+  void keep(InverseWrite inverse);
+}
+
+/// Writes to the store it wraps and, while the journal records, keeps the
+/// inverse of each write: what it reads just before writing is what the
+/// inverse writes back. A write that changes nothing keeps nothing.
+///
+/// The inverse of a change to a column or a view only writes back the fields
+/// that change touched, so that undoing it alone leaves the later changes to
+/// the other fields in place.
+final class RecordingStore implements ExcelliumStore {
+  RecordingStore(this._inner, this._journal) {
+    sheets = _RecordingSheets(_inner.sheets, this);
+    columns = _RecordingColumns(_inner.columns, this);
+    rows = _RecordingRows(_inner.rows, this);
+    views = _RecordingViews(_inner.views, this);
+  }
+
+  final ExcelliumStore _inner;
+  final InverseWriteJournal _journal;
+
+  @override
+  late final SheetRepository sheets;
+
+  @override
+  late final ColumnRepository columns;
+
+  @override
+  late final RowRepository rows;
+
+  @override
+  late final ViewRepository views;
+
+  @override
+  AssistantConversationRepository get assistantConversations =>
+      _inner.assistantConversations;
+
+  @override
+  AssistantChoiceRepository get assistantChoice => _inner.assistantChoice;
+
+  @override
+  Future<T> transaction<T>(Future<T> Function() action) async {
+    final keptBefore = _journal.keptInverses;
+    final keptCountBefore = keptBefore?.length ?? 0;
+    try {
+      return await _inner.transaction(action);
+    } catch (_) {
+      // The store took back what the transaction wrote: the inverses of those
+      // writes would undo writes that never happened.
+      final kept = _journal.keptInverses;
+      if (kept != null && (keptBefore == null || identical(kept, keptBefore))) {
+        kept.removeRange(keptCountBefore, kept.length);
+      }
+      rethrow;
+    }
+  }
+
+  @override
+  Future<void> close() => _inner.close();
+}
+
+/// [current] with the identifiers that [before] also holds put back in the
+/// order of [before], in the places they occupy now; the others stay where
+/// they are. Gives [before] back when nothing was added or removed since.
+List<T> _reorderedLike<T>(List<T> current, List<T> before) {
+  final common = current.toSet().intersection(before.toSet());
+  final commonInOrderOfBefore = before.where(common.contains).iterator;
+  return [
+    for (final id in current)
+      if (common.contains(id))
+        (commonInOrderOfBefore..moveNext()).current
+      else
+        id,
+  ];
+}
+
+bool _same(Object? one, Object? other) =>
+    const DeepCollectionEquality().equals(one, other);
+
+Future<bool> _sheetExists(ExcelliumStore store, SheetId id) async =>
+    (await store.sheets.getSheets()).any((sheet) => sheet.id == id);
+
+Future<bool> _rowAndColumnExist(
+  ExcelliumStore store,
+  RowId rowId,
+  ColumnId columnId,
+) async =>
+    await store.rows.getRow(rowId) != null &&
+    await store.columns.getColumn(columnId) != null;
+
+/// The inverse of a creation. Undone alone, it spares the last sheet of the
+/// workbook.
+InverseWrite _deleteSheet(SheetId id) =>
+    (store, {required laterChangesKept}) async {
+      if (laterChangesKept) {
+        final sheets = await store.sheets.getSheets();
+        if (sheets.length <= 1 || !sheets.any((sheet) => sheet.id == id)) {
+          return;
+        }
+      }
+      await store.sheets.deleteSheet(id);
+    };
+
+/// The inverse of a creation. Undone alone, it spares the last column of a
+/// sheet.
+InverseWrite _deleteColumn(ColumnId id) =>
+    (store, {required laterChangesKept}) async {
+      if (laterChangesKept) {
+        final column = await store.columns.getColumn(id);
+        if (column == null ||
+            (await store.columns.getColumns(column.sheetId)).length <= 1) {
+          return;
+        }
+      }
+      await store.columns.deleteColumn(id);
+    };
+
+InverseWrite _deleteRows(List<RowId> ids) =>
+    (store, {required laterChangesKept}) => store.rows.deleteRows(ids);
+
+InverseWrite _deleteView(ViewId id) =>
+    (store, {required laterChangesKept}) => store.views.deleteView(id);
+
+/// Puts back a deleted view, as the default view of its sheet if it was.
+Future<void> _insertView(ExcelliumStore store, SavedView view) async {
+  await store.views.insertView(view);
+  if (view.isDefault) await store.views.setDefaultView(view.sheetId, view.id);
+}
+
+final class _RecordingSheets implements SheetRepository {
+  _RecordingSheets(this._inner, this._store);
+
+  final SheetRepository _inner;
+  final RecordingStore _store;
+
+  InverseWriteJournal get _journal => _store._journal;
+
+  @override
+  Stream<List<Sheet>> watchSheets() => _inner.watchSheets();
+
+  @override
+  Future<List<Sheet>> getSheets() => _inner.getSheets();
+
+  @override
+  Future<Sheet> createSheet({required String name}) async {
+    final sheet = await _inner.createSheet(name: name);
+    if (_journal.isRecording) _journal.keep(_deleteSheet(sheet.id));
+    return sheet;
+  }
+
+  @override
+  Future<void> renameSheet(SheetId id, String name) async {
+    if (!_journal.isRecording) return _inner.renameSheet(id, name);
+    final before = (await _inner.getSheets())
+        .where((sheet) => sheet.id == id)
+        .firstOrNull;
+    await _inner.renameSheet(id, name);
+    if (before == null || before.name == name) return;
+    _journal.keep(
+      (store, {required laterChangesKept}) =>
+          store.sheets.renameSheet(id, before.name),
+    );
+  }
+
+  @override
+  Future<void> reorderSheets(List<SheetId> orderedIds) async {
+    if (!_journal.isRecording) return _inner.reorderSheets(orderedIds);
+    final before = [for (final sheet in await _inner.getSheets()) sheet.id];
+    await _inner.reorderSheets(orderedIds);
+    if (const ListEquality<SheetId>().equals(before, orderedIds)) return;
+    _journal.keep((store, {required laterChangesKept}) async {
+      final current = [
+        for (final sheet in await store.sheets.getSheets()) sheet.id,
+      ];
+      await store.sheets.reorderSheets(_reorderedLike(current, before));
+    });
+  }
+
+  @override
+  Future<void> deleteSheet(SheetId id) async {
+    if (!_journal.isRecording) return _inner.deleteSheet(id);
+    final sheet = (await _inner.getSheets())
+        .where((sheet) => sheet.id == id)
+        .firstOrNull;
+    if (sheet == null) return _inner.deleteSheet(id);
+    final columns = await _store._inner.columns.getColumns(id);
+    final rows = await _store._inner.rows.getRows(id);
+    final views = await _store._inner.views.getViews(id);
+    await _inner.deleteSheet(id);
+    _journal.keep((store, {required laterChangesKept}) async {
+      if (laterChangesKept && await _sheetExists(store, id)) return;
+      await store.sheets.insertSheet(sheet);
+      for (final column in columns) {
+        await store.columns.insertColumn(column);
+      }
+      await store.rows.insertRows(rows);
+      for (final view in views) {
+        await _insertView(store, view);
+      }
+    });
+  }
+
+  @override
+  Future<void> insertSheet(Sheet sheet) async {
+    await _inner.insertSheet(sheet);
+    if (_journal.isRecording) _journal.keep(_deleteSheet(sheet.id));
+  }
+}
+
+final class _RecordingColumns implements ColumnRepository {
+  _RecordingColumns(this._inner, this._store);
+
+  final ColumnRepository _inner;
+  final RecordingStore _store;
+
+  InverseWriteJournal get _journal => _store._journal;
+
+  @override
+  Stream<List<ColumnDef>> watchColumns(SheetId sheetId) =>
+      _inner.watchColumns(sheetId);
+
+  @override
+  Future<List<ColumnDef>> getColumns(SheetId sheetId) =>
+      _inner.getColumns(sheetId);
+
+  @override
+  Future<ColumnDef?> getColumn(ColumnId id) => _inner.getColumn(id);
+
+  @override
+  Future<ColumnDef> addColumn(
+    SheetId sheetId, {
+    String name = '',
+    ColumnType type = ColumnType.text,
+  }) async {
+    final column = await _inner.addColumn(sheetId, name: name, type: type);
+    if (_journal.isRecording) _journal.keep(_deleteColumn(column.id));
+    return column;
+  }
+
+  @override
+  Future<void> updateColumn(ColumnDef column) async {
+    if (!_journal.isRecording) return _inner.updateColumn(column);
+    final before = await _inner.getColumn(column.id);
+    await _inner.updateColumn(column);
+    if (before == null) return;
+    final after = column.copyWith(position: before.position);
+    if (after == before) return;
+    _journal.keep((store, {required laterChangesKept}) async {
+      final current = await store.columns.getColumn(column.id);
+      if (current == null) return;
+      final restored = _withChangeUndone(current, before: before, after: after);
+      if (restored != current) await store.columns.updateColumn(restored);
+    });
+  }
+
+  /// [current] with each field that went from [before] to [after] given back
+  /// its value in [before].
+  static ColumnDef _withChangeUndone(
+    ColumnDef current, {
+    required ColumnDef before,
+    required ColumnDef after,
+  }) {
+    T restored<T>(T Function(ColumnDef column) field) =>
+        _same(field(before), field(after)) ? field(current) : field(before);
+    return ColumnDef(
+      id: current.id,
+      sheetId: current.sheetId,
+      position: current.position,
+      name: restored((column) => column.name),
+      type: restored((column) => column.type),
+      width: restored((column) => column.width),
+      reference: restored((column) => column.reference),
+      quantityUnit: restored((column) => column.quantityUnit),
+      style: restored((column) => column.style),
+      options: restored((column) => column.options),
+      pillColors: restored((column) => column.pillColors),
+      formula: restored((column) => column.formula),
+      groupCalc: restored((column) => column.groupCalc),
+      calcCells: restored((column) => column.calcCells),
+      constraints: restored((column) => column.constraints),
+    );
+  }
+
+  @override
+  Future<void> reorderColumns(
+    SheetId sheetId,
+    List<ColumnId> orderedIds,
+  ) async {
+    if (!_journal.isRecording) {
+      return _inner.reorderColumns(sheetId, orderedIds);
+    }
+    final before = [
+      for (final column in await _inner.getColumns(sheetId)) column.id,
+    ];
+    await _inner.reorderColumns(sheetId, orderedIds);
+    if (const ListEquality<ColumnId>().equals(before, orderedIds)) return;
+    _journal.keep((store, {required laterChangesKept}) async {
+      final current = [
+        for (final column in await store.columns.getColumns(sheetId)) column.id,
+      ];
+      await store.columns.reorderColumns(
+        sheetId,
+        _reorderedLike(current, before),
+      );
+    });
+  }
+
+  @override
+  Future<void> deleteColumn(ColumnId id) async {
+    if (!_journal.isRecording) return _inner.deleteColumn(id);
+    final column = await _inner.getColumn(id);
+    if (column == null) return _inner.deleteColumn(id);
+    final rows = await _store._inner.rows.getRows(column.sheetId);
+    final cells = {for (final row in rows) row.id: ?row[id]};
+    final styles = {for (final row in rows) row.id: ?row.styles[id]};
+    await _inner.deleteColumn(id);
+    _journal.keep((store, {required laterChangesKept}) async {
+      if (!laterChangesKept) {
+        return store.columns.insertColumn(column, cells: cells, styles: styles);
+      }
+      if (await store.columns.getColumn(id) != null ||
+          !await _sheetExists(store, column.sheetId)) {
+        return;
+      }
+      final rowIds = {
+        for (final row in await store.rows.getRows(column.sheetId)) row.id,
+      };
+      await store.columns.insertColumn(
+        column,
+        cells: {
+          for (final MapEntry(:key, :value) in cells.entries)
+            if (rowIds.contains(key)) key: value,
+        },
+        styles: {
+          for (final MapEntry(:key, :value) in styles.entries)
+            if (rowIds.contains(key)) key: value,
+        },
+      );
+    });
+  }
+
+  @override
+  Future<void> insertColumn(
+    ColumnDef column, {
+    Map<RowId, CellValue> cells = const {},
+    Map<RowId, CellStyle> styles = const {},
+  }) async {
+    await _inner.insertColumn(column, cells: cells, styles: styles);
+    if (_journal.isRecording) _journal.keep(_deleteColumn(column.id));
+  }
+}
+
+final class _RecordingRows implements RowRepository {
+  _RecordingRows(this._inner, this._store);
+
+  final RowRepository _inner;
+  final RecordingStore _store;
+
+  InverseWriteJournal get _journal => _store._journal;
+
+  @override
+  Stream<List<SheetRow>> watchRows(SheetId sheetId) =>
+      _inner.watchRows(sheetId);
+
+  @override
+  Future<List<SheetRow>> getRows(SheetId sheetId) => _inner.getRows(sheetId);
+
+  @override
+  Future<SheetRow?> getRow(RowId id) => _inner.getRow(id);
+
+  @override
+  Future<SheetRow> addRow(SheetId sheetId) async {
+    final row = await _inner.addRow(sheetId);
+    if (_journal.isRecording) _journal.keep(_deleteRows([row.id]));
+    return row;
+  }
+
+  @override
+  Future<void> addRows(SheetId sheetId, List<SheetRow> rows) async {
+    await _inner.addRows(sheetId, rows);
+    if (_journal.isRecording && rows.isNotEmpty) {
+      _journal.keep(_deleteRows([for (final row in rows) row.id]));
+    }
+  }
+
+  @override
+  Future<void> setCell(RowId rowId, ColumnId columnId, CellValue? value) async {
+    if (!_journal.isRecording) return _inner.setCell(rowId, columnId, value);
+    final row = await _inner.getRow(rowId);
+    await _inner.setCell(rowId, columnId, value);
+    if (row == null) return;
+    final before = row[columnId];
+    if (before == value) return;
+    _journal.keep((store, {required laterChangesKept}) async {
+      if (laterChangesKept &&
+          !await _rowAndColumnExist(store, rowId, columnId)) {
+        return;
+      }
+      await store.rows.setCell(rowId, columnId, before);
+    });
+  }
+
+  @override
+  Future<void> setCellStyle(
+    RowId rowId,
+    ColumnId columnId,
+    CellStyle? style,
+  ) async {
+    if (!_journal.isRecording) {
+      return _inner.setCellStyle(rowId, columnId, style);
+    }
+    final row = await _inner.getRow(rowId);
+    await _inner.setCellStyle(rowId, columnId, style);
+    if (row == null) return;
+    final before = row.styles[columnId];
+    if (before == (style == null || style.isEmpty ? null : style)) return;
+    _journal.keep((store, {required laterChangesKept}) async {
+      if (laterChangesKept &&
+          !await _rowAndColumnExist(store, rowId, columnId)) {
+        return;
+      }
+      await store.rows.setCellStyle(rowId, columnId, before);
+    });
+  }
+
+  @override
+  Future<void> setRowHeight(RowId rowId, double? height) async {
+    if (!_journal.isRecording) return _inner.setRowHeight(rowId, height);
+    final row = await _inner.getRow(rowId);
+    await _inner.setRowHeight(rowId, height);
+    if (row == null || row.height == height) return;
+    _journal.keep(
+      (store, {required laterChangesKept}) =>
+          store.rows.setRowHeight(rowId, row.height),
+    );
+  }
+
+  @override
+  Future<void> deleteRow(RowId id) => deleteRows([id]);
+
+  @override
+  Future<void> deleteRows(Iterable<RowId> ids) async {
+    if (!_journal.isRecording) return _inner.deleteRows(ids);
+    final deleted = await _rowsOf(ids);
+    await _inner.deleteRows(ids);
+    if (deleted.isEmpty) return;
+    _journal.keep((store, {required laterChangesKept}) async {
+      if (!laterChangesKept) return store.rows.insertRows(deleted);
+      final kept = <SheetRow>[];
+      final columnIdsBySheet = <SheetId, Set<ColumnId>?>{};
+      for (final row in deleted) {
+        if (await store.rows.getRow(row.id) != null) continue;
+        final columnIds = columnIdsBySheet.containsKey(row.sheetId)
+            ? columnIdsBySheet[row.sheetId]
+            : columnIdsBySheet[row.sheetId] =
+                  await _sheetExists(store, row.sheetId)
+                  ? {
+                      for (final column in await store.columns.getColumns(
+                        row.sheetId,
+                      ))
+                        column.id,
+                    }
+                  : null;
+        if (columnIds == null) continue;
+        kept.add(
+          row.copyWith(
+            cells: {
+              for (final MapEntry(:key, :value) in row.cells.entries)
+                if (columnIds.contains(key)) key: value,
+            },
+            styles: {
+              for (final MapEntry(:key, :value) in row.styles.entries)
+                if (columnIds.contains(key)) key: value,
+            },
+          ),
+        );
+      }
+      await store.rows.insertRows(kept);
+    });
+  }
+
+  /// The rows of [ids] that exist, by sheet and by increasing position, as
+  /// [insertRows] puts them back. Each sheet is read once: the rows deleted at
+  /// once usually belong to the same one.
+  Future<List<SheetRow>> _rowsOf(Iterable<RowId> ids) async {
+    final wanted = ids.toSet();
+    final found = <RowId, SheetRow>{};
+    final sheetIdsRead = <SheetId>{};
+    for (final id in wanted) {
+      if (found.containsKey(id)) continue;
+      final row = await _inner.getRow(id);
+      if (row == null || !sheetIdsRead.add(row.sheetId)) continue;
+      for (final other in await _inner.getRows(row.sheetId)) {
+        if (wanted.contains(other.id)) found[other.id] = other;
+      }
+    }
+    return found.values.toList()..sort(
+      (one, other) => one.sheetId == other.sheetId
+          ? one.position.compareTo(other.position)
+          : one.sheetId.value.compareTo(other.sheetId.value),
+    );
+  }
+
+  @override
+  Future<void> insertRows(List<SheetRow> rows) async {
+    await _inner.insertRows(rows);
+    if (_journal.isRecording && rows.isNotEmpty) {
+      _journal.keep(_deleteRows([for (final row in rows) row.id]));
+    }
+  }
+}
+
+final class _RecordingViews implements ViewRepository {
+  _RecordingViews(this._inner, this._store);
+
+  final ViewRepository _inner;
+  final RecordingStore _store;
+
+  InverseWriteJournal get _journal => _store._journal;
+
+  @override
+  Stream<List<SavedView>> watchViews(SheetId sheetId) =>
+      _inner.watchViews(sheetId);
+
+  @override
+  Future<List<SavedView>> getViews(SheetId sheetId) => _inner.getViews(sheetId);
+
+  @override
+  Future<SavedView?> getView(ViewId id) => _inner.getView(id);
+
+  @override
+  Future<SavedView> createView(
+    SheetId sheetId, {
+    required String name,
+    required ViewSpec spec,
+  }) async {
+    final view = await _inner.createView(sheetId, name: name, spec: spec);
+    if (_journal.isRecording) _journal.keep(_deleteView(view.id));
+    return view;
+  }
+
+  @override
+  Future<void> updateView(SavedView view) async {
+    if (!_journal.isRecording) return _inner.updateView(view);
+    final before = await _inner.getView(view.id);
+    await _inner.updateView(view);
+    if (before == null) return;
+    final nameChanged = before.name != view.name;
+    final specChanged = before.spec != view.spec;
+    if (!nameChanged && !specChanged) return;
+    _journal.keep((store, {required laterChangesKept}) async {
+      final current = await store.views.getView(view.id);
+      if (current == null) return;
+      await store.views.updateView(
+        current.copyWith(
+          name: nameChanged ? before.name : null,
+          spec: specChanged ? before.spec : null,
+        ),
+      );
+    });
+  }
+
+  @override
+  Future<void> setDefaultView(SheetId sheetId, ViewId? viewId) async {
+    if (!_journal.isRecording) return _inner.setDefaultView(sheetId, viewId);
+    final before = (await _inner.getViews(sheetId))
+        .where((view) => view.isDefault)
+        .firstOrNull
+        ?.id;
+    await _inner.setDefaultView(sheetId, viewId);
+    if (before == viewId) return;
+    _journal.keep((store, {required laterChangesKept}) async {
+      if (laterChangesKept &&
+          before != null &&
+          await store.views.getView(before) == null) {
+        return;
+      }
+      await store.views.setDefaultView(sheetId, before);
+    });
+  }
+
+  @override
+  Future<void> deleteView(ViewId id) async {
+    if (!_journal.isRecording) return _inner.deleteView(id);
+    final view = await _inner.getView(id);
+    await _inner.deleteView(id);
+    if (view == null) return;
+    _journal.keep((store, {required laterChangesKept}) async {
+      if (laterChangesKept &&
+          (await store.views.getView(id) != null ||
+              !await _sheetExists(store, view.sheetId))) {
+        return;
+      }
+      await _insertView(store, view);
+    });
+  }
+
+  @override
+  Future<void> insertView(SavedView view) async {
+    await _inner.insertView(view);
+    if (_journal.isRecording) _journal.keep(_deleteView(view.id));
+  }
+}

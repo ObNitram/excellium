@@ -34,6 +34,12 @@ abstract interface class SheetRepository {
 
   /// Also deletes its columns, rows and cells.
   Future<void> deleteSheet(SheetId id);
+
+  /// Puts [sheet] back with its identifier and name, at its position: the
+  /// sheets from there on move one place further, and a position past the end
+  /// places it last. Meant to undo a deletion; its columns, rows and views are
+  /// put back separately.
+  Future<void> insertSheet(Sheet sheet);
 }
 
 /// Columns are sorted by position.
@@ -41,6 +47,9 @@ abstract interface class ColumnRepository {
   Stream<List<ColumnDef>> watchColumns(SheetId sheetId);
 
   Future<List<ColumnDef>> getColumns(SheetId sheetId);
+
+  /// `null` if it does not exist.
+  Future<ColumnDef?> getColumn(ColumnId id);
 
   /// The column is placed last.
   Future<ColumnDef> addColumn(
@@ -58,6 +67,17 @@ abstract interface class ColumnRepository {
 
   /// Also deletes the cells it contains.
   Future<void> deleteColumn(ColumnId id);
+
+  /// Puts [column] back with its identifier and everything [updateColumn]
+  /// saves, at its position in its sheet: the columns from there on move one
+  /// place further, and a position past the end places it last. [cells] and
+  /// [styles] are written in the rows of the sheet, which must exist. Meant to
+  /// undo a deletion.
+  Future<void> insertColumn(
+    ColumnDef column, {
+    Map<RowId, CellValue> cells = const {},
+    Map<RowId, CellStyle> styles = const {},
+  });
 }
 
 /// Rows are sorted by position.
@@ -65,6 +85,9 @@ abstract interface class RowRepository {
   Stream<List<SheetRow>> watchRows(SheetId sheetId);
 
   Future<List<SheetRow>> getRows(SheetId sheetId);
+
+  /// With its cells and styles; `null` if it does not exist.
+  Future<SheetRow?> getRow(RowId id);
 
   /// The row is placed last.
   Future<SheetRow> addRow(SheetId sheetId);
@@ -90,6 +113,13 @@ abstract interface class RowRepository {
   /// Also deletes their cells. The rows that remain are renumbered once, rather
   /// than once per deleted row. Identifiers of missing rows are ignored.
   Future<void> deleteRows(Iterable<RowId> ids);
+
+  /// Puts each of [rows] back in its sheet, with its identifier, height, cells
+  /// and styles, at its position: the rows from there on move one place
+  /// further, and a position past the end places it last. The rows are placed
+  /// in the order of [rows], so rows of a same sheet come back exactly where
+  /// they were when given by increasing position. Meant to undo a deletion.
+  Future<void> insertRows(List<SheetRow> rows);
 }
 
 /// Views are sorted by position.
@@ -97,6 +127,9 @@ abstract interface class ViewRepository {
   Stream<List<SavedView>> watchViews(SheetId sheetId);
 
   Future<List<SavedView>> getViews(SheetId sheetId);
+
+  /// `null` if it does not exist.
+  Future<SavedView?> getView(ViewId id);
 
   /// The view is placed last, and is not the default view of its sheet.
   Future<SavedView> createView(
@@ -115,11 +148,17 @@ abstract interface class ViewRepository {
 
   /// Deleting the default view makes the full view the default again.
   Future<void> deleteView(ViewId id);
+
+  /// Puts [view] back with its identifier, name and content, at its position
+  /// in its sheet: the views from there on move one place further, and a
+  /// position past the end places it last. Like [createView], it is not the
+  /// default view. Meant to undo a deletion.
+  Future<void> insertView(SavedView view);
 }
 
-/// The conversations with the assistant are kept beside the workbook: they are
-/// not part of [ExcelliumStore.snapshot], so undoing never takes one away nor
-/// brings one back, and they do not go into the workbook file.
+/// The conversations with the assistant are kept beside the workbook: undoing
+/// never takes one away nor brings one back, and they do not go into the
+/// workbook file.
 ///
 /// They are listed without their content, the most recently used first.
 abstract interface class AssistantConversationRepository {
@@ -139,8 +178,8 @@ abstract interface class AssistantConversationRepository {
   Future<void> deleteConversation(AssistantConversationId id);
 }
 
-/// Kept beside the workbook, like the conversations: neither in
-/// [ExcelliumStore.snapshot] nor in the workbook file.
+/// Kept beside the workbook, like the conversations: neither undone nor in the
+/// workbook file.
 abstract interface class AssistantChoiceRepository {
   /// `null` until a choice is saved.
   Future<AssistantChoice?> getChoice();
@@ -148,10 +187,6 @@ abstract interface class AssistantChoiceRepository {
   /// Replaces the previous one.
   Future<void> saveChoice(AssistantChoice choice);
 }
-
-/// Its content is specific to each storage engine: only the store that took it,
-/// with [ExcelliumStore.snapshot], can restore it.
-abstract interface class WorkbookSnapshot {}
 
 /// Thrown at opening, before anything is written, when the saved workbook was
 /// last opened by a newer version of the application. This version would not
@@ -191,14 +226,6 @@ abstract interface class ExcelliumStore {
   /// first, and reads what it wrote. A transaction opened within another one is
   /// part of it.
   Future<T> transaction<T>(Future<T> Function() action);
-
-  /// Covers the whole workbook, including the styles and the saved views.
-  Future<WorkbookSnapshot> snapshot();
-
-  /// Puts the workbook back exactly in the state of [snapshot], identifiers
-  /// included, and notifies the open streams. [snapshot] must come from this
-  /// same store.
-  Future<void> restore(WorkbookSnapshot snapshot);
 
   Future<void> close();
 }

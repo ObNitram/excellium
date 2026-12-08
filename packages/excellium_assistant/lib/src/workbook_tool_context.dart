@@ -129,7 +129,8 @@ final class WorkbookToolContext {
     ];
   }
 
-  /// Either every change of [changes] is saved, or none.
+  /// Either every change of [changes] is saved, or none. Through [service],
+  /// so that the history forgets what a failed transaction took back.
   Future<T> atomically<T>(Future<T> Function() changes) =>
-      _store.transaction(changes);
+      service.atomically(changes);
 }
