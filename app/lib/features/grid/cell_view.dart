@@ -30,6 +30,7 @@ class CellView extends ConsumerWidget {
     this.inSelectedRange = false,
     this.activeInRange = false,
     this.rangeLines,
+    this.fillPreviewLines,
   });
 
   final SheetRow row;
@@ -51,6 +52,9 @@ class CellView extends ConsumerWidget {
   /// lines of this cell, as in a spreadsheet. A cell just above the range, or
   /// on its left, draws some too.
   final Edges? rangeLines;
+
+  /// Likewise, around what the fill handle being dragged is about to fill.
+  final Edges? fillPreviewLines;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -90,6 +94,7 @@ class CellView extends ConsumerWidget {
               CellBorder.bottom => const Edges(bottom: Line(AppColors.text)),
               CellBorder.box => const Edges.all(Line(AppColors.text)),
             },
+            ?fillPreviewLines,
             ?rangeLines,
             if (selected) refused ? refusedFrame : selectionFrame,
             if (activeInRange) selectionFrame,

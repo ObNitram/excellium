@@ -219,28 +219,92 @@ class _SheetGridState extends ConsumerState<SheetGrid> {
         index >= 0 &&
         index < columns.length &&
         rangeColumnIds.contains(columns[index].id);
-    bool isInRangeAt(int itemIndex, int columnIndex) =>
-        isRowOfRangeAt(itemIndex) && isColumnOfRangeAt(columnIndex);
-    const rangeLine = Line(AppColors.accent);
+    final fillPreview = ref.watch(fillPreviewProvider);
+    final fillRowIds = fillPreview == null
+        ? const <RowId>{}
+        : shownFromTo(
+            shownRowIds,
+            fillPreview.from.rowId,
+            fillPreview.to.rowId,
+          ).toSet();
+    final fillColumnIds = fillPreview == null
+        ? const <ColumnId>{}
+        : shownFromTo(
+            shownColumnIds,
+            fillPreview.from.columnId,
+            fillPreview.to.columnId,
+          ).toSet();
 
-    /// A cell draws its right and bottom grid lines: those that separate the
-    /// range from the rest are drawn in the color of the selection. The top
-    /// line of the range is that of the column headers, or of a group header,
-    /// which a cell does not draw: the first row of the range draws it inside.
-    /// On its left, so does the line of the row numbers.
-    Edges? rangeLinesAt(int itemIndex, int columnIndex) {
-      if (rangeRowIds.isEmpty || rangeColumnIds.isEmpty) return null;
-      final inRange = isInRangeAt(itemIndex, columnIndex);
-      final right = inRange != isInRangeAt(itemIndex, columnIndex + 1);
-      final bottom = inRange != isInRangeAt(itemIndex + 1, columnIndex);
-      final top = inRange && itemIndex > 0 && items[itemIndex - 1] is! _RowItem;
-      if (!right && !bottom && !top) return null;
+    /// The lines around the rectangle of [rowIds] × [columnIds] that the cell
+    /// at [itemIndex] in [columnIndex] draws, in [line]. A cell draws its
+    /// right and bottom grid lines: those that separate the rectangle from the
+    /// rest are drawn in [line]. Above its first row lies a column header or a
+    /// group header, which a cell does not draw: the first row draws that line
+    /// inside, and so does the first column on its left, unless
+    /// [headersFrameIt], as for a range, whose headers are highlighted.
+    Edges? linesAround(
+      Set<RowId> rowIds,
+      Set<ColumnId> columnIds,
+      Line line,
+      int itemIndex,
+      int columnIndex, {
+      bool headersFrameIt = false,
+    }) {
+      if (rowIds.isEmpty || columnIds.isEmpty) return null;
+      bool inside(int item, int column) =>
+          item >= 0 &&
+          item < items.length &&
+          column >= 0 &&
+          column < columns.length &&
+          columnIds.contains(columns[column].id) &&
+          switch (items[item]) {
+            _RowItem(:final row) => rowIds.contains(row.id),
+            _ => false,
+          };
+      final isInside = inside(itemIndex, columnIndex);
+      final right = isInside != inside(itemIndex, columnIndex + 1);
+      final bottom = isInside != inside(itemIndex + 1, columnIndex);
+      final top =
+          isInside &&
+          (itemIndex == 0
+              ? !headersFrameIt
+              : items[itemIndex - 1] is! _RowItem);
+      final left = isInside && columnIndex == 0 && !headersFrameIt;
+      if (!top && !right && !bottom && !left) return null;
       return Edges(
-        top: top ? rangeLine : null,
-        right: right ? rangeLine : null,
-        bottom: bottom ? rangeLine : null,
+        top: top ? line : null,
+        right: right ? line : null,
+        bottom: bottom ? line : null,
+        left: left ? line : null,
       );
     }
+
+    /// Where the fill handle lies: the bottom right cell of the selection.
+    /// `null` without one, or when its cells are all computed by formulas.
+    ({int itemIndex, int columnIndex})? fillHandleCell() {
+      final (rowIds, columnIds) = switch (selection) {
+        CellSelected(:final rowId, :final columnId) => ({rowId}, {columnId}),
+        CellRangeSelected() => (rangeRowIds, rangeColumnIds),
+        _ => (const <RowId>{}, const <ColumnId>{}),
+      };
+      final itemIndex = items.lastIndexWhere(
+        (item) => switch (item) {
+          _RowItem(:final row) => rowIds.contains(row.id),
+          _ => false,
+        },
+      );
+      final columnIndex = columns.lastIndexWhere(
+        (column) => columnIds.contains(column.id),
+      );
+      final fillsSomething = columns.any(
+        (column) =>
+            columnIds.contains(column.id) && column.type != ColumnType.formula,
+      );
+      if (itemIndex < 0 || columnIndex < 0 || !fillsSomething) return null;
+      return (itemIndex: itemIndex, columnIndex: columnIndex);
+    }
+
+    final fillHandleAt = fillHandleCell();
 
     // A row keeps its element, and the field being typed in keeps its focus,
     // when the save moves the row (a sorted column, a filter).
@@ -259,6 +323,20 @@ class _SheetGridState extends ConsumerState<SheetGrid> {
         (first ? 0 : snap(GroupHeader.gap)) + snap(GroupHeader.height),
       _GroupAddItem() => snap(GroupAddRow.height),
     };
+
+    /// Where the fill handle is centred: on the grid lines of the corner, which
+    /// the cells draw on their last pixel.
+    double rightOfColumn(int columnIndex) =>
+        snap(AppSizes.rowHeaderWidth) +
+        columns
+            .take(columnIndex + 1)
+            .fold(0.0, (right, column) => right + widthOf(column)) -
+        0.5 / scale;
+    double bottomOfItem(int itemIndex) =>
+        items
+            .take(itemIndex + 1)
+            .fold(0.0, (bottom, item) => bottom + extentOf(item)) -
+        0.5 / scale;
 
     /// The row numbers scroll with the table: the first column brings them
     /// back into view with it.
@@ -408,7 +486,21 @@ class _SheetGridState extends ConsumerState<SheetGrid> {
                   activeInRange:
                       selection is CellRangeSelected &&
                       selection.anchor == (rowId: row.id, columnId: column.id),
-                  rangeLines: rangeLinesAt(index, columnIndex),
+                  fillPreviewLines: linesAround(
+                    fillRowIds,
+                    fillColumnIds,
+                    const Line(AppColors.textMuted),
+                    index,
+                    columnIndex,
+                  ),
+                  rangeLines: linesAround(
+                    rangeRowIds,
+                    rangeColumnIds,
+                    const Line(AppColors.accent),
+                    index,
+                    columnIndex,
+                    headersFrameIt: true,
+                  ),
                 ),
             ],
           );
@@ -479,32 +571,58 @@ class _SheetGridState extends ConsumerState<SheetGrid> {
                             ],
                           ),
                           Expanded(
-                            child: CustomScrollView(
-                              controller: _rowsScroll,
-                              scrollBehavior:
-                                  GridScrollbar.withoutAutomaticScrollbar(
-                                    context,
+                            child: Stack(
+                              fit: StackFit.expand,
+                              // The fill handle stays within the rows.
+                              clipBehavior: Clip.hardEdge,
+                              children: [
+                                CustomScrollView(
+                                  controller: _rowsScroll,
+                                  scrollBehavior:
+                                      GridScrollbar.withoutAutomaticScrollbar(
+                                        context,
+                                      ),
+                                  semanticChildCount: items.length,
+                                  slivers: [
+                                    // Given the height of each item, the list jumps
+                                    // straight to any offset: without them, it lays
+                                    // out every row in between to find where it
+                                    // lands, which froze a dragged scrollbar.
+                                    SliverVariedExtentList.builder(
+                                      itemCount: items.length,
+                                      itemExtentBuilder: (index, _) =>
+                                          extentOf(items[index]),
+                                      findChildIndexCallback: (key) =>
+                                          indexOfKey[key],
+                                      itemBuilder: (context, index) =>
+                                          buildItem(index),
+                                    ),
+                                    // The end of the scrolling falls on a whole
+                                    // pixel too.
+                                    SliverToBoxAdapter(
+                                      child: PixelHeight(child: tail()),
+                                    ),
+                                  ],
+                                ),
+                                if (fillHandleAt case (
+                                  :final itemIndex,
+                                  :final columnIndex,
+                                ))
+                                  ListenableBuilder(
+                                    listenable: _rowsScroll,
+                                    builder: (context, _) => Positioned(
+                                      left:
+                                          rightOfColumn(columnIndex) -
+                                          FillHandle.extent / 2,
+                                      top:
+                                          bottomOfItem(itemIndex) -
+                                          (_rowsScroll.hasClients
+                                              ? _rowsScroll.offset
+                                              : 0) -
+                                          FillHandle.extent / 2,
+                                      child: const FillHandle(),
+                                    ),
                                   ),
-                              semanticChildCount: items.length,
-                              slivers: [
-                                // Given the height of each item, the list jumps
-                                // straight to any offset: without them, it lays
-                                // out every row in between to find where it
-                                // lands, which froze a dragged scrollbar.
-                                SliverVariedExtentList.builder(
-                                  itemCount: items.length,
-                                  itemExtentBuilder: (index, _) =>
-                                      extentOf(items[index]),
-                                  findChildIndexCallback: (key) =>
-                                      indexOfKey[key],
-                                  itemBuilder: (context, index) =>
-                                      buildItem(index),
-                                ),
-                                // The end of the scrolling falls on a whole
-                                // pixel too.
-                                SliverToBoxAdapter(
-                                  child: PixelHeight(child: tail()),
-                                ),
                               ],
                             ),
                           ),

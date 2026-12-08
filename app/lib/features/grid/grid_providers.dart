@@ -96,27 +96,43 @@ class PendingSaves extends Notifier<List<PendingSave>> {
   /// Like [WorkbookService.clearCells], shown in the rows at once. A refusal
   /// goes to [refusedCellWriteProvider], as with [save], and nothing is
   /// emptied.
-  Future<void> clearCells(List<SheetRow> rows, List<ColumnDef> columns) {
-    final emptied = [
-      for (final row in rows)
-        (
-          row: row,
-          values: <ColumnDef, CellValue?>{
-            for (final column in columns)
-              if (column.type != ColumnType.formula && row[column.id] != null)
-                column: null,
-          },
-        ),
-    ].where((emptied) => emptied.values.isNotEmpty).toList();
-    if (emptied.isEmpty) return Future.value();
+  Future<void> clearCells(List<SheetRow> rows, List<ColumnDef> columns) =>
+      _writeCells([
+        for (final row in rows)
+          (
+            row: row,
+            values: <ColumnDef, CellValue?>{
+              for (final column in columns)
+                if (column.type != ColumnType.formula && row[column.id] != null)
+                  column: null,
+            },
+          ),
+      ], (service) => service.clearCells(rows, columns));
+
+  /// Like [WorkbookService.fillCells], shown in the rows at once. A refusal
+  /// goes to [refusedCellWriteProvider], and nothing is written.
+  Future<void> fillCells(List<RowWrite> writes) =>
+      _writeCells(writes, (service) => service.fillCells(writes));
+
+  /// [write] saves [writes], which the rows show in the meantime.
+  Future<void> _writeCells(
+    List<RowWrite> writes,
+    Future<void> Function(WorkbookService service) write,
+  ) {
+    final written = [
+      for (final write in writes)
+        if (write.values.isNotEmpty) write,
+    ];
+    if (written.isEmpty) return Future.value();
     return _reportingRefusal(
-      emptied,
+      written,
       () => _showWhileSaving([
-        for (final (:row, :values) in emptied)
+        for (final (:row, :values) in written)
           PendingSave._(row.sheetId, row.id, {
-            for (final column in values.keys) column.id: null,
+            for (final MapEntry(key: column, :value) in values.entries)
+              column.id: value,
           }),
-      ], (service) => service.clearCells(rows, columns)),
+      ], write),
     );
   }
 
@@ -196,7 +212,7 @@ class PendingSaves extends Notifier<List<PendingSave>> {
   /// Runs [write] unless the values of one of [writes] break an error-level
   /// constraint in its row.
   Future<void> _reportingRefusal(
-    List<({SheetRow row, Map<ColumnDef, CellValue?> values})> writes,
+    List<RowWrite> writes,
     Future<void> Function() write,
   ) async {
     final refusals = ref.read(refusedCellWriteProvider.notifier);
@@ -472,6 +488,17 @@ final class ColumnsSelected extends GridSelection {
 
 typedef CellAt = ({RowId rowId, ColumnId columnId});
 
+/// The ones of [shownInOrder] from [from] to [to], both included, whichever
+/// comes first. Empty when one of the two is not shown.
+List<T> shownFromTo<T>(List<T> shownInOrder, T from, T to) {
+  final start = shownInOrder.indexOf(from);
+  final end = shownInOrder.indexOf(to);
+  if (start < 0 || end < 0) return const [];
+  return start <= end
+      ? shownInOrder.sublist(start, end + 1)
+      : shownInOrder.sublist(end, start + 1);
+}
+
 /// The cells picked by dragging the mouse from [anchor] to [extent], or with
 /// Shift+click: the rectangle of the rows and columns the grid shows between
 /// the two, as in a spreadsheet. The rectangle follows the display order, not
@@ -487,19 +514,10 @@ final class CellRangeSelected extends GridSelection {
   /// The rows of [shownInOrder] from that of [anchor] to that of [extent].
   /// Empty when one of the two is no longer shown.
   List<RowId> rowIdsAmong(List<RowId> shownInOrder) =>
-      _fromTo(shownInOrder, anchor.rowId, extent.rowId);
+      shownFromTo(shownInOrder, anchor.rowId, extent.rowId);
 
   List<ColumnId> columnIdsAmong(List<ColumnId> shownInOrder) =>
-      _fromTo(shownInOrder, anchor.columnId, extent.columnId);
-
-  static List<T> _fromTo<T>(List<T> shownInOrder, T from, T to) {
-    final start = shownInOrder.indexOf(from);
-    final end = shownInOrder.indexOf(to);
-    if (start < 0 || end < 0) return const [];
-    return start <= end
-        ? shownInOrder.sublist(start, end + 1)
-        : shownInOrder.sublist(end, start + 1);
-  }
+      shownFromTo(shownInOrder, anchor.columnId, extent.columnId);
 
   @override
   bool operator ==(Object other) =>

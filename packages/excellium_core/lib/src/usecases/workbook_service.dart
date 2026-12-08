@@ -1,6 +1,7 @@
 import '../logic/categories.dart';
 import '../logic/cell_input.dart';
 import '../logic/constraints.dart';
+import '../logic/fill.dart';
 import '../logic/formula_paths.dart';
 import '../logic/formulas.dart';
 import '../model/cell_value.dart';
@@ -1287,42 +1288,87 @@ final class WorkbookService {
     Iterable<SheetRow> rows,
     Iterable<ColumnDef> columns,
   ) {
-    final emptiedColumnsByRow = [
+    final writes = [
       for (final row in rows)
         (
           row: row,
-          columns: [
+          values: <ColumnDef, CellValue?>{
             for (final column in columns)
               if (column.type != ColumnType.formula && row[column.id] != null)
-                column,
-          ],
+                column: null,
+          },
         ),
-    ].where((emptied) => emptied.columns.isNotEmpty).toList();
-    final emptiedCount = emptiedColumnsByRow.fold(
-      0,
-      (count, emptied) => count + emptied.columns.length,
+    ];
+    return _writeCells(
+      writes,
+      oneCell: (column, row) => 'Effacement de ${_cellLabel(column, row)}',
+      severalCells: (count) => 'Effacement de $count cellules',
     );
-    if (emptiedCount == 0) return Future.value();
+  }
+
+  /// Writes what the fill handle gives (see [filledCells]), undone in one
+  /// step. If a value breaks an error-level constraint of its column, nothing
+  /// is written: throws a [ConstraintRefusalException].
+  Future<void> fillCells(List<RowWrite> writes) => _writeCells(
+    writes,
+    oneCell: (column, row) => 'Recopie dans ${_cellLabel(column, row)}',
+    severalCells: (count) => 'Recopie dans $count cellules',
+  );
+
+  /// The entry of the history is named [oneCell] or [severalCells], after the
+  /// number of cells written. Nothing written, no entry.
+  Future<void> _writeCells(
+    List<RowWrite> writes, {
+    required String Function(ColumnDef column, SheetRow row) oneCell,
+    required String Function(int count) severalCells,
+  }) {
+    final written = [
+      for (final write in writes)
+        if (write.values.isNotEmpty) write,
+    ];
+    for (final (row: _, :values) in written) {
+      for (final MapEntry(key: column, :value) in values.entries) {
+        if (value != null && !value.fits(column.type)) {
+          throw ArgumentError.value(
+            value,
+            'writes',
+            'incompatible avec une colonne ${column.type.name}',
+          );
+        }
+      }
+    }
+    final count = written.fold(
+      0,
+      (count, write) => count + write.values.length,
+    );
+    if (count == 0) return Future.value();
     return _change(
-      switch (emptiedColumnsByRow) {
-        [(:final row, columns: [final column])] =>
-          'Effacement de ${_cellLabel(column, row)}',
-        _ => 'Effacement de $emptiedCount cellules',
+      switch (written) {
+        [(:final row, :final values)] when values.length == 1 => oneCell(
+          values.keys.single,
+          row,
+        ),
+        _ => severalCells(count),
       },
       () => _store.transaction(() async {
-        for (final (:row, :columns) in emptiedColumnsByRow) {
-          final emptiedRow = columns.fold(
+        for (final (:row, :values) in written) {
+          final filled = values.entries.fold(
             row,
-            (emptied, column) => emptied.withCell(column.id, null),
+            (filled, cell) => filled.withCell(cell.key.id, cell.value),
           );
-          for (final column in columns) {
-            await _refuseIfConstraintBroken(column, emptiedRow, null);
+          for (final MapEntry(key: column, :value) in values.entries) {
+            await _refuseIfConstraintBroken(column, filled, value);
           }
         }
-        for (final (:row, :columns) in emptiedColumnsByRow) {
-          for (final column in columns) {
-            await _store.rows.setCell(row.id, column.id, null);
+        final valuesByColumn = <ColumnId, (ColumnDef, List<CellValue?>)>{};
+        for (final (:row, :values) in written) {
+          for (final MapEntry(key: column, :value) in values.entries) {
+            (valuesByColumn[column.id] ??= (column, [])).$2.add(value);
+            await _store.rows.setCell(row.id, column.id, value);
           }
+        }
+        for (final (column, values) in valuesByColumn.values) {
+          await _addCategoriesOf(column, values);
         }
       }),
     );
