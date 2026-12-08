@@ -19,6 +19,7 @@ import '../columns/column_buttons.dart';
 import '../columns/delete_category.dart';
 import '../columns/quantity_unit_editor.dart';
 import '../columns/rename_category.dart';
+import '../constraints/column_constraints_button.dart';
 import '../constraints/constraint_mark.dart';
 import '../constraints/constraint_text.dart';
 import '../grid/grid_providers.dart';
@@ -705,6 +706,8 @@ class _Line extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final column = this.column;
+    // A Formula column has no constraint: its values are computed.
+    final showsConstraints = column?.type.acceptsConstraints ?? false;
     return LayoutBuilder(
       builder: (context, box) => Row(
         children: [
@@ -715,8 +718,12 @@ class _Line extends StatelessWidget {
                 key: ValueKey(column.id),
                 column: column,
                 row: row,
-                // In a narrow window, it leaves room for the editor.
-                maxWidth: (box.maxWidth / 3.5).clamp(96, 240),
+                // In a narrow window, it leaves room for the editor, and for
+                // the constraints button.
+                maxWidth:
+                    (box.maxWidth / 3.5 -
+                            (showsConstraints ? AppSizes.control : 0))
+                        .clamp(96, 240),
               ),
             ),
             // 8 px less than the intended gap: the button has its own padding.
@@ -727,6 +734,7 @@ class _Line extends StatelessWidget {
               before: beforeType,
               after: afterType,
             ),
+            if (showsConstraints) ColumnConstraintsButton(column: column),
             const SizedBox(width: 2),
           ] else ...[
             _Reference(reference!),

@@ -1,3 +1,4 @@
+import 'package:excellium_app/app/theme.dart';
 import 'package:excellium_app/features/constraints/constraint_mark.dart';
 import 'package:excellium_app/shared/controls.dart';
 import 'package:excellium_app/shared/providers.dart';
@@ -414,6 +415,115 @@ void main() {
         ),
       ]);
     });
+  });
+
+  group('bouton de la barre d\'édition', () {
+    final desktop = TargetPlatformVariant.only(TargetPlatform.linux);
+    final button = find.byKey(const Key('edit-bar-constraints'));
+
+    IconBtn buttonWidget(WidgetTester tester) => tester.widget<IconBtn>(button);
+
+    Future<void> select(WidgetTester tester, String reference) async {
+      await tester.tap(cell(reference), kind: PointerDeviceKind.mouse);
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('à droite du type, il ouvre les contraintes de la colonne de '
+        'la cellule', (tester) async {
+      await open(tester);
+      await select(tester, 'B1');
+
+      // Right after the type, left of the input.
+      final type = tester.getRect(find.byKey(const Key('edit-type')));
+      expect(tester.getRect(button).left - type.right, lessThan(4));
+      expect(
+        tester.getRect(button).right,
+        lessThan(tester.getRect(find.byTooltip('Diminuer de 1')).left),
+      );
+      expect(
+        buttonWidget(tester).tooltip,
+        'Contraintes de la colonne : aucune',
+      );
+      expect(buttonWidget(tester).color, AppColors.textSubtle);
+
+      await tester.tap(button, kind: PointerDeviceKind.mouse);
+      await tester.pumpAndSettle();
+      expect(inPanel('Conditions'), findsOneWidget);
+      await tester.tap(
+        find.descendant(
+          of: find.byKey(const Key('constraint-not-empty')),
+          matching: find.text('Erreur'),
+        ),
+        kind: PointerDeviceKind.mouse,
+      );
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+
+      expect(
+        (await book.column('Budget')).constraints.notEmpty,
+        ConstraintSeverity.error,
+      );
+      expect(inPanel('Conditions'), findsNothing);
+      expect(
+        buttonWidget(tester).tooltip,
+        'Contraintes de la colonne : 1 active',
+      );
+      expect(buttonWidget(tester).color, AppColors.accent);
+    }, variant: desktop);
+
+    testWidgets('aussi quand toute la colonne est sélectionnée', (
+      tester,
+    ) async {
+      await open(tester);
+      await tester.tap(find.text('Budget'), kind: PointerDeviceKind.mouse);
+      await tester.pumpAndSettle();
+
+      expect(editReference('Budget'), findsOneWidget);
+      expect(button, findsOneWidget);
+      expect(
+        tester.getRect(button).left -
+            tester.getRect(find.byKey(const Key('edit-type'))).right,
+        lessThan(4),
+      );
+    }, variant: desktop);
+
+    testWidgets('une saisie en cours reste quand le panneau s\'ouvre et se '
+        'ferme', (tester) async {
+      await open(tester);
+      await select(tester, 'B1');
+      await tester.enterText(cellField('B1'), '999');
+      await tester.pump();
+
+      await tester.tap(button, kind: PointerDeviceKind.mouse);
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+
+      expect(fieldText(tester, cellField('B1')), '999');
+      expect(await book.cell(0, 'Budget'), const NumberValue(1200));
+    }, variant: desktop);
+
+    testWidgets('pas de bouton pour une colonne Formule', (tester) async {
+      final added = await book.service.addColumn(book.tasks.id);
+      await book.service.renameColumn(added, 'Total');
+      await book.service.changeColumnType(
+        await book.column('Total'),
+        ColumnType.formula,
+      );
+      await book.service.setFormula(await book.column('Total'), 'Budget × 2');
+      await open(tester);
+
+      await select(tester, 'J1');
+      expect(editReference('Total:1'), findsOneWidget);
+      expect(button, findsNothing);
+
+      // The header, the bar also showing the name.
+      await tester.tap(find.text('Total').last, kind: PointerDeviceKind.mouse);
+      await tester.pumpAndSettle();
+      expect(editReference('Total'), findsOneWidget);
+      expect(button, findsNothing);
+    }, variant: desktop);
   });
 
   group('cellules signalées', () {
