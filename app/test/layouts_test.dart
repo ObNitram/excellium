@@ -285,16 +285,19 @@ void main() {
       expect(find.text('Étapes : Statut'), findsOneWidget);
     });
 
-    testWidgets('sans colonne catégorie, un message explique quoi faire', (
-      tester,
-    ) async {
+    testWidgets('sans colonne catégorie ni référence 1 – n, un message '
+        'explique quoi faire', (tester) async {
       container = await pumpApp(tester, book.store);
       // The "Équipe" sheet only has Text columns.
       await chooseLayout(tester, 'Kanban');
 
       expect(
-        find.textContaining('Aucune colonne de type « Catégorie unique »'),
-        findsWidgets,
+        find.text(
+          'Aucune colonne de type « Catégorie unique », ni de référence '
+          '1 – n, dans cette feuille. Donnez ce type, ou une référence 1 – n, '
+          'à une colonne pour l\'utiliser comme étapes du kanban.',
+        ),
+        findsOneWidget,
       );
     });
   });
@@ -1247,6 +1250,268 @@ void main() {
       expect(find.text('2 cartes masquées par les filtres'), findsOneWidget);
       expect(find.text('1 carte masquée par les filtres'), findsOneWidget);
     });
+  });
+
+  group('kanban d\'une référence 1 – n', () {
+    Finder card(String title) => find.bySemanticsLabel(RegExp('^Carte $title'));
+
+    /// The Tâches sheet as a kanban of its Responsable column, which links to
+    /// the Équipe sheet.
+    Future<void> openKanban(WidgetTester tester) async {
+      final responsible = await book.column('Responsable');
+      await openTasks(tester);
+      container
+          .read(viewSpecProvider(book.tasks.id).notifier)
+          .setLayout(ViewLayout.kanban(responsible.id));
+      await tester.pumpAndSettle();
+    }
+
+    /// The step, among [steps], under whose name the card titled [title]
+    /// stands.
+    String stepOfCard(WidgetTester tester, String title, List<String> steps) {
+      final left = tester.getTopLeft(card(title)).dx;
+      double distance(String step) =>
+          (tester.getTopLeft(find.text(step)).dx - left).abs();
+      return steps.reduce((a, b) => distance(a) <= distance(b) ? a : b);
+    }
+
+    const people = ['Camille Martin', 'Hugo Petit', 'Inès Moreau'];
+
+    testWidgets('« Utiliser comme vue Kanban » fait des lignes de la feuille '
+        'liée les étapes, dans leur ordre, et range chaque carte sous la '
+        'sienne', (tester) async {
+      await openTasks(tester);
+
+      await openColumnMenu(tester, 'Responsable');
+      await tester.tap(find.text('Utiliser comme vue Kanban'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Affichage : Kanban'), findsOneWidget);
+      expect(find.text('Étapes : Responsable'), findsOneWidget);
+      final steps = [...people, 'Sans étape'];
+      final xs = [
+        for (final step in steps) tester.getTopLeft(find.text(step)).dx,
+      ];
+      expect(xs, orderedEquals([...xs]..sort()));
+      expect(stepOfCard(tester, 'Maquette', steps), 'Camille Martin');
+      expect(stepOfCard(tester, 'Import CSV', steps), 'Hugo Petit');
+      expect(stepOfCard(tester, 'Atelier client', steps), 'Sans étape');
+      expect(find.text('Aucune carte'), findsOneWidget);
+      // The step tells it already: the reference is not repeated on the card.
+      expect(find.textContaining('Responsable :'), findsNothing);
+    });
+
+    testWidgets('glisser une carte vers une étape la lie à sa ligne ; vers '
+        '« Sans étape », elle n\'est plus liée', (tester) async {
+      final members = await book.rows(book.team);
+      await openKanban(tester);
+
+      await dragTo(
+        tester,
+        tester.getCenter(find.text('Atelier client')),
+        tester.getCenter(find.text('Inès Moreau')) + const Offset(0, 60),
+      );
+      expect(
+        await book.cell(2, 'Responsable'),
+        ReferenceValue([members[2].id]),
+      );
+      expect(find.text('Sans étape'), findsNothing);
+      expect(stepOfCard(tester, 'Atelier client', people), 'Inès Moreau');
+
+      await dragTo(
+        tester,
+        tester.getCenter(find.text('Maquette')),
+        tester.getCenter(find.text('Hugo Petit')) + const Offset(0, 160),
+      );
+      expect(
+        await book.cell(0, 'Responsable'),
+        ReferenceValue([members[1].id]),
+      );
+
+      // "Sans étape" shows only once a card has no step.
+      await book.service.setValue(
+        (await book.rows())[1],
+        await book.column('Responsable'),
+        null,
+      );
+      await tester.pumpAndSettle();
+      await dragTo(
+        tester,
+        tester.getCenter(find.text('Maquette')),
+        tester.getCenter(find.text('Sans étape')) + const Offset(0, 160),
+      );
+      expect(await book.cell(0, 'Responsable'), isNull);
+    });
+
+    testWidgets('une carte ajoutée dans une étape est liée à sa ligne', (
+      tester,
+    ) async {
+      final members = await book.rows(book.team);
+      final hugo = members[1].id.value;
+      await openKanban(tester);
+
+      await tester.tap(find.byKey(Key('add-card-$hugo')));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(Key('new-card-$hugo')), 'Relecture');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+
+      expect(await book.cell(3, 'Tâche'), const TextValue('Relecture'));
+      expect(
+        await book.cell(3, 'Responsable'),
+        ReferenceValue([members[1].id]),
+      );
+      expect(stepOfCard(tester, 'Relecture', people), 'Hugo Petit');
+    });
+
+    testWidgets('les étapes appartiennent à la feuille liée : elles ne '
+        's\'ajoutent, ne se déplacent, ne se suppriment ni ne se renomment '
+        'pas ici', (tester) async {
+      await openKanban(tester);
+
+      expect(find.byKey(const Key('add-step')), findsNothing);
+      for (final step in people) {
+        expect(
+          find.byTooltip('Déplacer l\'étape $step vers la gauche'),
+          findsNothing,
+        );
+        expect(
+          find.byTooltip('Déplacer l\'étape $step vers la droite'),
+          findsNothing,
+        );
+        expect(find.byTooltip('Supprimer l\'étape $step'), findsNothing);
+      }
+      await tester.tap(find.text('Hugo Petit'));
+      await tester.pump(const Duration(milliseconds: 80));
+      await tester.tap(find.text('Hugo Petit'));
+      await tester.pumpAndSettle();
+      expect(find.byType(NameField), findsNothing);
+    });
+
+    testWidgets('une étape porte le nom de sa ligne, et le suit', (
+      tester,
+    ) async {
+      final members = await book.rows(book.team);
+      final name = (await book.columns(book.team)).first;
+      await openKanban(tester);
+
+      await book.service.setValue(
+        members[0],
+        name,
+        const TextValue('Camille M.'),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Camille Martin'), findsNothing);
+      expect(
+        stepOfCard(tester, 'Maquette', [
+          'Camille M.',
+          'Hugo Petit',
+          'Inès Moreau',
+        ]),
+        'Camille M.',
+      );
+    });
+
+    testWidgets('une ligne vide de la feuille liée n\'est une étape que si '
+        'une carte la lie', (tester) async {
+      await book.service.addRow(book.team.id);
+      final linkedEmptyRow = await book.service.addRow(book.team.id);
+      await book.store.rows.setCell(
+        (await book.rows())[2].id,
+        (await book.column('Responsable')).id,
+        ReferenceValue([linkedEmptyRow.id]),
+      );
+      await openKanban(tester);
+
+      // Named by their place in the Équipe sheet, as in a reference cell.
+      expect(find.text('Ligne 4'), findsNothing);
+      expect(find.text('Ligne 5'), findsOneWidget);
+      expect(
+        stepOfCard(tester, 'Atelier client', [...people, 'Ligne 5']),
+        'Ligne 5',
+      );
+    });
+
+    testWidgets('une carte liée à une ligne qui n\'existe plus va dans « Sans '
+        'étape »', (tester) async {
+      await book.store.rows.setCell(
+        (await book.rows())[1].id,
+        (await book.column('Responsable')).id,
+        ReferenceValue([const RowId('ligne-disparue')]),
+      );
+      await openKanban(tester);
+
+      expect(
+        stepOfCard(tester, 'Import CSV', [...people, 'Sans étape']),
+        'Sans étape',
+      );
+    });
+
+    testWidgets('« Étapes » propose la référence avec les catégories', (
+      tester,
+    ) async {
+      await openTasks(tester);
+      await chooseLayout(tester, 'Kanban');
+      expect(find.text('Étapes : Statut'), findsOneWidget);
+
+      await tester.tap(find.text('Étapes : Statut'));
+      await tester.pumpAndSettle();
+      expect(inPanel('Statut'), findsOneWidget);
+      // Étiquettes is a Multiple category column.
+      expect(inPanel('Étiquettes'), findsNothing);
+      await tester.tap(inPanel('Responsable'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Étapes : Responsable'), findsOneWidget);
+      expect(find.text('Camille Martin'), findsOneWidget);
+    });
+
+    testWidgets('une référence n – n ne s\'offre pas comme étapes', (
+      tester,
+    ) async {
+      await book.service.configureReference(
+        await book.column('Responsable'),
+        ReferenceConfig(
+          targetSheetId: book.team.id,
+          cardinality: Cardinality.many,
+        ),
+      );
+      await openTasks(tester);
+
+      await openColumnMenu(tester, 'Responsable');
+      expect(find.text('Utiliser comme vue Kanban'), findsNothing);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      await chooseLayout(tester, 'Kanban');
+      await tester.tap(find.text('Étapes : Statut'));
+      await tester.pumpAndSettle();
+      expect(inPanel('Responsable'), findsNothing);
+    });
+
+    test(
+      'seule une référence 1 – n liée à une feuille fournit des étapes',
+      () async {
+        final responsible = await book.column('Responsable');
+        bool candidate(ReferenceConfig config) => isLayoutKeyCandidate(
+          LayoutKind.kanban,
+          responsible.copyWith(reference: config),
+        );
+
+        expect(candidate(ReferenceConfig(targetSheetId: book.team.id)), isTrue);
+        expect(
+          candidate(
+            ReferenceConfig(
+              targetSheetId: book.team.id,
+              cardinality: Cardinality.many,
+            ),
+          ),
+          isFalse,
+        );
+        expect(candidate(const ReferenceConfig()), isFalse);
+        expect(isLayoutKeyCandidate(LayoutKind.calendar, responsible), isFalse);
+      },
+    );
   });
 
   group('calendrier', () {
