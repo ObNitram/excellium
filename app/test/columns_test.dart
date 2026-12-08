@@ -1,6 +1,7 @@
 import 'package:excellium_app/app/theme.dart';
 import 'package:excellium_app/features/columns/column_header.dart';
 import 'package:excellium_app/features/grid/cell_view.dart';
+import 'package:excellium_app/features/grid/edge_auto_scroll.dart';
 import 'package:excellium_app/features/grid/grid_providers.dart';
 import 'package:excellium_app/features/styling/style_bar.dart';
 import 'package:excellium_app/features/views/view_providers.dart';
@@ -992,6 +993,196 @@ void main() {
         'Import CSV',
         'Atelier client',
       ]);
+    });
+  });
+
+  group('défilement pendant le glisser', () {
+    Future<void> addRows(int count) async {
+      for (var index = 0; index < count; index++) {
+        await book.service.addRow(book.tasks.id);
+      }
+    }
+
+    /// The column headers and, below them, the rows.
+    Rect gridArea(WidgetTester tester) =>
+        tester.getRect(find.byType(GridDragAutoScroll));
+
+    ScrollPosition scrollOf(WidgetTester tester, Finder scrolled) =>
+        Scrollable.of(tester.element(scrolled)).position;
+
+    /// Starts dragging at [start] and brings the pointer to [end], where it
+    /// stays.
+    Future<TestGesture> dragTo(
+      WidgetTester tester,
+      Offset start,
+      Offset end,
+    ) async {
+      final gesture = await tester.startGesture(
+        start,
+        kind: PointerDeviceKind.mouse,
+      );
+      await tester.pump(const Duration(milliseconds: 50));
+      await gesture.moveTo(start + (end - start) / 10);
+      await tester.pump(const Duration(milliseconds: 50));
+      await gesture.moveTo(end);
+      await tester.pump(const Duration(milliseconds: 16));
+      return gesture;
+    }
+
+    Future<void> waitFrames(WidgetTester tester, int frames) async {
+      for (var frame = 0; frame < frames; frame++) {
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+    }
+
+    bool hasDropMarker(Iterable<Edges> edges) {
+      bool isMarker(Line? line) =>
+          line != null && line.color == AppColors.accent && line.width == 3;
+      return edges.any(
+        (edge) =>
+            isMarker(edge.top) ||
+            isMarker(edge.bottom) ||
+            isMarker(edge.left) ||
+            isMarker(edge.right),
+      );
+    }
+
+    int? rowNumberWithDropMarker(WidgetTester tester, int rowCount) {
+      for (var number = 1; number <= rowCount; number++) {
+        final lineds = find.ancestor(
+          of: rowNumber(number),
+          matching: find.byType(Lined),
+        );
+        if (hasDropMarker([
+          for (final lined in tester.widgetList<Lined>(lineds)) ...lined.edges,
+        ])) {
+          return number;
+        }
+      }
+      return null;
+    }
+
+    ColumnHeader? headerWithDropMarker(WidgetTester tester) {
+      for (final header in tester.widgetList<ColumnHeader>(
+        find.byType(ColumnHeader),
+      )) {
+        final lined = tester.widget<Lined>(
+          find
+              .descendant(
+                of: find.byWidget(header),
+                matching: find.byType(Lined),
+              )
+              .first,
+        );
+        if (hasDropMarker(lined.edges)) return header;
+      }
+      return null;
+    }
+
+    testWidgets('une ligne glissée au bas des lignes fait défiler la grille ; '
+        'le repère suit les lignes, et la ligne arrive là où il est', (
+      tester,
+    ) async {
+      await addRows(60);
+      await openTasks(tester);
+      final rowsScroll = scrollOf(tester, rowNumber(1));
+      final start = tester.getCenter(rowNumber(1));
+      final pointer = Offset(start.dx, gridArea(tester).bottom - 4);
+
+      final gesture = await dragTo(tester, start, pointer);
+      await waitFrames(tester, 10);
+      final scrolledFirst = rowsScroll.pixels;
+      expect(scrolledFirst, greaterThan(0));
+      // The pointer stays still: the grid keeps scrolling.
+      await waitFrames(tester, 10);
+      expect(rowsScroll.pixels, greaterThan(scrolledFirst));
+      // On the row now under the pointer, not on the one it stopped on.
+      final marked = rowNumberWithDropMarker(tester, 63)!;
+      expect(tester.getRect(rowNumber(marked)).contains(pointer), isTrue);
+
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(await book.cell(marked - 1, 'Tâche'), const TextValue('Maquette'));
+      final scrolledAtDrop = rowsScroll.pixels;
+      await waitFrames(tester, 10);
+      expect(rowsScroll.pixels, scrolledAtDrop);
+    });
+
+    testWidgets(
+      'une ligne glissée en haut des lignes fait remonter la grille',
+      (tester) async {
+        await addRows(60);
+        await openTasks(tester);
+        final rowsScroll = scrollOf(tester, rowNumber(1));
+        rowsScroll.jumpTo(600);
+        await tester.pumpAndSettle();
+        final start = tester.getCenter(rowNumber(30));
+        final rowsTop = gridArea(tester).top + AppSizes.rowHeight;
+
+        final gesture = await dragTo(
+          tester,
+          start,
+          Offset(start.dx, rowsTop + 4),
+        );
+        await waitFrames(tester, 20);
+
+        expect(rowsScroll.pixels, lessThan(600));
+        await gesture.up();
+        await tester.pumpAndSettle();
+      },
+    );
+
+    testWidgets('une ligne saisie près du bas, puis remontée, ne fait pas '
+        'défiler la grille ; rapprochée du bord, si', (tester) async {
+      await addRows(60);
+      await openTasks(tester);
+      final rowsScroll = scrollOf(tester, rowNumber(1));
+      final bottom = gridArea(tester).bottom;
+      final nearTheBottom = [
+        for (var number = 1; number <= 63; number++)
+          if (rowNumber(number).evaluate().isNotEmpty &&
+              tester.getCenter(rowNumber(number)).dy >
+                  bottom - AppSizes.rowHeight &&
+              tester.getCenter(rowNumber(number)).dy < bottom - 2)
+            number,
+      ];
+      final start = tester.getCenter(rowNumber(nearTheBottom.last));
+
+      final gesture = await dragTo(tester, start, start - const Offset(0, 4));
+      await waitFrames(tester, 20);
+      expect(rowsScroll.pixels, 0);
+
+      await gesture.moveTo(start + const Offset(0, 3));
+      await waitFrames(tester, 20);
+      expect(rowsScroll.pixels, greaterThan(0));
+      await gesture.up();
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('une colonne glissée au bord droit fait défiler la grille ; '
+        'elle arrive là où est le repère', (tester) async {
+      for (var index = 0; index < 20; index++) {
+        await book.service.addColumn(book.tasks.id);
+      }
+      await openTasks(tester);
+      final columnsScroll = scrollOf(tester, find.byType(ColumnHeader).first);
+      final start = tester.getCenter(find.text('Tâche'));
+      final pointer = Offset(gridArea(tester).right - 4, start.dy);
+
+      final gesture = await dragTo(tester, start, pointer);
+      await waitFrames(tester, 30);
+      expect(columnsScroll.pixels, greaterThan(0));
+      final marked = headerWithDropMarker(tester)!;
+      expect(tester.getRect(find.byWidget(marked)).contains(pointer), isTrue);
+
+      await gesture.up();
+      await tester.pumpAndSettle();
+      final ids = [for (final column in await book.columns()) column.id];
+      // The marker is on its right: the moved column lands after it.
+      expect(
+        ids.indexOf((await book.column('Tâche')).id),
+        ids.indexOf(marked.column.id) + 1,
+      );
     });
   });
 
