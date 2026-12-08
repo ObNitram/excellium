@@ -31,6 +31,17 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  /// A row being moved by a drag shows no number until the drop.
+  bool showsItsNumber(WidgetTester tester, int number) => find
+      .descendant(
+        of: find
+            .ancestor(of: rowNumber(number), matching: find.byType(Lined))
+            .first,
+        matching: find.text('$number'),
+      )
+      .evaluate()
+      .isNotEmpty;
+
   group('sélection de colonne', () {
     testWidgets('un clic sur l\'en-tête sélectionne toute la colonne', (
       tester,
@@ -750,9 +761,8 @@ void main() {
       expect(names.take(3), ['Tâche', 'Statut', 'Budget']);
     });
 
-    testWidgets('les colonnes sélectionnées se déplacent ensemble', (
-      tester,
-    ) async {
+    testWidgets('les colonnes sélectionnées se déplacent ensemble, leurs '
+        'en-têtes estompés pendant le glisser', (tester) async {
       await openTasks(tester);
       await tester.tap(find.text('Tâche'));
       await tester.pumpAndSettle();
@@ -776,9 +786,14 @@ void main() {
         ),
         findsOneWidget,
       );
+      expect(find.text('Tâche'), findsNothing);
+      expect(find.text('Budget'), findsNothing);
+      expect(find.text('Statut'), findsOneWidget);
       await gesture.up();
       await tester.pumpAndSettle();
 
+      expect(find.text('Tâche'), findsOneWidget);
+      expect(find.text('Budget'), findsOneWidget);
       final names = [for (final c in await book.columns()) c.name];
       expect(names.take(3), ['Statut', 'Tâche', 'Budget']);
       expect(await book.cell(0, 'Tâche'), const TextValue('Maquette'));
@@ -1032,9 +1047,33 @@ void main() {
       expect(await titles(), ['Maquette', 'Import CSV', 'Atelier client']);
     });
 
-    testWidgets('une ligne hors de la sélection se déplace seule', (
-      tester,
-    ) async {
+    List<bool> numbersShown(WidgetTester tester) => [
+      for (var number = 1; number <= 3; number++)
+        showsItsNumber(tester, number),
+    ];
+
+    testWidgets('pendant le glisser, les numéros des lignes sélectionnées '
+        's\'estompent tous, puis reviennent', (tester) async {
+      await openTasks(tester);
+      await tester.tap(rowNumber(1));
+      await tester.pumpAndSettle();
+      await clickWhileHolding(
+        tester,
+        rowNumber(2),
+        LogicalKeyboardKey.shiftLeft,
+      );
+      expect(numbersShown(tester), [true, true, true]);
+
+      final gesture = await holdRow(tester, 1, 3);
+      expect(numbersShown(tester), [false, false, true]);
+      await gesture.cancel();
+      await tester.pumpAndSettle();
+
+      expect(numbersShown(tester), [true, true, true]);
+    });
+
+    testWidgets('une ligne hors de la sélection se déplace et s\'estompe '
+        'seule', (tester) async {
       await openTasks(tester);
       await tester.tap(rowNumber(1));
       await tester.pumpAndSettle();
@@ -1046,10 +1085,12 @@ void main() {
 
       final gesture = await holdRow(tester, 3, 1);
       expect(dragLabel('Ligne 3'), findsOneWidget);
+      expect(numbersShown(tester), [true, true, false]);
       await gesture.up();
       await tester.pumpAndSettle();
 
       expect(await titles(), ['Atelier client', 'Maquette', 'Import CSV']);
+      expect(numbersShown(tester), [true, true, true]);
     });
 
     testWidgets('déposées sur l\'une d\'elles, les lignes sélectionnées ne '
@@ -1314,6 +1355,32 @@ void main() {
       expect(rowsScroll.pixels, greaterThan(0));
       await gesture.up();
       await tester.pumpAndSettle();
+    });
+
+    testWidgets('la ligne glissée, revenue après avoir défilé hors de la '
+        'grille, reste estompée', (tester) async {
+      await addRows(60);
+      await openTasks(tester);
+      final rowsScroll = scrollOf(tester, rowNumber(1));
+      final start = tester.getCenter(rowNumber(1));
+
+      final gesture = await dragTo(
+        tester,
+        start,
+        Offset(start.dx, gridArea(tester).bottom - 2),
+      );
+      await waitFrames(tester, 50);
+      expect(rowNumber(1), findsNothing);
+      await gesture.moveTo(start + const Offset(0, 200));
+      await tester.pump(const Duration(milliseconds: 16));
+      rowsScroll.jumpTo(0);
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(showsItsNumber(tester, 1), isFalse);
+      expect(showsItsNumber(tester, 2), isTrue);
+
+      await gesture.cancel();
+      await tester.pumpAndSettle();
+      expect(showsItsNumber(tester, 1), isTrue);
     });
 
     testWidgets('une colonne glissée au bord droit fait défiler la grille ; '
