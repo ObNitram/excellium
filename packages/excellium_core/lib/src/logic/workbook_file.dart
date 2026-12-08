@@ -172,25 +172,20 @@ Map<String, Object?> _encodeColumn(ColumnDef column) => {
     'constraints': _encodeConstraints(column.constraints),
 };
 
-/// `{"notEmpty": "error", "minimum": {"value": {…}, "severity": "warning"},
-/// "maximum": {"formula": "Budget × 1,1", "severity": "error"}}`
+/// `{"notEmpty": "error", "unique": "warning", "conditions": [{"formula":
+/// "Fin >= Début", "severity": "error", "message": "La fin suit le début."}]}`
 Map<String, Object?> _encodeConstraints(ColumnConstraints constraints) => {
   if (constraints.notEmpty case final severity?) 'notEmpty': severity.name,
   if (constraints.unique case final severity?) 'unique': severity.name,
-  if (constraints.minimum case final bound?) 'minimum': ?_encodeBound(bound),
-  if (constraints.maximum case final bound?) 'maximum': ?_encodeBound(bound),
-};
-
-Map<String, Object?>? _encodeBound(ConstraintBound bound) => switch (bound) {
-  ConstraintBound(:final formula?) => {
-    'formula': formula,
-    'severity': bound.severity.name,
-  },
-  ConstraintBound(:final value?) => switch (_encodeValue(value)) {
-    final encoded? => {'value': encoded, 'severity': bound.severity.name},
-    null => null,
-  },
-  _ => null,
+  if (constraints.conditions.isNotEmpty)
+    'conditions': [
+      for (final condition in constraints.conditions)
+        {
+          'formula': condition.formula,
+          'severity': condition.severity.name,
+          if (condition.message.isNotEmpty) 'message': condition.message,
+        },
+    ],
 };
 
 Map<String, Object?> _encodeRow(SheetRow row, _ByColumn byColumn) {
@@ -377,32 +372,39 @@ ColumnDef? _decodeColumn(
           if (int.tryParse(entry.key) case final index? when index >= 0)
             if (entry.value case final String content) index: content,
     },
-    constraints: _decodeConstraints(map['constraints']).keptOnBecoming(type),
+    constraints: _decodeConstraints(map['constraints']),
   );
 }
 
-/// A constraint that does not read is left out.
+/// A constraint that does not read is left out, and so are the minimum and
+/// the maximum of earlier files, which conditions replace.
 ColumnConstraints _decodeConstraints(Object? source) {
   if (source is! Map<String, Object?>) return ColumnConstraints.none;
   ConstraintSeverity? severity(Object? name) =>
       ConstraintSeverity.values.asNameMap()[name];
-  ConstraintBound? bound(Object? source) {
+  ConstraintCondition? decodedCondition(Object? source) {
     if (source is! Map<String, Object?>) return null;
     final level = severity(source['severity']);
-    if (level == null) return null;
-    if (source['formula'] case final String formula
-        when formula.trim().isNotEmpty) {
-      return ConstraintBound.computed(formula, level);
+    final formula = source['formula'];
+    if (level == null || formula is! String || formula.trim().isEmpty) {
+      return null;
     }
-    final value = _decodeValue(source['value']);
-    return value == null ? null : ConstraintBound(value, level);
+    final message = source['message'];
+    return ConstraintCondition(
+      formula,
+      level,
+      message: message is String ? message.trim() : '',
+    );
   }
 
+  final conditions = source['conditions'];
   return ColumnConstraints(
     notEmpty: severity(source['notEmpty']),
     unique: severity(source['unique']),
-    minimum: bound(source['minimum']),
-    maximum: bound(source['maximum']),
+    conditions: [
+      if (conditions is List<Object?>)
+        for (final encoded in conditions) ?decodedCondition(encoded),
+    ],
   );
 }
 

@@ -29,11 +29,14 @@ class TestWorkbook {
   bool userAgrees = true;
   final List<ToolConfirmation> askedConfirmations = [];
 
+  static final DateTime now = DateTime(2026, 12, 7, 10);
+  static final FormulaEngine engine = ExcelliumFormulaEngine();
+
   late final WorkbookToolContext context = WorkbookToolContext(
     service: service,
     store: store,
-    formulaEngine: ExcelliumFormulaEngine(),
-    clock: () => DateTime(2026, 12, 7, 10),
+    formulaEngine: engine,
+    clock: () => now,
     activeSheetId: () => shownSheetId,
     showSheet: (sheetId) => shownSheetId = sheetId,
     selection: () => selection,
@@ -59,7 +62,12 @@ class TestWorkbook {
 
   static Future<TestWorkbook> create() async {
     final store = InMemoryStore();
-    final book = TestWorkbook._(store, WorkbookService(store));
+    // As in the application: renaming a column rewrites the formulas that
+    // cite it, and the conditions of the constraints refuse values.
+    final book = TestWorkbook._(
+      store,
+      WorkbookService(store, formulaEngine: engine, clock: () => now),
+    );
     await book._seed();
     // Tests start from a workbook with nothing to undo.
     book.service.history.clear();

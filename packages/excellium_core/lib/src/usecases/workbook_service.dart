@@ -23,7 +23,8 @@ import 'workbook_exchange.dart';
 final class WorkbookService {
   /// Without [formulaEngine], renaming a column leaves the formulas that cite
   /// it as they are, and the bounds of the constraints written as a formula
-  /// refuse nothing. [clock] is what `Aujourdhui()` reads in those bounds.
+  /// and the conditions refuse nothing. [clock] is what `Aujourdhui()` reads in
+  /// those.
   WorkbookService(
     ExcelliumStore store, {
     UndoHistory? history,
@@ -394,7 +395,7 @@ final class WorkbookService {
           value,
           sheetRows: rows,
           sheetColumns: columns.values.toList(),
-          linkedSheets: column.constraints.refusesByComputedBound
+          linkedSheets: column.constraints.refusesByCondition
               ? await linkedSheetsOf(sheetId)
               : LinkedSheets.none,
         );
@@ -865,7 +866,6 @@ final class WorkbookService {
             : null,
         clearReference: type != ColumnType.reference,
         quantityUnit: targetUnit,
-        constraints: current.constraints.keptOnBecoming(type),
       ),
     );
     for (final view in await _store.views.getViews(column.sheetId)) {
@@ -896,6 +896,9 @@ final class WorkbookService {
   /// the values are converted (3 km become 3000 m), and so are the filters of
   /// the saved views; otherwise (another dimension, bags and pieces) the
   /// numbers stay as they are. Returns the unit the column had.
+  ///
+  /// The numbers written in the conditions of the column are not converted:
+  /// `Distance <= 3` keeps its 3, which then counts in the new unit.
   Future<QuantityUnit?> setQuantityUnit(ColumnDef column, QuantityUnit unit) =>
       _change(
         () => _store.transaction(() async {
@@ -904,12 +907,7 @@ final class WorkbookService {
           final convertsValues = previous != null && previous.convertsTo(unit);
           await _updateColumn(
             column,
-            (current) => current.copyWith(
-              quantityUnit: unit,
-              constraints: convertsValues
-                  ? current.constraints.withBoundsConverted(previous, unit)
-                  : null,
-            ),
+            (current) => current.copyWith(quantityUnit: unit),
           );
           if (!convertsValues) return previous;
           for (final row in await _store.rows.getRows(column.sheetId)) {
@@ -1078,7 +1076,7 @@ final class WorkbookService {
           ? await _store.rows.getRows(stored.sheetId)
           : const [],
       sheetColumns: sheetColumns,
-      linkedSheets: stored.constraints.refusesByComputedBound
+      linkedSheets: stored.constraints.refusesByCondition
           ? await linkedSheetsOf(stored.sheetId)
           : LinkedSheets.none,
     );
@@ -1105,7 +1103,8 @@ final class WorkbookService {
   }
 
   /// [sheetRows] are needed only to refuse duplicates, or a value out of a
-  /// computed bound; [sheetColumns] only for the latter.
+  /// computed bound or against a condition; [sheetColumns] only for the
+  /// latter.
   void _refuseBrokenConstraint(
     ColumnDef column,
     SheetRow row,

@@ -164,42 +164,49 @@ String? encodeColumnConstraints(ColumnConstraints constraints) =>
         if (constraints.notEmpty case final severity?)
           'notEmpty': severity.name,
         if (constraints.unique case final severity?) 'unique': severity.name,
-        if (constraints.minimum case final bound?)
-          'minimum': _encodeBound(bound),
-        if (constraints.maximum case final bound?)
-          'maximum': _encodeBound(bound),
+        if (constraints.conditions.isNotEmpty)
+          'conditions': [
+            for (final condition in constraints.conditions)
+              _encodeCondition(condition),
+          ],
       });
 
-Map<String, Object?> _encodeBound(ConstraintBound bound) => {
-  'formula': ?bound.formula,
-  if (bound.value case final value?) 'value': encodeCellValue(value),
-  'severity': bound.severity.name,
+Map<String, Object?> _encodeCondition(ConstraintCondition condition) => {
+  'formula': condition.formula,
+  'severity': condition.severity.name,
+  if (condition.message.isNotEmpty) 'message': condition.message,
 };
 
 /// A constraint that does not read (database written by a newer version) is
-/// left out.
+/// left out, and so are the minimum and the maximum of earlier versions,
+/// which conditions replace.
 ColumnConstraints decodeColumnConstraints(String? source) {
   final map = _decodeMap(source);
   if (map == null) return ColumnConstraints.none;
   ConstraintSeverity? severity(Object? name) =>
       ConstraintSeverity.values.asNameMap()[name];
-  ConstraintBound? bound(Object? source) {
+
+  ConstraintCondition? decodedCondition(Object? source) {
     if (source is! Map<String, Object?>) return null;
     final level = severity(source['severity']);
-    if (level == null) return null;
-    if (source['formula'] case final String formula) {
-      return ConstraintBound.computed(formula, level);
-    }
-    final encodedValue = source['value'];
-    final value = encodedValue is String ? decodeCellValue(encodedValue) : null;
-    return value == null ? null : ConstraintBound(value, level);
+    final formula = source['formula'];
+    if (level == null || formula is! String) return null;
+    final message = source['message'];
+    return ConstraintCondition(
+      formula,
+      level,
+      message: message is String ? message : '',
+    );
   }
 
+  final conditions = map['conditions'];
   return ColumnConstraints(
     notEmpty: severity(map['notEmpty']),
     unique: severity(map['unique']),
-    minimum: bound(map['minimum']),
-    maximum: bound(map['maximum']),
+    conditions: [
+      if (conditions is List<Object?>)
+        for (final encoded in conditions) ?decodedCondition(encoded),
+    ],
   );
 }
 

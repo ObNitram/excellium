@@ -169,6 +169,43 @@ void runStoreContractTests(
         },
       );
 
+      test('les contraintes d\'une colonne sont relues, conditions et '
+          'messages compris, dans leur ordre', () async {
+        final column = await store.columns.addColumn(
+          sheet.id,
+          name: 'Fin',
+          type: ColumnType.date,
+        );
+        Future<ColumnDef> saved() async =>
+            (await store.columns.getColumns(sheet.id)).single;
+        expect((await saved()).constraints, ColumnConstraints.none);
+
+        const constraints = ColumnConstraints(
+          notEmpty: ConstraintSeverity.error,
+          unique: ConstraintSeverity.warning,
+          conditions: [
+            ConstraintCondition(
+              'Fin >= Début',
+              ConstraintSeverity.error,
+              message: 'La fin suit le début.',
+            ),
+            ConstraintCondition(
+              'Fin <= Aujourdhui() + 30',
+              ConstraintSeverity.warning,
+            ),
+          ],
+        );
+        await store.columns.updateColumn(
+          column.copyWith(constraints: constraints),
+        );
+        expect((await saved()).constraints, constraints);
+
+        await store.columns.updateColumn(
+          (await saved()).copyWith(constraints: ColumnConstraints.none),
+        );
+        expect((await saved()).constraints, ColumnConstraints.none);
+      });
+
       test('les colonnes sont propres à chaque feuille', () async {
         final other = await store.sheets.createSheet(name: 'Autre');
         await store.columns.addColumn(sheet.id);
