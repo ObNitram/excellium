@@ -703,6 +703,8 @@ void main() {
       expect(await book.rows(), hasLength(5));
       expect((await book.columns()).last.name, 'Priorité');
       expect(find.text('Projet'), findsOneWidget);
+      final history = container.read(workbookServiceProvider).history;
+      expect(history.done.single.label, 'Assistant : « Prépare la suite »');
 
       await tester.tap(cell('A1'));
       await tester.pumpAndSettle();

@@ -921,6 +921,241 @@ void runStoreContractTests(
       });
     });
 
+    group('relire un élément seul et le remettre en place', () {
+      test(
+        'getColumn, getRow et getView rendent l\'élément, ou null',
+        () async {
+          final sheet = await store.sheets.createSheet(name: 'Tâches');
+          final column = await store.columns.addColumn(sheet.id, name: 'Titre');
+          final row = await store.rows.addRow(sheet.id);
+          await store.rows.setCell(row.id, column.id, const TextValue('A'));
+          await store.rows.setCellStyle(
+            row.id,
+            column.id,
+            const CellStyle(bold: true),
+          );
+          await store.rows.setRowHeight(row.id, 40);
+          final view = await store.views.createView(
+            sheet.id,
+            name: 'Vue',
+            spec: ViewSpec(hiddenColumnIds: {column.id}),
+          );
+
+          expect(
+            await store.columns.getColumn(column.id),
+            (await store.columns.getColumns(sheet.id)).single,
+          );
+          expect(
+            await store.rows.getRow(row.id),
+            (await store.rows.getRows(sheet.id)).single,
+          );
+          expect(
+            await store.views.getView(view.id),
+            (await store.views.getViews(sheet.id)).single,
+          );
+          expect(
+            await store.columns.getColumn(const ColumnId('absente')),
+            isNull,
+          );
+          expect(await store.rows.getRow(const RowId('absente')), isNull);
+          expect(await store.views.getView(const ViewId('absente')), isNull);
+        },
+      );
+
+      test('une ligne sans cellule se relit seule', () async {
+        final sheet = await store.sheets.createSheet(name: 'Tâches');
+        final row = await store.rows.addRow(sheet.id);
+
+        expect(await store.rows.getRow(row.id), row);
+      });
+
+      test('une feuille remise reprend sa place, ou la dernière au-delà de '
+          'la fin', () async {
+        final a = await store.sheets.createSheet(name: 'A');
+        final b = await store.sheets.createSheet(name: 'B');
+        final c = await store.sheets.createSheet(name: 'C');
+
+        await store.sheets.deleteSheet(b.id);
+        await store.sheets.insertSheet(b);
+        expect(await store.sheets.getSheets(), [a, b, c]);
+
+        await store.sheets.deleteSheet(b.id);
+        await store.sheets.insertSheet(b.copyWith(position: 10));
+        expect(await store.sheets.getSheets(), [
+          a,
+          c.copyWith(position: 1),
+          b.copyWith(position: 2),
+        ]);
+      });
+
+      test('une colonne remise reprend sa place, ses réglages et ses '
+          'cellules', () async {
+        final sheet = await store.sheets.createSheet(name: 'Tâches');
+        await store.columns.addColumn(sheet.id, name: 'Titre');
+        final budget = await store.columns.addColumn(
+          sheet.id,
+          name: 'Budget',
+          type: ColumnType.quantity,
+        );
+        await store.columns.addColumn(sheet.id, name: 'Statut');
+        await store.columns.updateColumn(
+          budget.copyWith(
+            width: 200,
+            style: const CellStyle(bold: true),
+            quantityUnit: QuantityUnit.kilometer,
+            groupCalc: '=Somme(Budget)',
+            calcCells: {0: '=1'},
+            pillColors: {'x': 0xFF00FF00},
+            constraints: const ColumnConstraints(
+              notEmpty: ConstraintSeverity.error,
+            ),
+          ),
+        );
+        final first = await store.rows.addRow(sheet.id);
+        final second = await store.rows.addRow(sheet.id);
+        await store.rows.setCell(first.id, budget.id, const NumberValue(3));
+        await store.rows.setCell(second.id, budget.id, const NumberValue(5));
+        await store.rows.setCellStyle(
+          second.id,
+          budget.id,
+          const CellStyle(italic: true),
+        );
+        final columnsBefore = await store.columns.getColumns(sheet.id);
+        final rowsBefore = await store.rows.getRows(sheet.id);
+
+        await store.columns.deleteColumn(budget.id);
+        await store.columns.insertColumn(
+          columnsBefore[1],
+          cells: {
+            first.id: const NumberValue(3),
+            second.id: const NumberValue(5),
+          },
+          styles: {second.id: const CellStyle(italic: true)},
+        );
+
+        expect(await store.columns.getColumns(sheet.id), columnsBefore);
+        expect(await store.rows.getRows(sheet.id), rowsBefore);
+      });
+
+      test(
+        'une colonne remise au-delà de la fin se place en dernière',
+        () async {
+          final sheet = await store.sheets.createSheet(name: 'Tâches');
+          final a = await store.columns.addColumn(sheet.id, name: 'A');
+          final b = await store.columns.addColumn(sheet.id, name: 'B');
+
+          await store.columns.deleteColumn(a.id);
+          await store.columns.insertColumn(a.copyWith(position: 10));
+
+          final columns = await store.columns.getColumns(sheet.id);
+          expect(columns.map((c) => c.id), [b.id, a.id]);
+          expect(columns.map((c) => c.position), [0, 1]);
+        },
+      );
+
+      test('des lignes remises reprennent leur place, avec leur hauteur, '
+          'leurs cellules et leurs styles', () async {
+        final sheet = await store.sheets.createSheet(name: 'Tâches');
+        final column = await store.columns.addColumn(sheet.id);
+        final rows = [
+          for (var i = 0; i < 5; i++) await store.rows.addRow(sheet.id),
+        ];
+        for (final (index, row) in rows.indexed) {
+          await store.rows.setCell(row.id, column.id, TextValue('$index'));
+        }
+        await store.rows.setRowHeight(rows[3].id, 40);
+        await store.rows.setCellStyle(
+          rows[1].id,
+          column.id,
+          const CellStyle(bold: true),
+        );
+        final before = await store.rows.getRows(sheet.id);
+
+        await store.rows.deleteRows([rows[1].id, rows[3].id]);
+        await store.rows.insertRows([before[1], before[3]]);
+
+        expect(await store.rows.getRows(sheet.id), before);
+      });
+
+      test('une ligne remise au-delà de la fin se place en dernière', () async {
+        final sheet = await store.sheets.createSheet(name: 'Tâches');
+        final first = await store.rows.addRow(sheet.id);
+        final second = await store.rows.addRow(sheet.id);
+
+        await store.rows.deleteRows([first.id]);
+        await store.rows.insertRows([first.copyWith(position: 10)]);
+
+        final rows = await store.rows.getRows(sheet.id);
+        expect(rows.map((r) => r.id), [second.id, first.id]);
+        expect(rows.map((r) => r.position), [0, 1]);
+      });
+
+      test('des lignes de plusieurs feuilles se remettent ensemble', () async {
+        final a = await store.sheets.createSheet(name: 'A');
+        final b = await store.sheets.createSheet(name: 'B');
+        final rowsOfA = [
+          await store.rows.addRow(a.id),
+          await store.rows.addRow(a.id),
+        ];
+        final rowsOfB = [
+          await store.rows.addRow(b.id),
+          await store.rows.addRow(b.id),
+        ];
+
+        await store.rows.deleteRows([rowsOfA[0].id, rowsOfB[1].id]);
+        await store.rows.insertRows([rowsOfA[0], rowsOfB[1]]);
+
+        expect(await store.rows.getRows(a.id), rowsOfA);
+        expect(await store.rows.getRows(b.id), rowsOfB);
+      });
+
+      test('une vue remise reprend sa place et son contenu, sans être la vue '
+          'par défaut', () async {
+        final sheet = await store.sheets.createSheet(name: 'Tâches');
+        final column = await store.columns.addColumn(sheet.id);
+        final a = await store.views.createView(
+          sheet.id,
+          name: 'A',
+          spec: ViewSpec.full,
+        );
+        final b = await store.views.createView(
+          sheet.id,
+          name: 'B',
+          spec: ViewSpec(hiddenColumnIds: {column.id}),
+        );
+        final c = await store.views.createView(
+          sheet.id,
+          name: 'C',
+          spec: ViewSpec.full,
+        );
+        await store.views.setDefaultView(sheet.id, b.id);
+        final defaultB = (await store.views.getView(b.id))!;
+
+        await store.views.deleteView(b.id);
+        await store.views.insertView(defaultB);
+
+        expect(await store.views.getViews(sheet.id), [a, b, c]);
+      });
+
+      test('les flux ouverts voient ce qui est remis en place', () async {
+        final sheet = await store.sheets.createSheet(name: 'Tâches');
+        final column = await store.columns.addColumn(sheet.id, name: 'Titre');
+        await store.columns.addColumn(sheet.id, name: 'Note');
+        await store.columns.deleteColumn(column.id);
+
+        final names = store.columns
+            .watchColumns(sheet.id)
+            .map((columns) => [for (final c in columns) c.name]);
+        final seen = expectLater(
+          names,
+          emitsThrough(equals(['Titre', 'Note'])),
+        );
+        await store.columns.insertColumn(column);
+
+        await seen;
+      });
+    });
+
     group('annulation par opérations inverses', () {
       test('annuler remet tout le classeur à l\'identique, rétablir refait '
           'tout', () async {
@@ -1074,6 +1309,64 @@ void runStoreContractTests(
           await history.redo();
           expect((await store.sheets.getSheets()).single.name, 'B');
         }
+      });
+
+      test('annuler seule une étape laisse de côté ce qui a été supprimé '
+          'depuis', () async {
+        final sheet = await store.sheets.createSheet(name: 'Tâches');
+        final column = await store.columns.addColumn(sheet.id);
+        await store.columns.addColumn(sheet.id);
+        final row = await store.rows.addRow(sheet.id);
+        final history = UndoHistory(store);
+        final recording = history.recordingStore;
+        await history.change(
+          'Saisie',
+          () => recording.rows.setCell(row.id, column.id, const TextValue('A')),
+        );
+        await history.change(
+          'Suppression',
+          () => recording.columns.deleteColumn(column.id),
+        );
+
+        await history.revert(history.done.first);
+
+        expect(await store.columns.getColumn(column.id), isNull);
+        expect(history.done.map((entry) => entry.label), [
+          'Saisie',
+          'Suppression',
+        ]);
+      });
+
+      test('une colonne supprimée, annulée seule, revient avec les cellules '
+          'des lignes encore là', () async {
+        final sheet = await store.sheets.createSheet(name: 'Tâches');
+        final column = await store.columns.addColumn(sheet.id);
+        await store.columns.addColumn(sheet.id);
+        final kept = await store.rows.addRow(sheet.id);
+        final deleted = await store.rows.addRow(sheet.id);
+        await store.rows.setCell(kept.id, column.id, const TextValue('A'));
+        await store.rows.setCell(deleted.id, column.id, const TextValue('B'));
+        final history = UndoHistory(store);
+        final recording = history.recordingStore;
+        await history.change(
+          'Suppression de la colonne',
+          () => recording.columns.deleteColumn(column.id),
+        );
+        await history.change(
+          'Suppression de la ligne',
+          () => recording.rows.deleteRows([deleted.id]),
+        );
+
+        await history.revert(history.done.first);
+
+        expect(await store.columns.getColumn(column.id), isNotNull);
+        final rows = await store.rows.getRows(sheet.id);
+        expect(rows.map((row) => row.id), [kept.id]);
+        expect(rows.single[column.id], const TextValue('A'));
+
+        // Undoing the revert deletes the column again.
+        await history.undo();
+        expect(await store.columns.getColumn(column.id), isNull);
       });
     });
 
