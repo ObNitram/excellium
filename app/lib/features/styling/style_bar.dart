@@ -333,6 +333,7 @@ class _Controls {
             ),
           ),
           ColorButton.text(
+            sheetId: column.sheetId,
             current: style.textColor,
             onPicked: (color) => apply(CellStyle(textColor: color ?? 0)),
           ),
@@ -340,6 +341,7 @@ class _Controls {
       ],
       _Buttons([
         ColorButton.fill(
+          sheetId: column.sheetId,
           current: style.fillColor,
           onPicked: (color) => apply(CellStyle(fillColor: color ?? 0)),
         ),

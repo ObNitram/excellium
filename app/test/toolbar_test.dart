@@ -348,7 +348,7 @@ void main() {
       expect(text.style?.color, const Color(0xFFB3261E));
 
       await tap(tester, find.byTooltip('Couleur de remplissage'));
-      await tap(tester, find.byTooltip('Jaune clair'));
+      await tap(tester, find.byTooltip('Jaune très clair'));
       expect((await columnStyle('Tâche')).fillColor, 0xFFFFF8D6);
 
       await tap(tester, find.byTooltip('Couleur de remplissage'));
