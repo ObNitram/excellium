@@ -43,48 +43,51 @@ class Segmented<T> extends StatelessWidget {
               Semantics(
                 button: true,
                 selected: option.value == selected,
-                child: Material(
-                  color: option.value == selected
-                      ? AppColors.surface
-                      : Colors.transparent,
-                  borderRadius: BorderRadius.circular(6),
-                  child: AppInkWell(
-                    onTap: () => onSelected(option.value),
-                    hoverColor: AppColors.hoverOnTint,
+                // The shadow and the white fill share one decoration: a
+                // BoxDecoration paints its shadow under the whole box, so a
+                // shadow without a fill on top of it greys the segment.
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: option.value == selected ? AppColors.surface : null,
                     borderRadius: BorderRadius.circular(6),
-                    child: Container(
-                      height: AppSizes.smallControl,
-                      constraints: BoxConstraints(minWidth: minSegmentWidth),
-                      padding: EdgeInsets.symmetric(horizontal: padding),
-                      alignment: Alignment.center,
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(6),
-                        boxShadow: option.value == selected
-                            ? AppShadows.segment
-                            : null,
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          if (option.icon != null) ...[
-                            AppIcon(
-                              option.icon!,
-                              size: 14,
-                              color: AppColors.text,
+                    boxShadow: option.value == selected
+                        ? AppShadows.segment
+                        : null,
+                  ),
+                  child: Material(
+                    type: MaterialType.transparency,
+                    child: AppInkWell(
+                      onTap: () => onSelected(option.value),
+                      hoverColor: AppColors.hoverOnTint,
+                      borderRadius: BorderRadius.circular(6),
+                      child: Container(
+                        height: AppSizes.smallControl,
+                        constraints: BoxConstraints(minWidth: minSegmentWidth),
+                        padding: EdgeInsets.symmetric(horizontal: padding),
+                        alignment: Alignment.center,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (option.icon != null) ...[
+                              AppIcon(
+                                option.icon!,
+                                size: 14,
+                                color: AppColors.text,
+                              ),
+                              const SizedBox(width: 6),
+                            ],
+                            Text(
+                              option.label,
+                              style: TextStyle(
+                                fontSize: 13,
+                                color: AppColors.text,
+                                fontWeight: option.value == selected
+                                    ? FontWeight.w600
+                                    : FontWeight.w500,
+                              ),
                             ),
-                            const SizedBox(width: 6),
                           ],
-                          Text(
-                            option.label,
-                            style: TextStyle(
-                              fontSize: 13,
-                              color: AppColors.text,
-                              fontWeight: option.value == selected
-                                  ? FontWeight.w600
-                                  : FontWeight.w500,
-                            ),
-                          ),
-                        ],
+                        ),
                       ),
                     ),
                   ),
