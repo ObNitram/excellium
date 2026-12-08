@@ -133,9 +133,10 @@ bool _hasConstantStep(List<num> values, num step) {
 
 /// Without it, a step of 0.1 would give 0.30000000000000004.
 int _decimalsOf(double number) {
+  // formatNumber writes the French decimal comma.
   final text = formatNumber(number);
-  final point = text.indexOf('.');
-  return point < 0 ? 0 : text.length - point - 1;
+  final decimalComma = text.indexOf(',');
+  return decimalComma < 0 ? 0 : text.length - decimalComma - 1;
 }
 
 double _roundedTo(double number, int decimals) => number.abs() >= 1e21

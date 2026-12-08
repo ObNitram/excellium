@@ -105,6 +105,43 @@ void main() {
       });
     });
 
+    test('une plage de cellules : ses colonnes et les numéros de ses lignes, '
+        'dans l\'ordre de la feuille', () async {
+      final budget = await book.column('Budget');
+      final statut = await book.column('Statut');
+      final rows = await book.rows();
+      book.selection = (
+        columnIds: [statut.id, budget.id],
+        rowIds: [rows[1].id, rows[0].id],
+        calcCellIndex: null,
+      );
+
+      expect((await describeUserView(book.context))['selection'], {
+        'kind': 'cells',
+        'columns': [
+          {'column_id': budget.id.value, 'column_name': 'Budget'},
+          {'column_id': statut.id.value, 'column_name': 'Statut'},
+        ],
+        'rows': [1, 2],
+      });
+    });
+
+    test('une plage dont une seule cellule reste est une cellule', () async {
+      final budget = await book.column('Budget');
+      book.selection = (
+        columnIds: [budget.id],
+        rowIds: [(await book.rows())[2].id, const RowId('gone')],
+        calcCellIndex: null,
+      );
+
+      expect((await describeUserView(book.context))['selection'], {
+        'kind': 'cell',
+        'column_id': budget.id.value,
+        'column_name': 'Budget',
+        'row': 3,
+      });
+    });
+
     test('une sélection restée sur une ligne disparue est ignorée', () async {
       book.selection = (
         columnIds: const [],

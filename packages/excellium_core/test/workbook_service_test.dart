@@ -354,4 +354,193 @@ void main() {
       expect((await reloadRow())[title.id], const TextValue('Maquette'));
     });
   });
+
+  group('plusieurs cellules de plusieurs lignes', () {
+    late Sheet sheet;
+    late ColumnDef title;
+    late ColumnDef budget;
+    late ColumnDef status;
+    late ColumnDef computed;
+    late List<SheetRow> rows;
+
+    Future<List<SheetRow>> reloadRows() => store.rows.getRows(sheet.id);
+
+    Future<List<ColumnDef>> reloadColumns() =>
+        store.columns.getColumns(sheet.id);
+
+    List<String> labels() => [
+      for (final entry in service.history.done) entry.label,
+    ];
+
+    setUp(() async {
+      sheet = await service.createSheet(columnCount: 4, rowCount: 4);
+      final [_, second, third, fourth] = await reloadColumns();
+      await service.changeColumnType(second, ColumnType.number);
+      await service.changeColumnType(third, ColumnType.singleCategory);
+      await service.changeColumnType(fourth, ColumnType.formula);
+      [title, budget, status, computed] = await reloadColumns();
+      rows = await reloadRows();
+      for (final (index, (text, number)) in [
+        ('Maquette', 1.0),
+        ('Import', 2.0),
+      ].indexed) {
+        final rowId = rows[index].id;
+        await store.rows.setCell(rowId, title.id, TextValue(text));
+        await store.rows.setCell(rowId, budget.id, NumberValue(number));
+        await store.rows.setCell(
+          rowId,
+          computed.id,
+          const TextValue('calculé'),
+        );
+      }
+      rows = await reloadRows();
+      service.history.clear();
+    });
+
+    test('effacer les vide en une modification, sans compter les cellules '
+        'vides ni celles des formules', () async {
+      await service.clearCells(rows.take(3), [title, budget, computed]);
+
+      final cleared = await reloadRows();
+      for (final row in cleared.take(2)) {
+        expect(row[title.id], isNull);
+        expect(row[budget.id], isNull);
+        expect(row[computed.id], const TextValue('calculé'));
+      }
+      expect(labels(), ['Effacement de 4 cellules']);
+
+      expect(await service.undo(), isTrue);
+      final restored = await reloadRows();
+      expect(restored[0][title.id], const TextValue('Maquette'));
+      expect(restored[1][budget.id], const NumberValue(2));
+      expect(await service.undo(), isFalse);
+    });
+
+    test('effacer une seule cellule nomme la cellule', () async {
+      await service.clearCells(rows.skip(1).take(2), [budget]);
+
+      expect(labels(), ['Effacement de « B », ligne 2']);
+    });
+
+    test('rien à effacer, rien à annuler', () async {
+      await service.clearCells(rows.skip(2), [title, budget, status]);
+
+      expect(labels(), isEmpty);
+      expect(await service.undo(), isFalse);
+    });
+
+    test('une contrainte bloquante fait refuser l\'effacement', () async {
+      await service.setColumnConstraints(
+        title,
+        const ColumnConstraints(notEmpty: ConstraintSeverity.error),
+      );
+      title = (await reloadColumns()).first;
+      service.history.clear();
+
+      await expectLater(
+        service.clearCells(rows.take(2), [title]),
+        throwsA(isA<ConstraintRefusalException>()),
+      );
+
+      final kept = await reloadRows();
+      expect(kept[0][title.id], const TextValue('Maquette'));
+      expect(kept[1][title.id], const TextValue('Import'));
+      expect(labels(), isEmpty);
+    });
+
+    test('recopier écrit la suite en une modification, sans les '
+        'formules', () async {
+      await service.fillCells(
+        filledCells(
+          rows: rows.take(2).toList(),
+          columns: [title, budget, computed],
+          newRows: rows.skip(2).toList(),
+        ),
+      );
+
+      final filled = await reloadRows();
+      expect(
+        [for (final row in filled) row[title.id]],
+        [
+          const TextValue('Maquette'),
+          const TextValue('Import'),
+          const TextValue('Maquette'),
+          const TextValue('Import'),
+        ],
+      );
+      expect(
+        [for (final row in filled) row[budget.id]],
+        [
+          const NumberValue(1),
+          const NumberValue(2),
+          const NumberValue(3),
+          const NumberValue(4),
+        ],
+      );
+      expect(filled[2][computed.id], isNull);
+      expect(labels(), ['Recopie dans 4 cellules']);
+
+      expect(await service.undo(), isTrue);
+      final restored = await reloadRows();
+      expect(restored[2][title.id], isNull);
+      expect(restored[3][budget.id], isNull);
+      expect(await service.undo(), isFalse);
+    });
+
+    test('recopier une seule cellule nomme la cellule, et déclare sa '
+        'catégorie', () async {
+      await service.fillCells([
+        (row: rows[2], values: {status: CategoryValue.single('Nouveau')}),
+      ]);
+
+      expect(
+        (await reloadRows())[2][status.id],
+        CategoryValue.single('Nouveau'),
+      );
+      expect((await reloadColumns())[2].options, ['Nouveau']);
+      expect(labels(), ['Recopie dans « C », ligne 3']);
+    });
+
+    test('une valeur qui casse une contrainte bloquante fait tout '
+        'refuser', () async {
+      await service.setColumnConstraints(
+        title,
+        const ColumnConstraints(unique: ConstraintSeverity.error),
+      );
+      title = (await reloadColumns()).first;
+      service.history.clear();
+
+      await expectLater(
+        service.fillCells(
+          filledCells(
+            rows: rows.take(2).toList(),
+            columns: [budget, title],
+            newRows: rows.skip(2).toList(),
+          ),
+        ),
+        throwsA(isA<ConstraintRefusalException>()),
+      );
+
+      final kept = await reloadRows();
+      expect(kept[2][budget.id], isNull);
+      expect(kept[2][title.id], isNull);
+      expect(labels(), isEmpty);
+    });
+
+    test('une valeur incompatible avec sa colonne fait tout refuser', () async {
+      expect(
+        () => service.fillCells([
+          (
+            row: rows[2],
+            values: {
+              title: const TextValue('Revue'),
+              budget: const TextValue('x'),
+            },
+          ),
+        ]),
+        throwsArgumentError,
+      );
+      expect((await reloadRows())[2][title.id], isNull);
+    });
+  });
 }
