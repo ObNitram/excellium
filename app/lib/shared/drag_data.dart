@@ -4,10 +4,15 @@ import 'package:excellium_core/excellium_core.dart';
 /// wrappers, a dragged tab could be dropped on a column header. Each class is
 /// only accepted by the matching target.
 
+/// Dragged from a column header, to move the column.
 final class ColumnDrag {
-  const ColumnDrag(this.id);
+  const ColumnDrag(this.id, {required this.movedIds});
 
   final ColumnId id;
+
+  /// The selected columns shown when [id] is one of them, otherwise [id]
+  /// alone.
+  final Set<ColumnId> movedIds;
 }
 
 final class SheetDrag {
@@ -18,9 +23,18 @@ final class SheetDrag {
 
 /// Dragged from the number of a row of the grid, to move the row.
 final class GridRowDrag {
-  const GridRowDrag(this.id, {required this.position, required this.groupKey});
+  const GridRowDrag(
+    this.id, {
+    required this.position,
+    required this.groupKey,
+    required this.movedIds,
+  });
 
   final RowId id;
+
+  /// The selected rows shown in the group of [id] when it is one of them,
+  /// otherwise [id] alone.
+  final Set<RowId> movedIds;
 
   /// Among all the rows of the sheet.
   final int position;

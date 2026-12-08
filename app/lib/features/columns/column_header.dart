@@ -21,7 +21,8 @@ import 'column_menu.dart';
 /// - click: selects the whole column; Ctrl+click adds it to the selected
 ///   columns or takes it out, Shift+click selects the columns up to it;
 /// - double-click: renames it, right in the header;
-/// - drag: moves the column;
+/// - drag: moves the column, along with the other selected columns when it is
+///   selected;
 /// - arrow or right click: opens the menu of the column;
 /// - right edge: resizes the column.
 class ColumnHeader extends ConsumerStatefulWidget {
@@ -38,7 +39,8 @@ class ColumnHeader extends ConsumerStatefulWidget {
   final ColumnDef column;
   final double width;
 
-  /// Needed to compute a move.
+  /// In the order of the sheet, hidden ones included: whether a dropped
+  /// column lands before or after this one depends on it.
   final List<ColumnDef> allColumns;
 
   /// In display order, for Shift+click.
@@ -88,14 +90,16 @@ class _ColumnHeaderState extends ConsumerState<ColumnHeader> {
 
   ColumnDef get column => widget.column;
 
-  void _move(ColumnId movedId) {
-    final from = widget.allColumns.indexWhere((c) => c.id == movedId);
-    final target = widget.allColumns.indexWhere((c) => c.id == column.id);
-    if (from < 0 || target < 0 || from == target) return;
-    // The dropped column takes the place of this one, as for tabs: dropping on
-    // the neighbor swaps the two columns.
-    ref.read(workbookServiceProvider).moveColumn(column.sheetId, from, target);
-  }
+  /// The dropped columns take the place of this one, as a tab does: a column
+  /// dropped on its neighbor swaps with it.
+  void _move(ColumnDrag drag) => ref
+      .read(workbookServiceProvider)
+      .moveColumns(
+        column.sheetId,
+        drag.movedIds,
+        grabbed: drag.id,
+        target: column.id,
+      );
 
   int _indexOf(ColumnId id) => widget.allColumns.indexWhere((c) => c.id == id);
 
@@ -116,9 +120,17 @@ class _ColumnHeaderState extends ConsumerState<ColumnHeader> {
     final filtered = spec.query.activeFilters.containsKey(column.id);
     final color = active ? AppColors.accent : AppColors.textMuted;
 
+    final draggedColumnIds = columnSelected
+        ? {
+            for (final id in widget.shownColumnIds)
+              if (selection!.wholeColumnIds.contains(id)) id,
+          }
+        : {column.id};
+
     return DragTarget<ColumnDrag>(
-      onWillAcceptWithDetails: (details) => details.data.id != column.id,
-      onAcceptWithDetails: (details) => _move(details.data.id),
+      onWillAcceptWithDetails: (details) =>
+          !details.data.movedIds.contains(column.id),
+      onAcceptWithDetails: (details) => _move(details.data),
       builder: (context, candidates, _) {
         final dropping = candidates.isNotEmpty;
         // The drop marker is on the side where the column will land.
@@ -161,13 +173,20 @@ class _ColumnHeaderState extends ConsumerState<ColumnHeader> {
                               },
                             )
                           : Draggable<ColumnDrag>(
-                              data: ColumnDrag(column.id),
+                              data: ColumnDrag(
+                                column.id,
+                                movedIds: draggedColumnIds,
+                              ),
                               axis: Axis.horizontal,
                               onDragStarted: () => GridDragAutoScroll.follow(
                                 context,
                                 Axis.horizontal,
                               ),
-                              feedback: HeaderDragFeedback(label: column.label),
+                              feedback: HeaderDragFeedback(
+                                label: draggedColumnIds.length == 1
+                                    ? column.label
+                                    : '${draggedColumnIds.length} colonnes',
+                              ),
                               childWhenDragging: const Opacity(
                                 opacity: 0.4,
                                 child: SizedBox.expand(),

@@ -1,3 +1,5 @@
+import 'package:collection/collection.dart';
+
 import '../logic/categories.dart';
 import '../logic/cell_input.dart';
 import '../logic/constraints.dart';
@@ -723,23 +725,64 @@ final class WorkbookService {
         if (ids != null) await _store.columns.reorderColumns(sheetId, ids);
       });
 
+  /// As [moveRows], for the columns of a sheet, those a view hides
+  /// included.
+  Future<void> moveColumns(
+    SheetId sheetId,
+    Set<ColumnId> moved, {
+    required ColumnId grabbed,
+    required ColumnId target,
+  }) => _change(
+    moved.length == 1
+        ? 'Déplacement d\'une colonne'
+        : 'Déplacement de ${moved.length} colonnes',
+    () async {
+      final reordered = _gatheredAtTargetOrNullIfUnchanged(
+        [
+          for (final column in await _store.columns.getColumns(sheetId))
+            column.id,
+        ],
+        moved,
+        grabbed: grabbed,
+        target: target,
+      );
+      if (reordered != null) {
+        await _store.columns.reorderColumns(sheetId, reordered);
+      }
+    },
+  );
+
   /// [moved] takes the place of [target] among all the rows of their sheet,
   /// those a view hides included, as a column does: dropped on its neighbour, a
   /// row swaps with it.
   Future<void> moveRow(SheetId sheetId, RowId moved, RowId target) =>
-      _change('Déplacement d\'une ligne', () async {
-        final ids = [
-          for (final row in await _store.rows.getRows(sheetId)) row.id,
-        ];
-        final reordered = _reorderedOrNullIfUnchanged(
-          ids,
-          ids.indexOf(moved),
-          ids.indexOf(target),
-        );
-        if (reordered != null) {
-          await _store.rows.reorderRows(sheetId, reordered);
-        }
-      });
+      moveRows(sheetId, {moved}, grabbed: moved, target: target);
+
+  /// [moved], gathered in the order of the sheet, take the place of [target]
+  /// among all the rows of their sheet, those a view hides included: after it
+  /// when [grabbed], the one of them that is dragged, comes before it, before
+  /// it otherwise. Nothing moves when [target] is one of them.
+  Future<void> moveRows(
+    SheetId sheetId,
+    Set<RowId> moved, {
+    required RowId grabbed,
+    required RowId target,
+  }) => _change(
+    moved.length == 1
+        ? 'Déplacement d\'une ligne'
+        : 'Déplacement de ${moved.length} lignes',
+    () async {
+      final reordered = _gatheredAtTargetOrNullIfUnchanged(
+        [for (final row in await _store.rows.getRows(sheetId)) row.id],
+        moved,
+        grabbed: grabbed,
+        target: target,
+      );
+      if (reordered != null) {
+        await _store.rows.reorderRows(sheetId, reordered);
+      }
+    },
+  );
 
   /// An empty name restores the letter. If the name is unchanged, the history
   /// is left untouched.
@@ -1529,5 +1572,38 @@ final class WorkbookService {
     final result = List<T>.of(items);
     result.insert(to, result.removeAt(from));
     return result;
+  }
+
+  /// [moved], in the order of [items], placed together where [target] is:
+  /// after it when [grabbed] comes before it, before it otherwise.
+  static List<T>? _gatheredAtTargetOrNullIfUnchanged<T>(
+    List<T> items,
+    Set<T> moved, {
+    required T grabbed,
+    required T target,
+  }) {
+    final grabbedIndex = items.indexOf(grabbed);
+    final targetIndex = items.indexOf(target);
+    if (grabbedIndex < 0 ||
+        targetIndex < 0 ||
+        !moved.contains(grabbed) ||
+        moved.contains(target)) {
+      return null;
+    }
+    final result = [
+      for (final item in items)
+        if (!moved.contains(item)) item,
+    ];
+    final targetIndexAmongTheOthers = result.indexOf(target);
+    result.insertAll(
+      grabbedIndex < targetIndex
+          ? targetIndexAmongTheOthers + 1
+          : targetIndexAmongTheOthers,
+      [
+        for (final item in items)
+          if (moved.contains(item)) item,
+      ],
+    );
+    return ListEquality<T>().equals(result, items) ? null : result;
   }
 }

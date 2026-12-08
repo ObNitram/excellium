@@ -199,6 +199,13 @@ class _SheetGridState extends ConsumerState<SheetGrid> {
         if (item case _RowItem(:final row)) row.id,
     ];
     final shownColumnIds = [for (final column in columns) column.id];
+    final selectedRowIdsByGroupKey = <String?, Set<RowId>>{};
+    for (final item in items) {
+      if (item case _RowItem(:final row, :final group)
+          when wholeRowIds.contains(row.id)) {
+        (selectedRowIdsByGroupKey[group?.key] ??= {}).add(row.id);
+      }
+    }
     bool isWholeRowSelectedAt(int index) =>
         index >= 0 &&
         index < items.length &&
@@ -470,6 +477,9 @@ class _SheetGridState extends ConsumerState<SheetGrid> {
                 height: height,
                 sortColumn: sortColumn,
                 groupKey: group?.key,
+                draggedRowIds: rowSelected
+                    ? selectedRowIdsByGroupKey[group?.key]!
+                    : {row.id},
                 active:
                     rowInRange ||
                     (selection is CellSelected && selection.rowId == row.id),
@@ -687,14 +697,16 @@ class _Corner extends StatelessWidget {
 /// - right click: opens the menu of the row, or of the selected rows if it is
 ///   one of them;
 /// - bottom edge: sets the row height (double-click: default height);
-/// - drag: moves the row, which takes the place of the one it is dropped on;
-///   in a sorted view, a message says why it does not move.
+/// - drag: moves the row, which takes the place of the one it is dropped on,
+///   along with the other selected rows of its group when it is selected; in
+///   a sorted view, a message says why it does not move.
 class _RowNumber extends ConsumerStatefulWidget {
   const _RowNumber({
     required this.row,
     required this.height,
     required this.sortColumn,
     required this.groupKey,
+    required this.draggedRowIds,
     required this.active,
     required this.selected,
     required this.selectionJoinsRowAbove,
@@ -713,6 +725,10 @@ class _RowNumber extends ConsumerStatefulWidget {
   /// moves within its group: elsewhere, its value would bring it back to its
   /// own.
   final String? groupKey;
+
+  /// What a drag of the number moves: the selected rows shown in the group of
+  /// the row when it is one of them, otherwise the row alone.
+  final Set<RowId> draggedRowIds;
 
   /// A cell of the row is selected.
   final bool active;
@@ -787,11 +803,16 @@ class _RowNumberState extends ConsumerState<_RowNumber> {
           row.id,
           position: row.position,
           groupKey: widget.groupKey,
+          movedIds: widget.draggedRowIds,
         ),
         axis: Axis.vertical,
         dragAnchorStrategy: _besideTheRowNumbers,
         onDragStarted: () => GridDragAutoScroll.follow(context, Axis.vertical),
-        feedback: HeaderDragFeedback(label: 'Ligne $number'),
+        feedback: HeaderDragFeedback(
+          label: widget.draggedRowIds.length == 1
+              ? 'Ligne $number'
+              : '${widget.draggedRowIds.length} lignes',
+        ),
         childWhenDragging: const Opacity(
           opacity: 0.4,
           child: SizedBox.expand(),
@@ -802,11 +823,16 @@ class _RowNumberState extends ConsumerState<_RowNumber> {
     return DragTarget<GridRowDrag>(
       onWillAcceptWithDetails: (details) =>
           widget.sortColumn == null &&
-          details.data.id != row.id &&
+          !details.data.movedIds.contains(row.id) &&
           details.data.groupKey == widget.groupKey,
       onAcceptWithDetails: (details) => ref
           .read(workbookServiceProvider)
-          .moveRow(row.sheetId, details.data.id, row.id),
+          .moveRows(
+            row.sheetId,
+            details.data.movedIds,
+            grabbed: details.data.id,
+            target: row.id,
+          ),
       builder: (context, candidates, _) {
         final dropping = candidates.isNotEmpty;
         // The drop marker is on the side where the row will land.
