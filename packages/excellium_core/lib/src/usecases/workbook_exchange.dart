@@ -107,7 +107,7 @@ Future<void> writeWorkbook(
           formula: column.formula,
           groupCalc: column.groupCalc,
           calcCells: column.calcCells,
-          constraints: column.constraints.keptOnBecoming(column.type),
+          constraints: column.constraints,
         ),
       );
     }

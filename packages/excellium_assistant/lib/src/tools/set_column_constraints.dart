@@ -2,7 +2,6 @@ import 'package:excellium_core/excellium_core.dart';
 
 import '../assistant_tool.dart';
 import '../workbook_tool_context.dart';
-import 'cell_json.dart';
 import 'column_types.dart';
 import 'constraints_json.dart';
 import 'formula_rejection.dart';
@@ -21,21 +20,50 @@ AssistantTool setColumnConstraints(
       'error-level constraint. not_empty: a cell cannot stay empty in a row '
       'that holds other values. unique: no two rows hold the same value '
       '(texts are compared without their capitals); not for boolean columns. '
-      'minimum and maximum: for number, percent, quantity (in the unit of '
-      'the column), date and duration columns; either a fixed "value", '
-      'written like a cell value, or a "formula" computed for each row, '
-      'written like that of a formula column: another column ("Début"), a '
-      'calculation ("Budget × 1,1") or "Aujourdhui()". A row for which the '
-      'formula gives nothing is not constrained by it. A formula column has '
-      'no constraint. Returns the number of cells of the '
-      'sheet that break a constraint.',
+      'conditions: formulas that must be true for each row, written like that '
+      'of a formula column and citing the column by its name: a minimum '
+      '("Prix >= 0", "Fin >= Début", "Échéance >= Date(2026; 1; 1)"), a '
+      'maximum ("Remise <= Prix × 0,2", "Durée <= 8 h"), or any rule '
+      '("Et(Quantité > 0; Quantité <= Stock)", "Ou(Non(Terminé); '
+      'Fin <= Aujourdhui())"); each with its severity and an optional message '
+      'that explains the rule to the user. An empty cell is not checked '
+      'against the conditions, nor a row for which the formula gives nothing. '
+      'A cited cell that is empty makes a comparison false, as in any '
+      'formula: write "Ou(Estvide(Début); Fin >= Début)" to accept a row '
+      'without a start. '
+      'A condition only refuses a value written in its own column: a value '
+      'of another column that makes it false is written, and the cell of the '
+      'condition is pointed out. A formula column has no constraint. Returns '
+      'the number of cells of the sheet that break a constraint.',
   inputSchema: ToolSchema.object(
     properties: {
       'column_id': ToolSchema.string('Identifier of the column.'),
       'not_empty': _severityProperty('Severity of the not_empty constraint.'),
       'unique': _severityProperty('Severity of the unique constraint.'),
-      'minimum': _boundProperty('The smallest value allowed.'),
-      'maximum': _boundProperty('The largest value allowed.'),
+      'conditions': ToolSchema.array(
+        'Formulas that must be true for each row. Leave it out to remove '
+        'them all.',
+        items: ToolSchema.object(
+          properties: {
+            'formula': ToolSchema.string(
+              'Written like that of a formula column, without a leading '
+              '"=", and giving true or false: a comparison (= <> < <= > >=), '
+              'a boolean column, or Et(…), Ou(…), Non(…).',
+            ),
+            'severity': ToolSchema.string(
+              'Severity of this condition.',
+              oneOf: [
+                for (final severity in ConstraintSeverity.values) severity.name,
+              ],
+            ),
+            'message': ToolSchema.string(
+              'Optional: a short sentence in French, shown to the user '
+              'instead of the formula when the condition is false.',
+            ),
+          },
+          required: ['formula', 'severity'],
+        ),
+      ),
     },
     required: ['column_id'],
   ),
@@ -63,59 +91,30 @@ AssistantTool setColumnConstraints(
         'unique constraint.',
       );
     }
-    ConstraintBound? bound(String property) {
-      final source = input[property];
-      if (source == null) return null;
-      if (!type.acceptsBoundConstraints) {
-        throw ToolRejection(
-          'Column "${column.label}" is ${aColumnOfType(type)}: only number, '
-          'percent, quantity, date and duration columns have a $property.',
-        );
-      }
-      final bound = source is Map
-          ? ToolInput(source.cast<String, Object?>())
-          : throw ToolRejection(
-              '"$property" must be an object with "value" or "formula", and '
-              '"severity".',
-            );
-      final severity = _severity(bound, 'severity');
-      if (severity == null) {
-        throw ToolRejection('"$property" needs a severity.');
-      }
-      if (bound.optionalString('formula') case final formula?) {
-        final trimmed = formula.trim();
-        switch (computedBoundProblem(column, trimmed, formulas)) {
-          case ComputedBoundProblem(:final error?):
-            throw formulaRejection(error);
-          case ComputedBoundProblem(:final unitGiven?):
-            throw ToolRejection(
-              'The formula of "$property" gives ${_kindOf(unitGiven)} values, '
-              'which do not compare with the values of '
-              '${aColumnOfType(type)}.',
-            );
-          case _:
-            return ConstraintBound.computed(trimmed, severity);
-        }
-      }
-      final value = cellValueFromJson(bound['value'], column);
-      if (value == null) {
-        throw ToolRejection('"$property" needs a value or a formula.');
-      }
-      return ConstraintBound(value, severity);
-    }
+    final conditions = [
+      for (final (index, condition) in input.objects('conditions').indexed)
+        _condition(condition, 'conditions[$index]', formulas),
+    ];
 
     final constraints = ColumnConstraints(
       notEmpty: _severity(input, 'not_empty'),
       unique: unique,
-      minimum: bound('minimum'),
-      maximum: bound('maximum'),
+      conditions: conditions,
     );
     await context.service.setColumnConstraints(column, constraints);
 
     final columns = await context.columns(column.sheetId);
+    final rows = await context.rows(column.sheetId);
     final violations = sheetConstraintViolations(
       columns,
-      await context.rows(column.sheetId),
+      rows,
+      formulas: SheetFormulas(
+        engine: context.formulaEngine,
+        columns: columns,
+        rows: rows,
+        now: context.clock(),
+        linkedSheets: await context.service.linkedSheetsOf(column.sheetId),
+      ),
     );
     final updated = columns.firstWhere((other) => other.id == column.id);
     return {
@@ -131,23 +130,30 @@ Map<String, Object?> _severityProperty(String description) => ToolSchema.string(
   oneOf: [for (final severity in ConstraintSeverity.values) severity.name],
 );
 
-Map<String, Object?> _boundProperty(String description) => ToolSchema.object(
-  description:
-      '$description Leave it out to remove it. Its value is written like a '
-      'cell of the column.',
-  properties: {
-    'value': {'description': 'A fixed bound, like a cell value.'},
-    'formula': ToolSchema.string(
-      'Instead of "value": a formula computed for each row, without a '
-      'leading "=".',
-    ),
-    'severity': ToolSchema.string(
-      'Severity of this bound.',
-      oneOf: [for (final severity in ConstraintSeverity.values) severity.name],
-    ),
-  },
-  required: ['severity'],
-);
+ConstraintCondition _condition(
+  ToolInput condition,
+  String property,
+  SheetFormulas formulas,
+) {
+  final severity = _severity(condition, 'severity');
+  if (severity == null) throw ToolRejection('"$property" needs a severity.');
+  final formula = condition.string('formula').trim();
+  switch (conditionProblem(formula, formulas)) {
+    case ConditionProblem(:final error?):
+      throw formulaRejection(error);
+    case ConditionProblem(:final unitGiven?):
+      throw ToolRejection(
+        'The formula of "$property" gives ${_kindOf(unitGiven)} values, not '
+        'true or false: compare them, for example "$formula > 0".',
+      );
+    case _:
+      return ConstraintCondition(
+        formula,
+        severity,
+        message: condition.optionalString('message')?.trim() ?? '',
+      );
+  }
+}
 
 String _kindOf(FormulaUnit unit) => switch (unit) {
   FormulaUnit.number || FormulaUnit.percent => 'number',

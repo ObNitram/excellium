@@ -321,13 +321,15 @@ final constraintViolationsProvider =
         return SheetConstraintViolations.none;
       }
       final rows = ref.watch(rowsProvider(sheetId)).value ?? const [];
-      final computesBounds = columns.any(
-        (column) => column.constraints.hasComputedBound,
+      final hasConditions = columns.any(
+        (column) => column.constraints.conditions.isNotEmpty,
       );
+      // The formulas follow every row and every column: a condition of a
+      // column is computed again when a column it cites changes.
       return sheetConstraintViolations(
         columns,
         rows,
-        formulas: computesBounds
+        formulas: hasConditions
             ? ref.watch(sheetFormulasProvider(sheetId))
             : null,
       );

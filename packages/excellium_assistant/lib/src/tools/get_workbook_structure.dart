@@ -35,7 +35,17 @@ Future<Map<String, Object?>> _describeSheet(
 }) async {
   final rows = await context.rows(sheet.id);
   final columns = await context.columns(sheet.id);
-  final violations = sheetConstraintViolations(columns, rows);
+  final violations = sheetConstraintViolations(
+    columns,
+    rows,
+    formulas: SheetFormulas(
+      engine: context.formulaEngine,
+      columns: columns,
+      rows: rows,
+      now: context.clock(),
+      linkedSheets: await context.service.linkedSheetsOf(sheet.id),
+    ),
+  );
   return {
     'id': sheet.id.value,
     'name': sheet.name,
