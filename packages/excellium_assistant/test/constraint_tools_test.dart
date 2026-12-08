@@ -126,10 +126,7 @@ void main() {
         ],
       });
 
-      expect(
-        message,
-        allOf(contains('gives date values'), contains('not true or false')),
-      );
+      expect(message, contains('gives a date, not true or false'));
     });
 
     test('refuse une condition sans niveau, ou un niveau inconnu', () async {

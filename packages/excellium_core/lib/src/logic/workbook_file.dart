@@ -2,7 +2,6 @@ import 'dart:convert';
 
 import '../model/cell_value.dart';
 import '../model/column.dart';
-import '../model/column_constraints.dart';
 import '../model/ids.dart';
 import '../model/quantity_unit.dart';
 import '../model/query.dart';
@@ -11,6 +10,7 @@ import '../model/sheet.dart';
 import '../model/style.dart';
 import '../model/view.dart';
 import '../model/workbook_content.dart';
+import 'constraints_json.dart';
 
 /// The Excellium file format: a whole workbook as JSON.
 ///
@@ -169,23 +169,7 @@ Map<String, Object?> _encodeColumn(ColumnDef column) => {
       for (final entry in column.calcCells.entries) '${entry.key}': entry.value,
     },
   if (!column.constraints.isEmpty)
-    'constraints': _encodeConstraints(column.constraints),
-};
-
-/// `{"notEmpty": "error", "unique": "warning", "conditions": [{"formula":
-/// "Fin >= Début", "severity": "error", "message": "La fin suit le début."}]}`
-Map<String, Object?> _encodeConstraints(ColumnConstraints constraints) => {
-  if (constraints.notEmpty case final severity?) 'notEmpty': severity.name,
-  if (constraints.unique case final severity?) 'unique': severity.name,
-  if (constraints.conditions.isNotEmpty)
-    'conditions': [
-      for (final condition in constraints.conditions)
-        {
-          'formula': condition.formula,
-          'severity': condition.severity.name,
-          if (condition.message.isNotEmpty) 'message': condition.message,
-        },
-    ],
+    'constraints': columnConstraintsToJson(column.constraints),
 };
 
 Map<String, Object?> _encodeRow(SheetRow row, _ByColumn byColumn) {
@@ -372,39 +356,7 @@ ColumnDef? _decodeColumn(
           if (int.tryParse(entry.key) case final index? when index >= 0)
             if (entry.value case final String content) index: content,
     },
-    constraints: _decodeConstraints(map['constraints']),
-  );
-}
-
-/// A constraint that does not read is left out, and so are the minimum and
-/// the maximum of earlier files, which conditions replace.
-ColumnConstraints _decodeConstraints(Object? source) {
-  if (source is! Map<String, Object?>) return ColumnConstraints.none;
-  ConstraintSeverity? severity(Object? name) =>
-      ConstraintSeverity.values.asNameMap()[name];
-  ConstraintCondition? decodedCondition(Object? source) {
-    if (source is! Map<String, Object?>) return null;
-    final level = severity(source['severity']);
-    final formula = source['formula'];
-    if (level == null || formula is! String || formula.trim().isEmpty) {
-      return null;
-    }
-    final message = source['message'];
-    return ConstraintCondition(
-      formula,
-      level,
-      message: message is String ? message.trim() : '',
-    );
-  }
-
-  final conditions = source['conditions'];
-  return ColumnConstraints(
-    notEmpty: severity(source['notEmpty']),
-    unique: severity(source['unique']),
-    conditions: [
-      if (conditions is List<Object?>)
-        for (final encoded in conditions) ?decodedCondition(encoded),
-    ],
+    constraints: columnConstraintsFromJson(map['constraints']),
   );
 }
 

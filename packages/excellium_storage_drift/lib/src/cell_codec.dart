@@ -160,55 +160,11 @@ Map<int, String> decodeCalcCells(String? source) {
 String? encodeColumnConstraints(ColumnConstraints constraints) =>
     constraints.isEmpty
     ? null
-    : jsonEncode({
-        if (constraints.notEmpty case final severity?)
-          'notEmpty': severity.name,
-        if (constraints.unique case final severity?) 'unique': severity.name,
-        if (constraints.conditions.isNotEmpty)
-          'conditions': [
-            for (final condition in constraints.conditions)
-              _encodeCondition(condition),
-          ],
-      });
+    : jsonEncode(columnConstraintsToJson(constraints));
 
-Map<String, Object?> _encodeCondition(ConstraintCondition condition) => {
-  'formula': condition.formula,
-  'severity': condition.severity.name,
-  if (condition.message.isNotEmpty) 'message': condition.message,
-};
-
-/// A constraint that does not read (database written by a newer version) is
-/// left out, and so are the minimum and the maximum of earlier versions,
-/// which conditions replace.
-ColumnConstraints decodeColumnConstraints(String? source) {
-  final map = _decodeMap(source);
-  if (map == null) return ColumnConstraints.none;
-  ConstraintSeverity? severity(Object? name) =>
-      ConstraintSeverity.values.asNameMap()[name];
-
-  ConstraintCondition? decodedCondition(Object? source) {
-    if (source is! Map<String, Object?>) return null;
-    final level = severity(source['severity']);
-    final formula = source['formula'];
-    if (level == null || formula is! String) return null;
-    final message = source['message'];
-    return ConstraintCondition(
-      formula,
-      level,
-      message: message is String ? message : '',
-    );
-  }
-
-  final conditions = map['conditions'];
-  return ColumnConstraints(
-    notEmpty: severity(map['notEmpty']),
-    unique: severity(map['unique']),
-    conditions: [
-      if (conditions is List<Object?>)
-        for (final encoded in conditions) ?decodedCondition(encoded),
-    ],
-  );
-}
+/// See `columnConstraintsFromJson`.
+ColumnConstraints decodeColumnConstraints(String? source) =>
+    columnConstraintsFromJson(_decodeMap(source));
 
 String encodeViewSpec(ViewSpec spec) => jsonEncode({
   'layout': spec.layout.kind.name,

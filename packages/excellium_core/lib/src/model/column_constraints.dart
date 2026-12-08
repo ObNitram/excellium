@@ -16,7 +16,8 @@ final class ConstraintCondition {
   /// Boolean column, or conditions combined (`Et(…)`, `Ou(…)`, `Non(…)`). An
   /// empty cell is not checked, nor a row for which the formula gives nothing
   /// (`Si` without a third value). A cited cell that is empty is read as in
-  /// any formula: a comparison with it is false, unless `Estvide` accepts it.
+  /// any formula: it equals only an empty cell, and `<`, `<=`, `>`, `>=` with
+  /// it are false; `Estvide` tests it.
   const ConstraintCondition(this.formula, this.severity, {this.message = ''});
 
   final String formula;

@@ -4,6 +4,7 @@ import '../assistant_tool.dart';
 import '../workbook_tool_context.dart';
 import 'column_types.dart';
 import 'constraints_json.dart';
+import 'sheet_reading.dart';
 
 AssistantTool getWorkbookStructure(
   WorkbookToolContext context,
@@ -33,19 +34,10 @@ Future<Map<String, Object?>> _describeSheet(
   Sheet sheet, {
   required bool shown,
 }) async {
-  final rows = await context.rows(sheet.id);
-  final columns = await context.columns(sheet.id);
-  final violations = sheetConstraintViolations(
-    columns,
-    rows,
-    formulas: SheetFormulas(
-      engine: context.formulaEngine,
-      columns: columns,
-      rows: rows,
-      now: context.clock(),
-      linkedSheets: await context.service.linkedSheetsOf(sheet.id),
-    ),
-  );
+  final reading = await SheetReading.load(context, sheet.id);
+  final rows = reading.rows;
+  final columns = reading.columns;
+  final violations = reading.constraintViolations;
   return {
     'id': sheet.id.value,
     'name': sheet.name,

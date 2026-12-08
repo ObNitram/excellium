@@ -13,6 +13,7 @@ import '../../shared/segmented.dart';
 import '../editing/formula_browsers.dart';
 import '../editing/formula_suggestions.dart';
 import '../formulas/formula_text.dart';
+import '../grid/column_type_ui.dart';
 import '../grid/grid_providers.dart';
 
 /// Wide enough for "Non", "Avertissement" and "Erreur" side by side.
@@ -49,8 +50,11 @@ class ColumnConstraintsPanel extends ConsumerWidget {
     // Read now: a condition is also saved when the panel closes, once this
     // widget can no longer read anything.
     final service = ref.read(workbookServiceProvider);
-    void save(ColumnConstraints next) =>
-        service.setColumnConstraints(current, next);
+    // Applied to the constraints as stored, not as last shown: a condition
+    // saved when its field loses the focus to a click on Obligatoire is not
+    // overwritten by the change of Obligatoire.
+    void save(ColumnConstraints Function(ColumnConstraints stored) update) =>
+        service.updateColumnConstraints(current, update);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -70,7 +74,7 @@ class ColumnConstraintsPanel extends ConsumerWidget {
                   key: const Key('constraint-not-empty'),
                   selected: constraints.notEmpty,
                   onSelected: (severity) =>
-                      save(constraints.withNotEmpty(severity)),
+                      save((stored) => stored.withNotEmpty(severity)),
                 ),
               ),
               if (current.type.acceptsUniqueConstraint)
@@ -83,7 +87,7 @@ class ColumnConstraintsPanel extends ConsumerWidget {
                     key: const Key('constraint-unique'),
                     selected: constraints.unique,
                     onSelected: (severity) =>
-                        save(constraints.withUnique(severity)),
+                        save((stored) => stored.withUnique(severity)),
                   ),
                 ),
               _Constraint(
@@ -98,7 +102,7 @@ class ColumnConstraintsPanel extends ConsumerWidget {
                   formulas: formulas,
                   conditions: constraints.conditions,
                   onChanged: (conditions) =>
-                      save(constraints.withConditions(conditions)),
+                      save((stored) => stored.withConditions(conditions)),
                 ),
               ),
             ],
@@ -113,8 +117,8 @@ class ColumnConstraintsPanel extends ConsumerWidget {
     );
   }
 
-  /// A minimum and a maximum for an ordered type, written with the name of
-  /// [column].
+  /// Written with the name of [column]: a minimum and a maximum for an
+  /// ordered type, a rule for the others.
   static String _conditionExamples(ColumnDef column) {
     final self = formulaReference(column);
     return switch (column.type) {
@@ -187,14 +191,6 @@ class _SeverityOrOff extends StatelessWidget {
   );
 }
 
-String _kindOfFormulaResult(FormulaUnit unit) => switch (unit) {
-  FormulaUnit.number || FormulaUnit.percent => 'un nombre',
-  FormulaUnit.date => 'une date',
-  FormulaUnit.duration => 'une durée',
-  FormulaUnit.boolean => 'vrai ou faux',
-  FormulaUnit.text => 'un texte',
-};
-
 /// The conditions of a column, one editor each, and a button that adds one.
 /// An added condition stays a draft, not saved, until its formula gives true
 /// or false.
@@ -228,19 +224,31 @@ class _ConditionsEditorState extends State<_ConditionsEditor> {
 
   int? _draftEditorId;
 
+  /// Saved here, in order, and not shown by the store yet.
+  final _savedNotYetStored = <List<ConstraintCondition>>[];
+
   @override
   void didUpdateWidget(_ConditionsEditor oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (listEquals(widget.conditions, oldWidget.conditions)) return;
+    // A save made here, coming back from the store: the editors are level
+    // with it, or ahead of it when other saves followed.
+    final echoed = _savedNotYetStored.indexWhere(
+      (saved) => listEquals(saved, widget.conditions),
+    );
+    if (echoed >= 0) {
+      _savedNotYetStored.removeRange(0, echoed + 1);
+      return;
+    }
     // Undone, or changed by the assistant: the editors start again from the
     // conditions as stored.
-    if (!listEquals(widget.conditions, oldWidget.conditions) &&
-        !listEquals(widget.conditions, _conditions)) {
-      _conditions = widget.conditions;
-      _editorIds = [for (final _ in _conditions) _nextEditorId++];
-    }
+    _savedNotYetStored.clear();
+    _conditions = widget.conditions;
+    _editorIds = [for (final _ in _conditions) _nextEditorId++];
   }
 
   void _save(List<ConstraintCondition> conditions, List<int> editorIds) {
+    _savedNotYetStored.add(conditions);
     setState(() {
       _conditions = conditions;
       _editorIds = editorIds;
@@ -451,9 +459,10 @@ class _ConditionEditorState extends State<_ConditionEditor> {
       ConditionProblem(:final unitGiven) => (
         condition: null,
         problem:
-            'Ce calcul donne ${_kindOfFormulaResult(unitGiven!)} ; une '
-            'condition donne vrai ou faux : une comparaison (Budget > 0), une '
-            'colonne Booléen, ou Et, Ou, Non.',
+            'Ce calcul donne un résultat de type '
+            '${formulaUnitLabel(unitGiven!)} ; une condition donne Vrai ou '
+            'Faux : une comparaison (Budget > 0), une colonne Booléen, ou Et, '
+            'Ou, Non.',
       ),
     };
   }

@@ -18,6 +18,17 @@ String columnTypeName(ColumnType type) => switch (type) {
   ColumnType.formula => 'formula',
 };
 
+/// "a number", "true or false": what a formula gives, in what the model is
+/// told.
+String aFormulaResult(FormulaUnit unit) => switch (unit) {
+  FormulaUnit.number => 'a number',
+  FormulaUnit.percent => 'a percentage',
+  FormulaUnit.duration => 'a duration',
+  FormulaUnit.date => 'a date',
+  FormulaUnit.boolean => 'true or false',
+  FormulaUnit.text => 'a text',
+};
+
 /// "a number column", "an event column": in what the model is told.
 String aColumnOfType(ColumnType type) {
   final name = columnTypeName(type);

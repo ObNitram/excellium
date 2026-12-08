@@ -2,6 +2,7 @@ import 'package:excellium_core/excellium_core.dart';
 
 import '../assistant_tool.dart';
 import '../workbook_tool_context.dart';
+import 'column_types.dart';
 
 const String _formulaSyntax =
     'A formula combines numbers, columns, the operators + - × / ^ (* is '
@@ -109,15 +110,9 @@ AssistantTool listFormulaFunctions(WorkbookToolContext context) =>
     );
 
 String _resultText(FormulaResultType result) => switch (result) {
-  FormulaResultType(unit: final unit?, :final keepsTheTimeOfDay) =>
-    switch (unit) {
-      FormulaUnit.number => 'a number',
-      FormulaUnit.percent => 'a percentage',
-      FormulaUnit.duration => 'a duration',
-      FormulaUnit.date => keepsTheTimeOfDay ? 'a date and time' : 'a date',
-      FormulaUnit.boolean => 'true or false',
-      FormulaUnit.text => 'a text',
-    },
+  FormulaResultType(unit: FormulaUnit.date, keepsTheTimeOfDay: true) =>
+    'a date and time',
+  FormulaResultType(unit: final unit?) => aFormulaResult(unit),
   FormulaResultType(:final sameAsParameter) =>
     'the same type as its argument "$sameAsParameter"',
 };

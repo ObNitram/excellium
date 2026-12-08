@@ -282,8 +282,9 @@ final class _ConditionValues {
   final SheetFormulas? _formulas;
   final Map<String, FormulaColumnValues?> _bySource = {};
 
-  /// `null` when [condition] gives nothing for [row]: an empty cell compared,
-  /// a formula that does not read or does not give true or false.
+  /// `null` when [condition] gives nothing for [row] (`Si` without a third
+  /// value), or when its formula does not read or does not give true or
+  /// false.
   bool? holds(ConstraintCondition condition, SheetRow row) {
     final formulas = _formulas;
     if (formulas == null) return null;
