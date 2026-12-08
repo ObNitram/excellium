@@ -107,6 +107,9 @@ abstract interface class RowRepository {
   /// `null` restores the default height.
   Future<void> setRowHeight(RowId rowId, double? height);
 
+  /// [orderedIds] must contain every identifier of the sheet.
+  Future<void> reorderRows(SheetId sheetId, List<RowId> orderedIds);
+
   /// Also deletes its cells.
   Future<void> deleteRow(RowId id);
 

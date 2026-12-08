@@ -162,7 +162,7 @@ class _ColumnHeaderState extends ConsumerState<ColumnHeader> {
                           : Draggable<ColumnDrag>(
                               data: ColumnDrag(column.id),
                               axis: Axis.horizontal,
-                              feedback: _DragFeedback(label: column.label),
+                              feedback: HeaderDragFeedback(label: column.label),
                               childWhenDragging: const Opacity(
                                 opacity: 0.4,
                                 child: SizedBox.expand(),
@@ -370,8 +370,9 @@ class _NameEditor extends ConsumerWidget {
   );
 }
 
-class _DragFeedback extends StatelessWidget {
-  const _DragFeedback({required this.label});
+/// Follows the pointer while a column, or a row, is dragged to another place.
+class HeaderDragFeedback extends StatelessWidget {
+  const HeaderDragFeedback({super.key, required this.label});
 
   final String label;
 

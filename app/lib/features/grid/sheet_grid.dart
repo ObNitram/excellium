@@ -9,6 +9,7 @@ import '../../shared/app_ink_well.dart';
 import '../../shared/controls.dart';
 import '../../shared/pixel_lines.dart';
 import '../../shared/confirm.dart';
+import '../../shared/drag_data.dart';
 import '../../shared/french_lists.dart';
 import '../../shared/popover.dart';
 import '../../shared/providers.dart';
@@ -134,6 +135,11 @@ class _SheetGridState extends ConsumerState<SheetGrid> {
     }
     final columns = ref.watch(visibleColumnsProvider(sheet.id));
     final rows = ref.watch(visibleRowsProvider(sheet.id));
+    final sortColumnId = ref.watch(
+      viewSpecProvider(sheet.id).select((spec) => spec.query.sort?.columnId),
+    );
+    // The order of sorted rows is that of the sort: they do not move.
+    final rowsMove = !allColumns.any((column) => column.id == sortColumnId);
     final selection = ref.watch(selectionProvider);
     final columnPreview = ref.watch(columnResizeProvider);
     final rowPreview = ref.watch(rowResizeProvider);
@@ -451,7 +457,7 @@ class _SheetGridState extends ConsumerState<SheetGrid> {
             ),
           );
 
-        case _RowItem(:final row):
+        case _RowItem(:final row, :final group):
           final height = heightOf(row);
           final rowSelected = wholeRowIds.contains(row.id);
           final rowInRange = isRowOfRangeAt(index);
@@ -460,6 +466,8 @@ class _SheetGridState extends ConsumerState<SheetGrid> {
               _RowNumber(
                 row: row,
                 height: height,
+                movable: rowsMove,
+                groupKey: group?.key,
                 active:
                     rowInRange ||
                     (selection is CellSelected && selection.rowId == row.id),
@@ -671,11 +679,14 @@ class _Corner extends StatelessWidget {
 ///   takes it out, Shift+click selects the rows up to it;
 /// - right click: opens the menu of the row, or of the selected rows if it is
 ///   one of them;
-/// - bottom edge: sets the row height (double-click: default height).
+/// - bottom edge: sets the row height (double-click: default height);
+/// - drag: moves the row, which takes the place of the one it is dropped on.
 class _RowNumber extends ConsumerStatefulWidget {
   const _RowNumber({
     required this.row,
     required this.height,
+    required this.movable,
+    required this.groupKey,
     required this.active,
     required this.selected,
     required this.selectionJoinsRowAbove,
@@ -685,6 +696,14 @@ class _RowNumber extends ConsumerStatefulWidget {
 
   final SheetRow row;
   final double height;
+
+  /// `false` while the view sorts the rows.
+  final bool movable;
+
+  /// That of the group the row is shown in; `null` without groups. A row only
+  /// moves within its group: elsewhere, its value would bring it back to its
+  /// own.
+  final String? groupKey;
 
   /// A cell of the row is selected.
   final bool active;
@@ -714,149 +733,199 @@ class _RowNumberState extends ConsumerState<_RowNumber> {
     final selected = widget.selected;
     final row = widget.row;
     final number = row.position + 1;
-    return Lined(
-      color: active ? AppColors.accentTint : AppColors.header,
-      edges: [
-        Edges(
-          right: active
-              ? const Line(AppColors.accent, 2)
-              : const Line(AppColors.headerLine),
-          bottom: const Line(AppColors.headerLine),
-        ),
-        if (selected)
-          selectionFrameOpenOn(
-            top: widget.selectionJoinsRowAbove,
-            bottom: widget.selectionJoinsRowBelow,
+    Widget selectableNumber = Semantics(
+      button: true,
+      selected: selected,
+      label: 'Sélectionner la ligne $number',
+      // Without this Material, the hover would be painted under the
+      // background of the row.
+      child: Material(
+        type: MaterialType.transparency,
+        child: AppInkWell(
+          onTap: () => ref
+              .read(selectionProvider.notifier)
+              .clickRowNumber(
+                row.id,
+                HeaderClick.fromKeyboard(),
+                shownRowIds: widget.shownRowIds,
+              ),
+          onSecondaryTap: _menu.toggle,
+          hoverColor: AppColors.hoverOnTint,
+          child: Center(
+            child: Text(
+              '$number',
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: active || selected
+                    ? FontWeight.w600
+                    : FontWeight.w500,
+                color: active ? AppColors.accent : AppColors.textMuted,
+              ),
+            ),
           ),
-      ],
-      child: SizedBox(
-        width: PixelScale.snap(context, AppSizes.rowHeaderWidth),
-        height: widget.height,
-        child: Stack(
-          children: [
-            // The menu opens below the number. Its button is nothing: the
-            // number lies above it, so that a click on the number closes the
-            // menu like a click anywhere else, as for a column header.
-            Positioned.fill(
-              child: Popover(
-                controller: _menu,
-                width: 220,
-                anchorBuilder: (context, toggle, isOpen) =>
-                    const SizedBox.expand(),
-                panelBuilder: (context, close) => Consumer(
-                  builder: (context, ref, _) {
-                    final selectedRows = ref.watch(selectedWholeRowsProvider);
-                    final deletesSelectedRows =
-                        selectedRows.length > 1 &&
-                        selectedRows.any((selected) => selected.id == row.id);
-                    return PanelItem(
-                      icon: AppIcons.delete,
-                      label: deletesSelectedRows
-                          ? 'Supprimer les ${selectedRows.length} lignes'
-                          : 'Supprimer la ligne $number',
-                      danger: true,
-                      onTap: () {
-                        close();
-                        deleteRows(
-                          this.context,
-                          deletesSelectedRows ? selectedRows : [row],
-                        );
-                      },
-                    );
-                  },
-                ),
-              ),
-            ),
-            Positioned.fill(
-              child: Tooltip(
-                message: 'Clic droit : options de la ligne $number',
-                waitDuration: const Duration(milliseconds: 600),
-                child: Semantics(
-                  button: true,
-                  selected: selected,
-                  label: 'Sélectionner la ligne $number',
-                  // Without this Material, the hover would be painted under the
-                  // background of the row.
-                  child: Material(
-                    type: MaterialType.transparency,
-                    child: AppInkWell(
-                      onTap: () => ref
-                          .read(selectionProvider.notifier)
-                          .clickRowNumber(
-                            row.id,
-                            HeaderClick.fromKeyboard(),
-                            shownRowIds: widget.shownRowIds,
-                          ),
-                      onSecondaryTap: _menu.toggle,
-                      hoverColor: AppColors.hoverOnTint,
-                      child: Center(
-                        child: Text(
-                          '$number',
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: active || selected
-                                ? FontWeight.w600
-                                : FontWeight.w500,
-                            color: active
-                                ? AppColors.accent
-                                : AppColors.textMuted,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-            Positioned(
-              left: 0,
-              right: 0,
-              bottom: 0,
-              height: 6,
-              child: Semantics(
-                container: true,
-                label: 'Régler la hauteur de la ligne ${row.position + 1}',
-                child: ResizeGrip(
-                  vertical: false,
-                  child: MouseRegion(
-                    cursor: SystemMouseCursors.resizeRow,
-                    child: GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onSecondaryTap: _menu.toggle,
-                      onVerticalDragStart: (_) => _dragHeight = widget.height,
-                      onVerticalDragUpdate: (details) {
-                        final start = _dragHeight;
-                        if (start == null) return;
-                        _dragHeight = start + details.delta.dy;
-                        ref
-                            .read(rowResizeProvider.notifier)
-                            .update(
-                              row.id.value,
-                              _dragHeight!
-                                  .clamp(SheetRow.minHeight, SheetRow.maxHeight)
-                                  .toDouble(),
-                            );
-                      },
-                      onVerticalDragEnd: (_) async {
-                        final height = _dragHeight;
-                        _dragHeight = null;
-                        if (height != null) {
-                          await ref
-                              .read(workbookServiceProvider)
-                              .resizeRow(row, height);
-                        }
-                        ref.read(rowResizeProvider.notifier).end();
-                      },
-                      onDoubleTap: () => ref
-                          .read(workbookServiceProvider)
-                          .resizeRow(row, null),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ],
         ),
+      ),
+    );
+    if (widget.movable) {
+      selectableNumber = Draggable<GridRowDrag>(
+        data: GridRowDrag(
+          row.id,
+          position: row.position,
+          groupKey: widget.groupKey,
+        ),
+        axis: Axis.vertical,
+        dragAnchorStrategy: _besideTheRowNumbers,
+        feedback: HeaderDragFeedback(label: 'Ligne $number'),
+        childWhenDragging: const Opacity(
+          opacity: 0.4,
+          child: SizedBox.expand(),
+        ),
+        child: selectableNumber,
+      );
+    }
+    return DragTarget<GridRowDrag>(
+      onWillAcceptWithDetails: (details) =>
+          widget.movable &&
+          details.data.id != row.id &&
+          details.data.groupKey == widget.groupKey,
+      onAcceptWithDetails: (details) => ref
+          .read(workbookServiceProvider)
+          .moveRow(row.sheetId, details.data.id, row.id),
+      builder: (context, candidates, _) {
+        final dropping = candidates.isNotEmpty;
+        // The drop marker is on the side where the row will land.
+        final dropAfter = dropping && candidates.first!.position < row.position;
+        const dropSide = Line(AppColors.accent, 3);
+        return Lined(
+          color: active ? AppColors.accentTint : AppColors.header,
+          edges: [
+            Edges(
+              right: active
+                  ? const Line(AppColors.accent, 2)
+                  : const Line(AppColors.headerLine),
+              bottom: const Line(AppColors.headerLine),
+            ),
+            if (selected)
+              selectionFrameOpenOn(
+                top: widget.selectionJoinsRowAbove,
+                bottom: widget.selectionJoinsRowBelow,
+              ),
+            if (dropping && !dropAfter) const Edges(top: dropSide),
+            if (dropAfter) const Edges(bottom: dropSide),
+          ],
+          child: _numberCell(context, selectableNumber),
+        );
+      },
+    );
+  }
+
+  /// The label of the dragged row follows the pointer beside the row numbers,
+  /// rather than on them: the drop marker stays in view.
+  static Offset _besideTheRowNumbers(
+    Draggable<Object> draggable,
+    BuildContext context,
+    Offset position,
+  ) {
+    final number = context.findRenderObject()! as RenderBox;
+    final pointer = number.globalToLocal(position);
+    return Offset(pointer.dx - number.size.width - 6, pointer.dy);
+  }
+
+  Widget _numberCell(BuildContext context, Widget selectableNumber) {
+    final row = widget.row;
+    final number = row.position + 1;
+    return SizedBox(
+      width: PixelScale.snap(context, AppSizes.rowHeaderWidth),
+      height: widget.height,
+      child: Stack(
+        children: [
+          // The menu opens below the number. Its button is nothing: the
+          // number lies above it, so that a click on the number closes the
+          // menu like a click anywhere else, as for a column header.
+          Positioned.fill(
+            child: Popover(
+              controller: _menu,
+              width: 220,
+              anchorBuilder: (context, toggle, isOpen) =>
+                  const SizedBox.expand(),
+              panelBuilder: (context, close) => Consumer(
+                builder: (context, ref, _) {
+                  final selectedRows = ref.watch(selectedWholeRowsProvider);
+                  final deletesSelectedRows =
+                      selectedRows.length > 1 &&
+                      selectedRows.any((selected) => selected.id == row.id);
+                  return PanelItem(
+                    icon: AppIcons.delete,
+                    label: deletesSelectedRows
+                        ? 'Supprimer les ${selectedRows.length} lignes'
+                        : 'Supprimer la ligne $number',
+                    danger: true,
+                    onTap: () {
+                      close();
+                      deleteRows(
+                        this.context,
+                        deletesSelectedRows ? selectedRows : [row],
+                      );
+                    },
+                  );
+                },
+              ),
+            ),
+          ),
+          Positioned.fill(
+            child: Tooltip(
+              message: 'Clic droit : options de la ligne $number',
+              waitDuration: const Duration(milliseconds: 600),
+              child: selectableNumber,
+            ),
+          ),
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 0,
+            height: 6,
+            child: Semantics(
+              container: true,
+              label: 'Régler la hauteur de la ligne ${row.position + 1}',
+              child: ResizeGrip(
+                vertical: false,
+                child: MouseRegion(
+                  cursor: SystemMouseCursors.resizeRow,
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onSecondaryTap: _menu.toggle,
+                    onVerticalDragStart: (_) => _dragHeight = widget.height,
+                    onVerticalDragUpdate: (details) {
+                      final start = _dragHeight;
+                      if (start == null) return;
+                      _dragHeight = start + details.delta.dy;
+                      ref
+                          .read(rowResizeProvider.notifier)
+                          .update(
+                            row.id.value,
+                            _dragHeight!
+                                .clamp(SheetRow.minHeight, SheetRow.maxHeight)
+                                .toDouble(),
+                          );
+                    },
+                    onVerticalDragEnd: (_) async {
+                      final height = _dragHeight;
+                      _dragHeight = null;
+                      if (height != null) {
+                        await ref
+                            .read(workbookServiceProvider)
+                            .resizeRow(row, height);
+                      }
+                      ref.read(rowResizeProvider.notifier).end();
+                    },
+                    onDoubleTap: () =>
+                        ref.read(workbookServiceProvider).resizeRow(row, null),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

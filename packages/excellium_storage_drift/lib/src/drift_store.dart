@@ -594,6 +594,26 @@ final class _Rows implements RowRepository {
           .write(RowRecordsCompanion(height: Value(height)));
 
   @override
+  Future<void> reorderRows(SheetId sheetId, List<RowId> orderedIds) {
+    return _db.transaction(() async {
+      final currentPositions = {
+        for (final record in await (_db.select(
+          _db.rowRecords,
+        )..where((t) => t.sheetId.equals(sheetId.value))).get())
+          record.id: record.position,
+      };
+      // Only the rows that change places are written: moving a row in a large
+      // sheet moves few others.
+      for (final (index, id) in orderedIds.indexed) {
+        final position = currentPositions[id.value];
+        if (position == null || position == index) continue;
+        await (_db.update(_db.rowRecords)..where((t) => t.id.equals(id.value)))
+            .write(RowRecordsCompanion(position: Value(index)));
+      }
+    });
+  }
+
+  @override
   Future<void> deleteRow(RowId id) => deleteRows([id]);
 
   @override

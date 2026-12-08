@@ -16,6 +16,19 @@ final class SheetDrag {
   final SheetId id;
 }
 
+/// Dragged from the number of a row of the grid, to move the row.
+final class GridRowDrag {
+  const GridRowDrag(this.id, {required this.position, required this.groupKey});
+
+  final RowId id;
+
+  /// Among all the rows of the sheet.
+  final int position;
+
+  /// That of the group the row is dragged from; `null` without groups.
+  final String? groupKey;
+}
+
 /// Dragged from a kanban card.
 final class RowDrag {
   const RowDrag(this.id);

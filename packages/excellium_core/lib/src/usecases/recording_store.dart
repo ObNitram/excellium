@@ -466,6 +466,20 @@ final class _RecordingRows implements RowRepository {
   }
 
   @override
+  Future<void> reorderRows(SheetId sheetId, List<RowId> orderedIds) async {
+    if (!_journal.isRecording) return _inner.reorderRows(sheetId, orderedIds);
+    final before = [for (final row in await _inner.getRows(sheetId)) row.id];
+    await _inner.reorderRows(sheetId, orderedIds);
+    if (const ListEquality<RowId>().equals(before, orderedIds)) return;
+    _journal.keep((store, {required laterChangesKept}) async {
+      final current = [
+        for (final row in await store.rows.getRows(sheetId)) row.id,
+      ];
+      await store.rows.reorderRows(sheetId, _reorderedLike(current, before));
+    });
+  }
+
+  @override
   Future<void> deleteRow(RowId id) => deleteRows([id]);
 
   @override

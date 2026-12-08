@@ -723,6 +723,24 @@ final class WorkbookService {
         if (ids != null) await _store.columns.reorderColumns(sheetId, ids);
       });
 
+  /// [moved] takes the place of [target] among all the rows of their sheet,
+  /// those a view hides included, as a column does: dropped on its neighbour, a
+  /// row swaps with it.
+  Future<void> moveRow(SheetId sheetId, RowId moved, RowId target) =>
+      _change('Déplacement d\'une ligne', () async {
+        final ids = [
+          for (final row in await _store.rows.getRows(sheetId)) row.id,
+        ];
+        final reordered = _reorderedOrNullIfUnchanged(
+          ids,
+          ids.indexOf(moved),
+          ids.indexOf(target),
+        );
+        if (reordered != null) {
+          await _store.rows.reorderRows(sheetId, reordered);
+        }
+      });
+
   /// An empty name restores the letter. If the name is unchanged, the history
   /// is left untouched.
   /// The formulas, group calcs, calc cells and conditions of the constraints
