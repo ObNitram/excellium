@@ -360,6 +360,17 @@ class $ColumnRecordsTable extends ColumnRecords
     type: DriftSqlType.string,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _pillColorsMeta = const VerificationMeta(
+    'pillColors',
+  );
+  @override
+  late final GeneratedColumn<String> pillColors = GeneratedColumn<String>(
+    'pill_colors',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _formulaMeta = const VerificationMeta(
     'formula',
   );
@@ -426,6 +437,7 @@ class $ColumnRecordsTable extends ColumnRecords
     reference,
     style,
     options,
+    pillColors,
     formula,
     groupCalc,
     calcCells,
@@ -505,6 +517,12 @@ class $ColumnRecordsTable extends ColumnRecords
       context.handle(
         _optionsMeta,
         options.isAcceptableOrUnknown(data['options']!, _optionsMeta),
+      );
+    }
+    if (data.containsKey('pill_colors')) {
+      context.handle(
+        _pillColorsMeta,
+        pillColors.isAcceptableOrUnknown(data['pill_colors']!, _pillColorsMeta),
       );
     }
     if (data.containsKey('formula')) {
@@ -588,6 +606,10 @@ class $ColumnRecordsTable extends ColumnRecords
         DriftSqlType.string,
         data['${effectivePrefix}options'],
       ),
+      pillColors: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}pill_colors'],
+      ),
       formula: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}formula'],
@@ -634,6 +656,9 @@ class ColumnRecord extends DataClass implements Insertable<ColumnRecord> {
   /// Defined categories, in JSON; `null` without any.
   final String? options;
 
+  /// In JSON (category or row id → 32-bit ARGB); `null` without any.
+  final String? pillColors;
+
   /// `null` without a formula, or if it is not a Formula column.
   final String? formula;
 
@@ -659,6 +684,7 @@ class ColumnRecord extends DataClass implements Insertable<ColumnRecord> {
     this.reference,
     this.style,
     this.options,
+    this.pillColors,
     this.formula,
     this.groupCalc,
     this.calcCells,
@@ -682,6 +708,9 @@ class ColumnRecord extends DataClass implements Insertable<ColumnRecord> {
     }
     if (!nullToAbsent || options != null) {
       map['options'] = Variable<String>(options);
+    }
+    if (!nullToAbsent || pillColors != null) {
+      map['pill_colors'] = Variable<String>(pillColors);
     }
     if (!nullToAbsent || formula != null) {
       map['formula'] = Variable<String>(formula);
@@ -718,6 +747,9 @@ class ColumnRecord extends DataClass implements Insertable<ColumnRecord> {
       options: options == null && nullToAbsent
           ? const Value.absent()
           : Value(options),
+      pillColors: pillColors == null && nullToAbsent
+          ? const Value.absent()
+          : Value(pillColors),
       formula: formula == null && nullToAbsent
           ? const Value.absent()
           : Value(formula),
@@ -751,6 +783,7 @@ class ColumnRecord extends DataClass implements Insertable<ColumnRecord> {
       reference: serializer.fromJson<String?>(json['reference']),
       style: serializer.fromJson<String?>(json['style']),
       options: serializer.fromJson<String?>(json['options']),
+      pillColors: serializer.fromJson<String?>(json['pillColors']),
       formula: serializer.fromJson<String?>(json['formula']),
       groupCalc: serializer.fromJson<String?>(json['groupCalc']),
       calcCells: serializer.fromJson<String?>(json['calcCells']),
@@ -771,6 +804,7 @@ class ColumnRecord extends DataClass implements Insertable<ColumnRecord> {
       'reference': serializer.toJson<String?>(reference),
       'style': serializer.toJson<String?>(style),
       'options': serializer.toJson<String?>(options),
+      'pillColors': serializer.toJson<String?>(pillColors),
       'formula': serializer.toJson<String?>(formula),
       'groupCalc': serializer.toJson<String?>(groupCalc),
       'calcCells': serializer.toJson<String?>(calcCells),
@@ -789,6 +823,7 @@ class ColumnRecord extends DataClass implements Insertable<ColumnRecord> {
     Value<String?> reference = const Value.absent(),
     Value<String?> style = const Value.absent(),
     Value<String?> options = const Value.absent(),
+    Value<String?> pillColors = const Value.absent(),
     Value<String?> formula = const Value.absent(),
     Value<String?> groupCalc = const Value.absent(),
     Value<String?> calcCells = const Value.absent(),
@@ -804,6 +839,7 @@ class ColumnRecord extends DataClass implements Insertable<ColumnRecord> {
     reference: reference.present ? reference.value : this.reference,
     style: style.present ? style.value : this.style,
     options: options.present ? options.value : this.options,
+    pillColors: pillColors.present ? pillColors.value : this.pillColors,
     formula: formula.present ? formula.value : this.formula,
     groupCalc: groupCalc.present ? groupCalc.value : this.groupCalc,
     calcCells: calcCells.present ? calcCells.value : this.calcCells,
@@ -821,6 +857,9 @@ class ColumnRecord extends DataClass implements Insertable<ColumnRecord> {
       reference: data.reference.present ? data.reference.value : this.reference,
       style: data.style.present ? data.style.value : this.style,
       options: data.options.present ? data.options.value : this.options,
+      pillColors: data.pillColors.present
+          ? data.pillColors.value
+          : this.pillColors,
       formula: data.formula.present ? data.formula.value : this.formula,
       groupCalc: data.groupCalc.present ? data.groupCalc.value : this.groupCalc,
       calcCells: data.calcCells.present ? data.calcCells.value : this.calcCells,
@@ -845,6 +884,7 @@ class ColumnRecord extends DataClass implements Insertable<ColumnRecord> {
           ..write('reference: $reference, ')
           ..write('style: $style, ')
           ..write('options: $options, ')
+          ..write('pillColors: $pillColors, ')
           ..write('formula: $formula, ')
           ..write('groupCalc: $groupCalc, ')
           ..write('calcCells: $calcCells, ')
@@ -865,6 +905,7 @@ class ColumnRecord extends DataClass implements Insertable<ColumnRecord> {
     reference,
     style,
     options,
+    pillColors,
     formula,
     groupCalc,
     calcCells,
@@ -884,6 +925,7 @@ class ColumnRecord extends DataClass implements Insertable<ColumnRecord> {
           other.reference == this.reference &&
           other.style == this.style &&
           other.options == this.options &&
+          other.pillColors == this.pillColors &&
           other.formula == this.formula &&
           other.groupCalc == this.groupCalc &&
           other.calcCells == this.calcCells &&
@@ -901,6 +943,7 @@ class ColumnRecordsCompanion extends UpdateCompanion<ColumnRecord> {
   final Value<String?> reference;
   final Value<String?> style;
   final Value<String?> options;
+  final Value<String?> pillColors;
   final Value<String?> formula;
   final Value<String?> groupCalc;
   final Value<String?> calcCells;
@@ -917,6 +960,7 @@ class ColumnRecordsCompanion extends UpdateCompanion<ColumnRecord> {
     this.reference = const Value.absent(),
     this.style = const Value.absent(),
     this.options = const Value.absent(),
+    this.pillColors = const Value.absent(),
     this.formula = const Value.absent(),
     this.groupCalc = const Value.absent(),
     this.calcCells = const Value.absent(),
@@ -934,6 +978,7 @@ class ColumnRecordsCompanion extends UpdateCompanion<ColumnRecord> {
     this.reference = const Value.absent(),
     this.style = const Value.absent(),
     this.options = const Value.absent(),
+    this.pillColors = const Value.absent(),
     this.formula = const Value.absent(),
     this.groupCalc = const Value.absent(),
     this.calcCells = const Value.absent(),
@@ -956,6 +1001,7 @@ class ColumnRecordsCompanion extends UpdateCompanion<ColumnRecord> {
     Expression<String>? reference,
     Expression<String>? style,
     Expression<String>? options,
+    Expression<String>? pillColors,
     Expression<String>? formula,
     Expression<String>? groupCalc,
     Expression<String>? calcCells,
@@ -973,6 +1019,7 @@ class ColumnRecordsCompanion extends UpdateCompanion<ColumnRecord> {
       if (reference != null) 'reference': reference,
       if (style != null) 'style': style,
       if (options != null) 'options': options,
+      if (pillColors != null) 'pill_colors': pillColors,
       if (formula != null) 'formula': formula,
       if (groupCalc != null) 'group_calc': groupCalc,
       if (calcCells != null) 'calc_cells': calcCells,
@@ -992,6 +1039,7 @@ class ColumnRecordsCompanion extends UpdateCompanion<ColumnRecord> {
     Value<String?>? reference,
     Value<String?>? style,
     Value<String?>? options,
+    Value<String?>? pillColors,
     Value<String?>? formula,
     Value<String?>? groupCalc,
     Value<String?>? calcCells,
@@ -1009,6 +1057,7 @@ class ColumnRecordsCompanion extends UpdateCompanion<ColumnRecord> {
       reference: reference ?? this.reference,
       style: style ?? this.style,
       options: options ?? this.options,
+      pillColors: pillColors ?? this.pillColors,
       formula: formula ?? this.formula,
       groupCalc: groupCalc ?? this.groupCalc,
       calcCells: calcCells ?? this.calcCells,
@@ -1048,6 +1097,9 @@ class ColumnRecordsCompanion extends UpdateCompanion<ColumnRecord> {
     if (options.present) {
       map['options'] = Variable<String>(options.value);
     }
+    if (pillColors.present) {
+      map['pill_colors'] = Variable<String>(pillColors.value);
+    }
     if (formula.present) {
       map['formula'] = Variable<String>(formula.value);
     }
@@ -1081,6 +1133,7 @@ class ColumnRecordsCompanion extends UpdateCompanion<ColumnRecord> {
           ..write('reference: $reference, ')
           ..write('style: $style, ')
           ..write('options: $options, ')
+          ..write('pillColors: $pillColors, ')
           ..write('formula: $formula, ')
           ..write('groupCalc: $groupCalc, ')
           ..write('calcCells: $calcCells, ')
@@ -3555,6 +3608,7 @@ typedef $$ColumnRecordsTableCreateCompanionBuilder =
       Value<String?> reference,
       Value<String?> style,
       Value<String?> options,
+      Value<String?> pillColors,
       Value<String?> formula,
       Value<String?> groupCalc,
       Value<String?> calcCells,
@@ -3573,6 +3627,7 @@ typedef $$ColumnRecordsTableUpdateCompanionBuilder =
       Value<String?> reference,
       Value<String?> style,
       Value<String?> options,
+      Value<String?> pillColors,
       Value<String?> formula,
       Value<String?> groupCalc,
       Value<String?> calcCells,
@@ -3694,6 +3749,11 @@ class $$ColumnRecordsTableFilterComposer
 
   ColumnFilters<String> get options => $composableBuilder(
     column: $table.options,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get pillColors => $composableBuilder(
+    column: $table.pillColors,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -3845,6 +3905,11 @@ class $$ColumnRecordsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get pillColors => $composableBuilder(
+    column: $table.pillColors,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<String> get formula => $composableBuilder(
     column: $table.formula,
     builder: (column) => ColumnOrderings(column),
@@ -3926,6 +3991,11 @@ class $$ColumnRecordsTableAnnotationComposer
 
   GeneratedColumn<String> get options =>
       $composableBuilder(column: $table.options, builder: (column) => column);
+
+  GeneratedColumn<String> get pillColors => $composableBuilder(
+    column: $table.pillColors,
+    builder: (column) => column,
+  );
 
   GeneratedColumn<String> get formula =>
       $composableBuilder(column: $table.formula, builder: (column) => column);
@@ -4063,6 +4133,7 @@ class $$ColumnRecordsTableTableManager
                 Value<String?> reference = const Value.absent(),
                 Value<String?> style = const Value.absent(),
                 Value<String?> options = const Value.absent(),
+                Value<String?> pillColors = const Value.absent(),
                 Value<String?> formula = const Value.absent(),
                 Value<String?> groupCalc = const Value.absent(),
                 Value<String?> calcCells = const Value.absent(),
@@ -4079,6 +4150,7 @@ class $$ColumnRecordsTableTableManager
                 reference: reference,
                 style: style,
                 options: options,
+                pillColors: pillColors,
                 formula: formula,
                 groupCalc: groupCalc,
                 calcCells: calcCells,
@@ -4097,6 +4169,7 @@ class $$ColumnRecordsTableTableManager
                 Value<String?> reference = const Value.absent(),
                 Value<String?> style = const Value.absent(),
                 Value<String?> options = const Value.absent(),
+                Value<String?> pillColors = const Value.absent(),
                 Value<String?> formula = const Value.absent(),
                 Value<String?> groupCalc = const Value.absent(),
                 Value<String?> calcCells = const Value.absent(),
@@ -4113,6 +4186,7 @@ class $$ColumnRecordsTableTableManager
                 reference: reference,
                 style: style,
                 options: options,
+                pillColors: pillColors,
                 formula: formula,
                 groupCalc: groupCalc,
                 calcCells: calcCells,

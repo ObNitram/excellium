@@ -633,7 +633,7 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
                     ),
                   )
                 else
-                  CategoryPill(name),
+                  CategoryPill(name, color: column.pillColors[group.pillKey]),
                 const SizedBox(width: 8),
                 Text(
                   countText,

@@ -252,32 +252,73 @@ class AppSwitch extends StatelessWidget {
 }
 
 class CategoryPill extends StatelessWidget {
-  const CategoryPill(this.label, {super.key, this.height = 20});
+  const CategoryPill(this.label, {super.key, this.height = 20, this.color});
 
   final String label;
   final double height;
 
+  /// In 32-bit ARGB; `null` for the default tint.
+  final int? color;
+
   @override
   Widget build(BuildContext context) {
+    final background = pillBackground(color);
     return Container(
       height: height,
       padding: const EdgeInsets.symmetric(horizontal: 8),
       alignment: Alignment.center,
       decoration: BoxDecoration(
-        color: AppColors.accentTint,
+        color: background,
         borderRadius: BorderRadius.circular(height / 2),
       ),
       child: Text(
         label,
         maxLines: 1,
-        style: const TextStyle(
+        style: TextStyle(
           fontSize: 12,
           fontWeight: FontWeight.w500,
-          color: AppColors.text,
+          color: textColorOn(background),
         ),
       ),
     );
   }
+}
+
+/// The color of a category or of a referenced row where it is not a pill: in
+/// a list, before its name.
+class ColorDot extends StatelessWidget {
+  const ColorDot(this.color, {super.key, this.size = 10});
+
+  final Color color;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: size,
+    height: size,
+    decoration: BoxDecoration(
+      color: color,
+      shape: BoxShape.circle,
+      // Keeps the lightest colors apart from a white background.
+      border: Border.all(color: const Color(0x261C2026)),
+    ),
+  );
+}
+
+/// The background of a pill of [color], in 32-bit ARGB; `null` for the default
+/// tint.
+Color pillBackground(int? color) =>
+    color == null ? AppColors.accentTint : Color(color);
+
+/// White or the color of the text, whichever contrasts more with [background].
+Color textColorOn(Color background) {
+  final luminance = background.computeLuminance();
+  final contrastWithWhite = 1.05 / (luminance + 0.05);
+  final contrastWithText =
+      (luminance + 0.05) / (AppColors.text.computeLuminance() + 0.05);
+  return contrastWithWhite > contrastWithText
+      ? AppColors.surface
+      : AppColors.text;
 }
 
 /// Panel row (displayed columns, search columns, filter values).

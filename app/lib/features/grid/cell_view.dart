@@ -123,7 +123,7 @@ class CellView extends ConsumerWidget {
             ? CellChoiceField(
                 cell: (row: row, column: column),
                 textStyle: _textStyle(style),
-                value: _pills(_choiceLabels(ref), style),
+                value: _pills(_choicePills(ref), style),
                 cellBuilder: cellBox,
               )
             : selected
@@ -236,7 +236,7 @@ class CellView extends ConsumerWidget {
       case ColumnType.singleCategory:
       case ColumnType.multiCategory:
       case ColumnType.reference:
-        return _chips(ref, _choiceLabels(ref), style);
+        return _chips(ref, _choicePills(ref), style);
 
       case ColumnType.formula:
         final formulas = ref.watch(sheetFormulasProvider(row.sheetId));
@@ -349,11 +349,17 @@ class CellView extends ConsumerWidget {
     durationDisplay: style.durationDisplay,
   );
 
-  /// The categories of the cell, or the labels of the rows it references.
-  List<String> _choiceLabels(WidgetRef ref) {
+  /// The categories of the cell, or the rows it references, with the colors
+  /// their column gives them.
+  List<_Pill> _choicePills(WidgetRef ref) {
     final value = row[column.id];
     if (column.type.isCategory) {
-      return value is CategoryValue ? value.categories : const [];
+      return value is CategoryValue
+          ? [
+              for (final category in value.categories)
+                (label: category, color: column.pillColors[category]),
+            ]
+          : const [];
     }
     if (value is! ReferenceValue) return const [];
     final target = column.reference?.targetSheetId;
@@ -363,14 +369,20 @@ class CellView extends ConsumerWidget {
     final ids = column.reference?.cardinality == Cardinality.many
         ? value.rowIds
         : value.rowIds.take(1);
-    return [for (final id in ids) labels[id] ?? 'Ligne supprimée'];
+    return [
+      for (final id in ids)
+        (
+          label: labels[id] ?? 'Ligne supprimée',
+          color: column.pillColors[id.value],
+        ),
+    ];
   }
 
   /// The pills are followed by the small arrow of the cells with choices, as in
   /// the mockup: it selects the cell and opens its choices.
-  Widget _chips(WidgetRef ref, List<String> labels, ResolvedStyle style) => Row(
+  Widget _chips(WidgetRef ref, List<_Pill> pills, ResolvedStyle style) => Row(
     children: [
-      Expanded(child: _pills(labels, style)),
+      Expanded(child: _pills(pills, style)),
       CellChoicesArrow(
         open: false,
         onTap: () {
@@ -388,7 +400,7 @@ class CellView extends ConsumerWidget {
   /// Those that exceed the width of the cell are clipped, without any layout
   /// error. With wrapping, pills wrap; what exceeds the height of the row is
   /// clipped.
-  Widget _pills(List<String> labels, ResolvedStyle style) => style.wrap
+  Widget _pills(List<_Pill> pills, ResolvedStyle style) => style.wrap
       ? ClipRect(
           child: Align(
             alignment: Alignment.centerLeft,
@@ -400,7 +412,10 @@ class CellView extends ConsumerWidget {
                 TextAlignment.center => WrapAlignment.center,
                 TextAlignment.right => WrapAlignment.end,
               },
-              children: [for (final label in labels) CategoryChip(label)],
+              children: [
+                for (final pill in pills)
+                  CategoryChip(pill.label, color: pill.color),
+              ],
             ),
           ),
         )
@@ -417,9 +432,9 @@ class CellView extends ConsumerWidget {
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  for (final (index, label) in labels.indexed) ...[
+                  for (final (index, pill) in pills.indexed) ...[
                     if (index > 0) const SizedBox(width: 3),
-                    CategoryChip(label),
+                    CategoryChip(pill.label, color: pill.color),
                   ],
                 ],
               ),
@@ -467,3 +482,6 @@ class CellView extends ConsumerWidget {
 
 /// Also used for referenced rows.
 typedef CategoryChip = CategoryPill;
+
+/// `null` [color] for the default tint.
+typedef _Pill = ({String label, int? color});

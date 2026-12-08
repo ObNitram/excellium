@@ -162,6 +162,9 @@ Map<String, Object?> _encodeColumn(ColumnDef column) => {
   if (column.quantityUnit case final unit?) 'unit': unit.name,
   if (!column.style.isEmpty) 'style': _encodeStyle(column.style),
   if (column.options.isNotEmpty) 'options': column.options,
+  // Kept by a column that is no longer a Category or a Reference column, as
+  // its categories are.
+  if (column.pillColors.isNotEmpty) 'pillColors': column.pillColors,
   if (column.formula.isNotEmpty) 'formula': column.formula,
   if (column.groupCalc.isNotEmpty) 'groupCalc': column.groupCalc,
   if (column.calcCells.isNotEmpty)
@@ -322,6 +325,7 @@ ColumnDef? _decodeColumn(
   final type = ColumnType.values.asNameMap()[map['type']] ?? ColumnType.text;
   final reference = map['reference'];
   final calcCells = map['calcCells'];
+  final pillColors = map['pillColors'];
   return ColumnDef(
     id: ColumnId(id),
     sheetId: sheetId,
@@ -348,6 +352,11 @@ ColumnDef? _decodeColumn(
     quantityUnit: QuantityUnit.values.asNameMap()[map['unit']],
     style: _decodeStyle(map['style']),
     options: _strings(map['options']).toList(),
+    pillColors: {
+      if (pillColors is Map<String, Object?>)
+        for (final MapEntry(:key, :value) in pillColors.entries)
+          if (value is int) key: value,
+    },
     formula: _string(map['formula']),
     groupCalc: _string(map['groupCalc']),
     calcCells: {

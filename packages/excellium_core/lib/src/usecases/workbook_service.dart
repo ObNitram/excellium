@@ -438,6 +438,7 @@ final class WorkbookService {
                 for (final other in current.options)
                   if (other != name) other,
               ],
+              pillColors: {...current.pillColors}..remove(name),
             );
           });
           if (!wasACategory) return false;
@@ -492,6 +493,10 @@ final class WorkbookService {
             for (final other in current.options)
               other == oldName ? name : other,
           ],
+          pillColors: {
+            for (final MapEntry(:key, :value) in current.pillColors.entries)
+              key == oldName ? name : key: value,
+          },
         );
       });
       if (!renamed) return false;
@@ -694,6 +699,24 @@ final class WorkbookService {
         () => _updateColumn(
           column,
           (current) => current.copyWith(options: ordered),
+        ),
+      );
+
+  /// Gives [color], in 32-bit ARGB, to the pills of [key] in [column]: a
+  /// category of a Category column, or the id of a row of the linked sheet in
+  /// a Reference column. `null` gives them back the default color.
+  Future<void> setPillColor(ColumnDef column, String key, int? color) =>
+      _change(
+        () => _updateColumn(
+          column,
+          (current) => current.copyWith(
+            pillColors: {
+              for (final MapEntry(key: other, :value)
+                  in current.pillColors.entries)
+                if (other != key) other: value,
+              key: ?color,
+            },
+          ),
         ),
       );
 

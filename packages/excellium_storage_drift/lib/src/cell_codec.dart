@@ -139,6 +139,24 @@ List<String> decodeOptions(String? source) {
   }
 }
 
+/// Category or row id → 32-bit ARGB.
+String? encodePillColors(Map<String, int> colors) =>
+    colors.isEmpty ? null : jsonEncode(colors);
+
+Map<String, int> decodePillColors(String? source) {
+  if (source == null) return const {};
+  try {
+    final decoded = jsonDecode(source);
+    return {
+      if (decoded is Map<String, Object?>)
+        for (final MapEntry(:key, :value) in decoded.entries)
+          if (value is int) key: value,
+    };
+  } on FormatException {
+    return const {};
+  }
+}
+
 /// Line number → content.
 String? encodeCalcCells(Map<int, String> cells) => cells.isEmpty
     ? null

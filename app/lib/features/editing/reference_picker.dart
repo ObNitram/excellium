@@ -11,6 +11,7 @@ import '../../shared/providers.dart';
 import '../columns/column_menu.dart';
 import '../grid/column_type_ui.dart';
 import '../grid/grid_providers.dart';
+import '../styling/pill_color_item.dart';
 import '../workbook/workbook_providers.dart';
 
 /// The magnifier sets the columns of the linked sheet in which to search; the
@@ -62,9 +63,6 @@ class ReferencePicker extends ConsumerWidget {
     final current = value is ReferenceValue
         ? (many ? value.rowIds : value.rowIds.take(1).toList())
         : const <RowId>[];
-    final summary = current.isEmpty
-        ? 'Aucune référence'
-        : current.map((id) => labels[id] ?? 'Ligne supprimée').join(', ');
 
     // As in the mockup: a single field, with the magnifier that sets the search
     // columns on the left. Clicking in the field opens the list of rows, where
@@ -160,16 +158,29 @@ class ReferencePicker extends ConsumerWidget {
         Flexible(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 320),
-            child: Text(
-              summary,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                fontSize: 13,
-                height: 1.4,
-                color: AppColors.textSubtle,
-              ),
-            ),
+            child: current.isEmpty
+                ? const Text(
+                    'Aucune référence',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 13,
+                      height: 1.4,
+                      color: AppColors.textSubtle,
+                    ),
+                  )
+                : Wrap(
+                    spacing: 4,
+                    runSpacing: 4,
+                    children: [
+                      for (final id in current)
+                        _ReferencePill(
+                          column: column,
+                          rowId: id,
+                          label: labels[id] ?? 'Ligne supprimée',
+                        ),
+                    ],
+                  ),
           ),
         ),
         const SizedBox(width: 10),
@@ -177,6 +188,65 @@ class ReferencePicker extends ConsumerWidget {
       ],
     );
   }
+}
+
+/// A row the cell references. A right click opens its menu, which gives it a
+/// color.
+class _ReferencePill extends StatefulWidget {
+  const _ReferencePill({
+    required this.column,
+    required this.rowId,
+    required this.label,
+  });
+
+  final ColumnDef column;
+  final RowId rowId;
+  final String label;
+
+  @override
+  State<_ReferencePill> createState() => _ReferencePillState();
+}
+
+class _ReferencePillState extends State<_ReferencePill> {
+  final _menu = PopoverController();
+
+  @override
+  Widget build(BuildContext context) => Stack(
+    children: [
+      // The menu opens below the pill. Its button is nothing: the pill lies
+      // above it, so that a click on the pill closes the menu like a click
+      // anywhere else.
+      Positioned.fill(
+        child: Popover(
+          controller: _menu,
+          width: 240,
+          anchorBuilder: (context, toggle, isOpen) => const SizedBox.expand(),
+          panelBuilder: (context, close) => Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              PillColorItem(
+                column: widget.column,
+                pillKey: widget.rowId.value,
+                closeMenu: close,
+              ),
+            ],
+          ),
+        ),
+      ),
+      GestureDetector(
+        onSecondaryTap: _menu.toggle,
+        // As wide as its label, rather than as the room the bar leaves.
+        child: IntrinsicWidth(
+          child: CategoryPill(
+            widget.label,
+            height: 24,
+            color: widget.column.pillColors[widget.rowId.value],
+          ),
+        ),
+      ),
+    ],
+  );
 }
 
 class _SearchColumns extends ConsumerWidget {

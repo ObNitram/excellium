@@ -91,6 +91,12 @@ void main() {
       'Terminé',
     ]);
     await service.reorderCategories((await columns())[6], ['Design', 'Urgent']);
+    await service.setPillColor((await columns())[5], 'À faire', 0xFFFFD4CF);
+    await service.setPillColor(
+      (await columns())[8],
+      people[1].id.value,
+      0xFFC9EACF,
+    );
     await service.setFormula((await columns())[9], '[Budget] × 2');
     await service.setQuantityUnit(
       (await columns())[10],
@@ -362,6 +368,46 @@ void main() {
       expect(decodeWorkbookFile(encodeWorkbookFile(content)), content);
     });
 
+    test('les couleurs des puces, par catégorie ou par ligne référencée', () {
+      const sheetId = SheetId('s1');
+      final content = WorkbookContent([
+        SheetContent(
+          sheet: const Sheet(id: sheetId, name: 'Tâches', position: 0),
+          columns: const [
+            ColumnDef(
+              id: ColumnId('c1'),
+              sheetId: sheetId,
+              position: 0,
+              name: 'Statut',
+              type: ColumnType.singleCategory,
+              options: ['À faire', 'Terminé'],
+              pillColors: {'À faire': 0xFFFFD4CF},
+            ),
+            ColumnDef(
+              id: ColumnId('c2'),
+              sheetId: sheetId,
+              position: 1,
+              name: 'Suite',
+              type: ColumnType.reference,
+              reference: ReferenceConfig(targetSheetId: sheetId),
+              pillColors: {'r1': 0xFFC9EACF},
+            ),
+          ],
+          rows: [
+            SheetRow(id: const RowId('r1'), sheetId: sheetId, position: 0),
+          ],
+        ),
+      ]);
+
+      final file = jsonDecode(encodeWorkbookFile(content)) as Map;
+      final sheet = (file['sheets'] as List).single as Map;
+      final columns = sheet['columns'] as List;
+
+      expect((columns[0] as Map)['pillColors'], {'À faire': 0xFFFFD4CF});
+      expect((columns[1] as Map)['pillColors'], {'r1': 0xFFC9EACF});
+      expect(decodeWorkbookFile(encodeWorkbookFile(content)), content);
+    });
+
     test('l\'affichage d\'une vue, par son nom', () {
       const sheetId = SheetId('s1');
       const due = ColumnId('c1');
@@ -573,6 +619,27 @@ void main() {
       expect(sheet.views.single.spec, ViewSpec.full);
     });
 
+    test('une couleur de puce illisible est laissée de côté, pas les '
+        'autres', () {
+      final content = read({
+        'id': 's1',
+        'name': 'A',
+        'columns': [
+          {
+            'id': 'c1',
+            'type': 'singleCategory',
+            'options': ['Rouge', 'Vert'],
+            'pillColors': {'Rouge': 'rouge', 'Vert': 0xFFC9EACF},
+          },
+          {'id': 'c2', 'type': 'singleCategory', 'pillColors': 'illisible'},
+        ],
+      });
+
+      final columns = content.sheets.single.columns;
+      expect(columns[0].pillColors, {'Vert': 0xFFC9EACF});
+      expect(columns[1].pillColors, isEmpty);
+    });
+
     test('une unité inconnue est laissée de côté, pas ses nombres', () {
       final content = read({
         'id': 's1',
@@ -672,6 +739,26 @@ void main() {
         rows[0][columns[8].id],
         ReferenceValue([people[1].id, people[0].id]),
       );
+    });
+
+    test('les couleurs des références suivent les nouvelles lignes ; celle '
+        'd\'une ligne absente du fichier est laissée de côté', () async {
+      await seed();
+      await service.setPillColor(
+        (await store.columns.getColumns(
+          (await store.sheets.getSheets())[1].id,
+        ))[8],
+        'ligne disparue',
+        0xFFFFD4CF,
+      );
+
+      final (other, _) = await reopen();
+
+      final sheets = await other.sheets.getSheets();
+      final people = await other.rows.getRows(sheets[0].id);
+      final columns = await other.columns.getColumns(sheets[1].id);
+      expect(columns[8].pillColors, {people[1].id.value: 0xFFC9EACF});
+      expect(columns[5].pillColors, {'À faire': 0xFFFFD4CF});
     });
 
     test('les vues suivent les nouvelles colonnes', () async {

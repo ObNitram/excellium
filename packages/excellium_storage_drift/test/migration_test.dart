@@ -128,6 +128,24 @@ INSERT INTO cells VALUES ('r2', 'c1', '{"t":"text","v":"Maquette"}');
 PRAGMA user_version = 7;
 ''';
 
+/// Before the colors of the pills.
+const _schemaV9 = '''
+CREATE TABLE sheets (id TEXT NOT NULL, name TEXT NOT NULL, position INTEGER NOT NULL, PRIMARY KEY (id));
+CREATE TABLE columns (id TEXT NOT NULL, sheet_id TEXT NOT NULL REFERENCES sheets (id) ON DELETE CASCADE, name TEXT NOT NULL, type TEXT NOT NULL, position INTEGER NOT NULL, width REAL NOT NULL, reference TEXT NULL, style TEXT NULL, options TEXT NULL, formula TEXT NULL, group_calc TEXT NULL, calc_cells TEXT NULL, quantity_unit TEXT NULL, constraints TEXT NULL, PRIMARY KEY (id));
+CREATE TABLE rows (id TEXT NOT NULL, sheet_id TEXT NOT NULL REFERENCES sheets (id) ON DELETE CASCADE, position INTEGER NOT NULL, height REAL NULL, PRIMARY KEY (id));
+CREATE INDEX rows_by_sheet ON rows (sheet_id, position);
+CREATE TABLE cells (row_id TEXT NOT NULL REFERENCES rows (id) ON DELETE CASCADE, column_id TEXT NOT NULL REFERENCES columns (id) ON DELETE CASCADE, value TEXT NOT NULL, PRIMARY KEY (row_id, column_id));
+CREATE TABLE cell_styles (row_id TEXT NOT NULL REFERENCES rows (id) ON DELETE CASCADE, column_id TEXT NOT NULL REFERENCES columns (id) ON DELETE CASCADE, style TEXT NOT NULL, PRIMARY KEY (row_id, column_id));
+CREATE TABLE views (id TEXT NOT NULL, sheet_id TEXT NOT NULL REFERENCES sheets (id) ON DELETE CASCADE, name TEXT NOT NULL, position INTEGER NOT NULL, spec TEXT NOT NULL, PRIMARY KEY (id));
+CREATE TABLE assistant_conversations (id TEXT NOT NULL, title TEXT NOT NULL, last_message_at INTEGER NOT NULL, model_id TEXT NOT NULL, transcript TEXT NOT NULL, model_memory TEXT NOT NULL, PRIMARY KEY (id));
+CREATE TABLE assistant_choice (id INTEGER NOT NULL, model_id TEXT NOT NULL, effort TEXT NULL, PRIMARY KEY (id));
+INSERT INTO sheets VALUES ('s1', 'Tâches', 0);
+INSERT INTO columns VALUES ('c1', 's1', 'Tâche', 'text', 0, 150.0, NULL, NULL, '["À faire"]', NULL, NULL, NULL, NULL, NULL);
+INSERT INTO rows VALUES ('r1', 's1', 0, NULL);
+INSERT INTO cells VALUES ('r1', 'c1', '{"t":"text","v":"Maquette"}');
+PRAGMA user_version = 9;
+''';
+
 /// A version 8 database that a version 7 build opened: Drift lowered its
 /// version without removing the index.
 const _schemaV8LoweredTo7 =
@@ -155,7 +173,7 @@ void main() {
       ),
       hasLength(1),
     );
-    expect(raw.select('PRAGMA user_version').single.values.single, 9);
+    expect(raw.select('PRAGMA user_version').single.values.single, 10);
   });
 
   test('une base ouverte en dernier par une version plus récente de '
@@ -166,7 +184,7 @@ void main() {
     final file = File('${directory.path}/excellium.sqlite');
     sqlite3.open(file.path)
       ..execute(_schemaV8LoweredTo7)
-      ..execute('PRAGMA user_version = 10')
+      ..execute('PRAGMA user_version = 11')
       ..close();
 
     // Like the application, which opens its database in a background isolate.
@@ -175,15 +193,15 @@ void main() {
       store.open(),
       throwsA(
         isA<StoreFromNewerVersionException>()
-            .having((error) => error.storedVersion, 'storedVersion', 10)
-            .having((error) => error.supportedVersion, 'supportedVersion', 9),
+            .having((error) => error.storedVersion, 'storedVersion', 11)
+            .having((error) => error.supportedVersion, 'supportedVersion', 10),
       ),
     );
     await store.close();
 
     final raw = sqlite3.open(file.path);
     addTearDown(raw.close);
-    expect(raw.select('PRAGMA user_version').single.values.single, 10);
+    expect(raw.select('PRAGMA user_version').single.values.single, 11);
     expect(raw.select('SELECT id FROM "rows"'), hasLength(2));
   });
 
@@ -208,7 +226,31 @@ void main() {
       ),
       hasLength(1),
     );
-    expect(raw.select('PRAGMA user_version').single.values.single, 9);
+    expect(raw.select('PRAGMA user_version').single.values.single, 10);
+  });
+
+  test('une base en version 9 reçoit de quoi garder les couleurs des puces, '
+      'sans perdre de données', () async {
+    final raw = sqlite3.openInMemory()..execute(_schemaV9);
+    final store = DriftStore(NativeDatabase.opened(raw));
+    addTearDown(store.close);
+
+    final sheet = (await store.sheets.getSheets()).single;
+    final column = (await store.columns.getColumns(sheet.id)).single;
+    expect(column.options, ['À faire']);
+    expect(column.pillColors, isEmpty);
+    expect(
+      (await store.rows.getRows(sheet.id)).single[column.id],
+      const TextValue('Maquette'),
+    );
+
+    await store.columns.updateColumn(
+      column.copyWith(pillColors: {'À faire': 0xFFFFD4CF}),
+    );
+    expect((await store.columns.getColumns(sheet.id)).single.pillColors, {
+      'À faire': 0xFFFFD4CF,
+    });
+    expect(raw.select('PRAGMA user_version').single.values.single, 10);
   });
 
   test('une base en version 6 reçoit de quoi garder l\'unité des colonnes '
@@ -238,7 +280,7 @@ void main() {
     final quantity = (await store.columns.getColumns(sheet.id)).single;
     expect(quantity.type, ColumnType.quantity);
     expect(quantity.quantityUnit, QuantityUnit.kilometer);
-    expect(raw.select('PRAGMA user_version').single.values.single, 9);
+    expect(raw.select('PRAGMA user_version').single.values.single, 10);
   });
 
   test('une base en version 5 reçoit de quoi garder le choix de '
@@ -260,7 +302,7 @@ void main() {
     const choice = AssistantChoice(modelId: 'claude-opus-5-5', effort: 'high');
     await store.assistantChoice.saveChoice(choice);
     expect(await store.assistantChoice.getChoice(), choice);
-    expect(raw.select('PRAGMA user_version').single.values.single, 9);
+    expect(raw.select('PRAGMA user_version').single.values.single, 10);
   });
 
   test('une base en version 4 déclare sur chaque colonne les catégories que '
@@ -285,7 +327,7 @@ void main() {
       (await store.assistantConversations.getConversations()).single.title,
       'Titre',
     );
-    expect(raw.select('PRAGMA user_version').single.values.single, 9);
+    expect(raw.select('PRAGMA user_version').single.values.single, 10);
   });
 
   test('une base en version 3 reçoit de quoi garder les conversations, sans '

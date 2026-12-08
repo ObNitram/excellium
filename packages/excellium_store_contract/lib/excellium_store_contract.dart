@@ -350,6 +350,27 @@ void runStoreContractTests(
         final saved = (await store.columns.getColumns(sheet.id)).single;
         expect(saved.style, CellStyle.none);
         expect(saved.options, isEmpty);
+        expect(saved.pillColors, isEmpty);
+      });
+
+      test('les couleurs des puces d\'une colonne sont relues, et se '
+          'retirent', () async {
+        await store.columns.updateColumn(
+          column.copyWith(
+            options: ['À faire', 'Terminé'],
+            pillColors: {'À faire': 0xFFFFD4CF, 'Terminé': 0xFF2E7D32},
+          ),
+        );
+        expect((await store.columns.getColumns(sheet.id)).single.pillColors, {
+          'À faire': 0xFFFFD4CF,
+          'Terminé': 0xFF2E7D32,
+        });
+
+        await store.columns.updateColumn(column.copyWith(pillColors: {}));
+        expect(
+          (await store.columns.getColumns(sheet.id)).single.pillColors,
+          isEmpty,
+        );
       });
 
       test('le style et les catégories d\'une colonne sont relus', () async {

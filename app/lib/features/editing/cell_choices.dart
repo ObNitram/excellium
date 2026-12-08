@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../app/theme.dart';
 import '../../shared/app_icons.dart';
 import '../../shared/app_ink_well.dart';
+import '../../shared/controls.dart';
 import '../../shared/panel_below.dart';
 import '../../shared/workbook_fields.dart';
 import '../grid/cell_keys.dart';
@@ -83,6 +84,9 @@ typedef _ProviderReader = T Function<T>(ProviderListenable<T> provider);
 
 typedef _Choice = ({
   String label,
+
+  /// That of its pills, in 32-bit ARGB; `null` for the default one.
+  int? pillColor,
   bool checked,
   bool addsCategory,
   Future<void> Function() save,
@@ -365,6 +369,7 @@ class _CellChoiceFieldState extends ConsumerState<CellChoiceField> {
         if (normalizeFormulaName(category).contains(searched))
           (
             label: category,
+            pillColor: _column.pillColors[category],
             checked: current.contains(category),
             addsCategory: false,
             save: () =>
@@ -373,6 +378,7 @@ class _CellChoiceFieldState extends ConsumerState<CellChoiceField> {
       if (canAdd)
         (
           label: 'Ajouter « $typed »',
+          pillColor: null,
           checked: false,
           addsCategory: true,
           save: () => pendingSaves.toggleCellCategory(_row, _column, typed),
@@ -412,6 +418,7 @@ class _CellChoiceFieldState extends ConsumerState<CellChoiceField> {
       ))
         (
           label: rowLabel(candidate, targetColumns),
+          pillColor: _column.pillColors[candidate.id.value],
           checked: current.contains(candidate.id),
           addsCategory: false,
           save: () => pendingSaves.save(_row, {
@@ -577,6 +584,10 @@ class _ChoiceItem extends StatelessWidget {
                     size: 14,
                     color: AppColors.textMuted,
                   ),
+                  const SizedBox(width: 8),
+                ],
+                if (choice.pillColor case final pillColor?) ...[
+                  ColorDot(Color(pillColor)),
                   const SizedBox(width: 8),
                 ],
                 Expanded(

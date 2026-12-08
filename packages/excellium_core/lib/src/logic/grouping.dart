@@ -25,6 +25,10 @@ final class RowGroup {
 
   bool get hasNoValue => category == null && reference == null;
 
+  /// What the grouping column gives a color by (see [ColumnDef.pillColors]);
+  /// `null` for the group without a value.
+  String? get pillKey => category ?? reference?.value;
+
   /// Unique only within the grouping column.
   String get key => category != null
       ? 'c:$category'

@@ -105,9 +105,17 @@ class _CustomColorPanelState extends State<CustomColorPanel> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              _SaturationAndBrightnessSquare(color: _color, onPicked: _pick),
+              _SaturationAndBrightnessSquare(
+                color: _color,
+                onPicked: (saturation, brightness) => _pick(
+                  _color.withSaturation(saturation).withValue(brightness),
+                ),
+              ),
               const SizedBox(height: 12),
-              _HueStrip(color: _color, onPicked: _pick),
+              _HueStrip(
+                color: _color,
+                onPicked: (hue) => _pick(_color.withHue(hue)),
+              ),
               const SizedBox(height: 12),
               Row(
                 children: [
@@ -172,7 +180,9 @@ class _SaturationAndBrightnessSquare extends StatelessWidget {
   });
 
   final HSVColor color;
-  final ValueChanged<HSVColor> onPicked;
+
+  /// Both between 0 and 1.
+  final void Function(double saturation, double brightness) onPicked;
 
   static const double _height = 140;
 
@@ -181,9 +191,8 @@ class _SaturationAndBrightnessSquare extends StatelessWidget {
     builder: (context, constraints) {
       final width = constraints.maxWidth;
       void pickAt(Offset position) => onPicked(
-        color
-            .withSaturation((position.dx / width).clamp(0.0, 1.0))
-            .withValue(1 - (position.dy / _height).clamp(0.0, 1.0)),
+        (position.dx / width).clamp(0.0, 1.0),
+        1 - (position.dy / _height).clamp(0.0, 1.0),
       );
       final radius = BorderRadius.circular(6);
       return Semantics(
@@ -245,7 +254,9 @@ class _HueStrip extends StatelessWidget {
   const _HueStrip({required this.color, required this.onPicked});
 
   final HSVColor color;
-  final ValueChanged<HSVColor> onPicked;
+
+  /// In degrees.
+  final ValueChanged<double> onPicked;
 
   static const double _height = 12;
 
@@ -254,7 +265,7 @@ class _HueStrip extends StatelessWidget {
     builder: (context, constraints) {
       final width = constraints.maxWidth;
       void pickAt(Offset position) =>
-          onPicked(color.withHue((position.dx / width).clamp(0.0, 1.0) * 360));
+          onPicked((position.dx / width).clamp(0.0, 1.0) * 360);
       return Semantics(
         label: 'Teinte',
         child: MouseRegion(

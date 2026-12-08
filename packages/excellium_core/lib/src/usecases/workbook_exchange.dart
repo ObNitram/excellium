@@ -104,6 +104,14 @@ Future<void> writeWorkbook(
                   when value.fits(column.type))
                 value,
           ]),
+          // Those of a Reference column are by row, whose ids change.
+          pillColors: column.type == ColumnType.reference
+              ? {
+                  for (final MapEntry(:key, :value)
+                      in column.pillColors.entries)
+                    if (rowIds[RowId(key)] case final row?) row.value: value,
+                }
+              : column.pillColors,
           formula: column.formula,
           groupCalc: column.groupCalc,
           calcCells: column.calcCells,

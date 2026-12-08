@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../app/theme.dart';
 import '../../shared/app_icons.dart';
 import '../../shared/app_ink_well.dart';
+import '../../shared/controls.dart';
 import '../../shared/pixel_lines.dart';
 import '../formulas/formula_text.dart';
 import '../views/view_providers.dart';
@@ -134,7 +135,10 @@ class GroupHeader extends ConsumerWidget {
                                 ),
                               )
                             else
-                              _GroupChip(name),
+                              _GroupChip(
+                                name,
+                                color: column.pillColors[group.pillKey],
+                              ),
                             const SizedBox(width: 8),
                             Text(
                               countText,
@@ -245,27 +249,31 @@ class GroupAddRow extends ConsumerWidget {
 
 /// The name is truncated if the column is narrow.
 class _GroupChip extends StatelessWidget {
-  const _GroupChip(this.label);
+  const _GroupChip(this.label, {required this.color});
 
   final String label;
 
+  /// In 32-bit ARGB; `null` for the default tint.
+  final int? color;
+
   @override
   Widget build(BuildContext context) {
+    final background = pillBackground(color);
     return Container(
       height: 22,
       alignment: Alignment.center,
       padding: const EdgeInsets.symmetric(horizontal: 10),
       decoration: BoxDecoration(
-        color: AppColors.accentTint,
+        color: background,
         borderRadius: BorderRadius.circular(11),
       ),
       child: Text(
         label,
         maxLines: 1,
-        style: const TextStyle(
+        style: TextStyle(
           fontSize: 13,
           fontWeight: FontWeight.w600,
-          color: AppColors.text,
+          color: textColorOn(background),
         ),
       ),
     );

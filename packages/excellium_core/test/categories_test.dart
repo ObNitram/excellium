@@ -555,4 +555,56 @@ void main() {
       expect(view.withRenamedCategory(other, 'B', 'C'), view);
     });
   });
+
+  group('couleur des puces', () {
+    test('une catégorie reçoit une couleur, en change, puis revient à celle '
+        'par défaut', () async {
+      await service.setPillColor(await status(), 'À faire', 0xFFFFD4CF);
+      expect((await status()).pillColors, {'À faire': 0xFFFFD4CF});
+
+      await service.setPillColor(await status(), 'Terminé', 0xFFC9EACF);
+      await service.setPillColor(await status(), 'À faire', 0xFFF8C396);
+      expect((await status()).pillColors, {
+        'Terminé': 0xFFC9EACF,
+        'À faire': 0xFFF8C396,
+      });
+
+      await service.setPillColor(await status(), 'À faire', null);
+      expect((await status()).pillColors, {'Terminé': 0xFFC9EACF});
+      expect((await tags()).pillColors, isEmpty);
+    });
+
+    test('chaque changement s\'annule', () async {
+      await service.setPillColor(await status(), 'À faire', 0xFFFFD4CF);
+      await service.setPillColor(await status(), 'À faire', null);
+
+      await service.history.undo();
+      expect((await status()).pillColors, {'À faire': 0xFFFFD4CF});
+      await service.history.undo();
+      expect((await status()).pillColors, isEmpty);
+    });
+
+    test('renommer une catégorie lui garde sa couleur', () async {
+      await service.setPillColor(await tags(), 'Design', 0xFFE9D7FA);
+
+      await service.renameCategory(await tags(), 'Design', 'Graphisme');
+
+      expect((await tags()).pillColors, {'Graphisme': 0xFFE9D7FA});
+    });
+
+    test('supprimer une catégorie supprime sa couleur, que l\'annulation '
+        'rend', () async {
+      await service.setPillColor(await status(), 'À faire', 0xFFFFD4CF);
+      await service.setPillColor(await status(), 'Terminé', 0xFFC9EACF);
+
+      await service.deleteCategory(await status(), 'À faire');
+      expect((await status()).pillColors, {'Terminé': 0xFFC9EACF});
+
+      await service.history.undo();
+      expect((await status()).pillColors, {
+        'À faire': 0xFFFFD4CF,
+        'Terminé': 0xFFC9EACF,
+      });
+    });
+  });
 }

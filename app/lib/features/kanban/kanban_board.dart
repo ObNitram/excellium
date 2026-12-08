@@ -182,6 +182,7 @@ class KanbanBoard extends ConsumerWidget {
                       ? null
                       : (title) => addCard(step, title),
                   name: step.isEmpty ? 'Sans étape' : step,
+                  pillColor: keyColumn.pillColors[step],
                   canMoveLeft: step.isNotEmpty && index > 0,
                   canMoveRight: step.isNotEmpty && index < steps.length - 1,
                   onMoveLeft: () => shift(index, -1),
@@ -351,6 +352,7 @@ class _Lane extends StatefulWidget {
   const _Lane({
     required this.step,
     required this.name,
+    required this.pillColor,
     required this.rows,
     required this.cardOf,
     required this.hiddenCount,
@@ -368,6 +370,10 @@ class _Lane extends StatefulWidget {
   /// The category of the step; empty for "Sans étape".
   final String step;
   final String name;
+
+  /// That of the pills of the category, shown by a dot before [name]; `null`
+  /// for the default one, without a dot.
+  final int? pillColor;
 
   /// Those of the step, in the order of the view.
   final List<SheetRow> rows;
@@ -540,6 +546,10 @@ class _LaneState extends State<_Lane> {
                 padding: const EdgeInsets.symmetric(horizontal: 2),
                 child: Row(
                   children: [
+                    if (widget.pillColor case final color?) ...[
+                      ColorDot(Color(color)),
+                      const SizedBox(width: 8),
+                    ],
                     Expanded(
                       child: switch (widget.onRename) {
                         final onRename? when _renaming => NameBox(

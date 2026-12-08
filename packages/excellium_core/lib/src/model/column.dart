@@ -94,6 +94,7 @@ final class ColumnDef {
     this.quantityUnit,
     this.style = CellStyle.none,
     this.options = const [],
+    this.pillColors = const {},
     this.formula = '',
     this.groupCalc = '',
     this.calcCells = const {},
@@ -127,6 +128,11 @@ final class ColumnDef {
   /// which is also the order of the kanban steps.
   final List<String> options;
 
+  /// The background of the pills that have their own, in 32-bit ARGB: by
+  /// category in a Category column, by id of the row of the linked sheet in a
+  /// Reference column. The others have the default one.
+  final Map<String, int> pillColors;
+
   /// For example `Quantité × Prix`. Empty for types other than
   /// [ColumnType.formula].
   final String formula;
@@ -155,6 +161,7 @@ final class ColumnDef {
     QuantityUnit? quantityUnit,
     CellStyle? style,
     List<String>? options,
+    Map<String, int>? pillColors,
     String? formula,
     String? groupCalc,
     Map<int, String>? calcCells,
@@ -170,6 +177,7 @@ final class ColumnDef {
     quantityUnit: quantityUnit ?? this.quantityUnit,
     style: style ?? this.style,
     options: options ?? this.options,
+    pillColors: pillColors ?? this.pillColors,
     formula: formula ?? this.formula,
     groupCalc: groupCalc ?? this.groupCalc,
     calcCells: calcCells ?? this.calcCells,
@@ -192,7 +200,8 @@ final class ColumnDef {
       other.groupCalc == groupCalc &&
       other.constraints == constraints &&
       const MapEquality<int, String>().equals(other.calcCells, calcCells) &&
-      const ListEquality<String>().equals(other.options, options);
+      const ListEquality<String>().equals(other.options, options) &&
+      const MapEquality<String, int>().equals(other.pillColors, pillColors);
 
   @override
   int get hashCode => Object.hash(
@@ -210,6 +219,7 @@ final class ColumnDef {
     constraints,
     const MapEquality<int, String>().hash(calcCells),
     const ListEquality<String>().hash(options),
+    const MapEquality<String, int>().hash(pillColors),
   );
 
   @override

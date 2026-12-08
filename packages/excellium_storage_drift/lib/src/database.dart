@@ -43,6 +43,9 @@ class ColumnRecords extends Table {
   /// Defined categories, in JSON; `null` without any.
   TextColumn get options => text().nullable()();
 
+  /// In JSON (category or row id → 32-bit ARGB); `null` without any.
+  TextColumn get pillColors => text().nullable()();
+
   /// `null` without a formula, or if it is not a Formula column.
   TextColumn get formula => text().nullable()();
 
@@ -209,8 +212,10 @@ class ExcelliumDatabase extends _$ExcelliumDatabase {
   /// Version 8: an index on the rows of each sheet, in order.
   ///
   /// Version 9: constraints of the columns.
+  ///
+  /// Version 10: colors of the pills of the columns.
   @override
-  int get schemaVersion => 9;
+  int get schemaVersion => 10;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -260,6 +265,9 @@ class ExcelliumDatabase extends _$ExcelliumDatabase {
       }
       if (from < 9) {
         await m.addColumn(columnRecords, columnRecords.constraints);
+      }
+      if (from < 10) {
+        await m.addColumn(columnRecords, columnRecords.pillColors);
       }
     },
     beforeOpen: (details) async {

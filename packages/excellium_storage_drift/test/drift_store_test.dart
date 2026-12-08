@@ -69,4 +69,24 @@ void main() {
       expect(await storedAs('pas du JSON'), ColumnConstraints.none);
     });
   });
+
+  test('une couleur de puce illisible est laissée de côté, pas les '
+      'autres', () async {
+    final raw = sqlite3.openInMemory();
+    final store = DriftStore(NativeDatabase.opened(raw));
+    addTearDown(store.close);
+    final sheet = await store.sheets.createSheet(name: 'Tâches');
+    await store.columns.addColumn(sheet.id, name: 'Statut');
+
+    Future<Map<String, int>> storedAs(String json) async {
+      raw.execute('UPDATE columns SET pill_colors = ?', [json]);
+      return (await store.columns.getColumns(sheet.id)).single.pillColors;
+    }
+
+    expect(await storedAs('{"Rouge":"rouge","Vert":4291422927}'), {
+      'Vert': 0xFFC9EACF,
+    });
+    expect(await storedAs('["Vert"]'), isEmpty);
+    expect(await storedAs('pas du JSON'), isEmpty);
+  });
 }

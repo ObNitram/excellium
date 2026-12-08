@@ -110,6 +110,21 @@ const List<List<NamedColor>> fillColorTones = [
 /// Two lines of swatches.
 const _mostCustomColors = 20;
 
+/// [colors] that [palette] lacks, once each, in their order.
+List<int> colorsMissingFrom(
+  List<List<NamedColor>> palette,
+  Iterable<int> colors,
+) {
+  final inPalette = {
+    for (final tone in palette)
+      for (final color in tone) color.value,
+  };
+  return {
+    for (final color in colors)
+      if (!inPalette.contains(color)) color,
+  }.toList();
+}
+
 /// The colors that [colorOf] finds in the styles of the sheet and that
 /// [palette] lacks, those the user made: they are offered again. In the order
 /// of the columns, then of the rows.
@@ -119,20 +134,14 @@ List<int> _customColorsOfSheet(
   List<List<NamedColor>> palette,
   int? Function(CellStyle style) colorOf,
 ) {
-  final inPalette = {
-    for (final tone in palette)
-      for (final color in tone) color.value,
-  };
   final columns =
       ref.watch(columnsProvider(sheetId)).value ?? const <ColumnDef>[];
   final rows = ref.watch(rowsProvider(sheetId)).value ?? const <SheetRow>[];
-  final found = <int>{};
+  final used = <int>{};
   void collect(CellStyle style) {
     final color = colorOf(style);
     // 0 means back to the default color, or no fill.
-    if (color != null && color != 0 && !inPalette.contains(color)) {
-      found.add(color);
-    }
+    if (color != null && color != 0) used.add(color);
   }
 
   for (final column in columns) {
@@ -140,9 +149,8 @@ List<int> _customColorsOfSheet(
   }
   for (final row in rows) {
     row.styles.values.forEach(collect);
-    if (found.length >= _mostCustomColors) break;
   }
-  return found.take(_mostCustomColors).toList();
+  return colorsMissingFrom(palette, used).take(_mostCustomColors).toList();
 }
 
 final customTextColorsProvider = Provider.family<List<int>, SheetId>(
@@ -191,12 +199,6 @@ class ColorButton extends StatelessWidget {
   /// Receives `null` to go back to the default color.
   final ValueChanged<int?> onPicked;
 
-  /// Ten swatches of 20 px a line, 4 px apart, and the margins.
-  static const double _panelWidth = 268;
-
-  static const _swatchSize = Size(20, 20);
-  static const double _swatchGap = 4;
-
   @override
   Widget build(BuildContext context) {
     final title = fill ? 'Couleur de remplissage' : 'Couleur du texte';
@@ -214,7 +216,7 @@ class ColorButton extends StatelessWidget {
       ),
     );
     return Popover(
-      width: _panelWidth,
+      width: ColorChoices.width,
       anchorBuilder: (context, toggle, _) => IconBtn(
         tooltip: title,
         onPressed: toggle,
@@ -233,135 +235,159 @@ class ColorButton extends StatelessWidget {
           ],
         ),
       ),
-      panelBuilder: (context, close) {
-        void pick(int? color) {
-          onPicked(color);
-          close();
-        }
-
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            PanelTitle(title),
-            PanelItem(
-              label: fill ? 'Aucun remplissage' : 'Couleur par défaut',
-              selected: current == null,
-              onTap: () => pick(null),
-            ),
-            _palette(pick),
-            _customColors(pick),
-            _customColorItem(pick),
-          ],
-        );
-      },
+      panelBuilder: (context, close) => Consumer(
+        builder: (context, ref, _) => ColorChoices(
+          title: title,
+          defaultLabel: fill ? 'Aucun remplissage' : 'Couleur par défaut',
+          palette: fill ? fillColorTones : textColorTones,
+          customColors: ref.watch(
+            fill
+                ? customFillColorsProvider(sheetId)
+                : customTextColorsProvider(sheetId),
+          ),
+          current: current,
+          customColorToStartFrom: fill
+              ? _customFillColorToStartFrom
+              : _customTextColorToStartFrom,
+          onPicked: (color) {
+            onPicked(color);
+            close();
+          },
+        ),
+      ),
     );
   }
-
-  Widget _palette(ValueChanged<int> pick) => Padding(
-    padding: const EdgeInsets.fromLTRB(10, 6, 10, 6),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      spacing: _swatchGap,
-      children: [
-        for (final tone in fill ? fillColorTones : textColorTones)
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            spacing: _swatchGap,
-            children: [
-              for (final color in tone)
-                _Swatch(
-                  color: color,
-                  size: _swatchSize,
-                  selected: current == color.value,
-                  onTap: () => pick(color.value),
-                ),
-            ],
-          ),
-      ],
-    ),
-  );
-
-  /// Those made in the sheet; nothing when there are none.
-  Widget _customColors(ValueChanged<int> pick) => Consumer(
-    builder: (context, ref, _) {
-      final customColors = ref.watch(
-        fill
-            ? customFillColorsProvider(sheetId)
-            : customTextColorsProvider(sheetId),
-      );
-      if (customColors.isEmpty) return const SizedBox.shrink();
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const PanelTitle('Personnalisées'),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(10, 0, 10, 6),
-            child: Wrap(
-              spacing: _swatchGap,
-              runSpacing: _swatchGap,
-              children: [
-                for (final color in customColors)
-                  _Swatch(
-                    color: (value: color, name: '#${hexCodeOf(color)}'),
-                    size: _swatchSize,
-                    selected: current == color,
-                    onTap: () => pick(color),
-                  ),
-              ],
-            ),
-          ),
-        ],
-      );
-    },
-  );
-
-  Widget _customColorItem(ValueChanged<int> pick) => Popover(
-    width: _panelWidth,
-    opensBesideEnclosingPanel: true,
-    anchorBuilder: (context, toggle, isOpen) => PanelItem(
-      key: Key(fill ? 'custom-fill-color' : 'custom-text-color'),
-      icon: AppIcons.plus,
-      label: 'Couleur personnalisée',
-      trailing: AppIcon(
-        AppIcons.chevronRight,
-        size: 10,
-        color: isOpen ? AppColors.accent : AppColors.textMuted,
-      ),
-      onTap: toggle,
-    ),
-    // Applying the color ends the choice: both panels close.
-    panelBuilder: (context, _) => CustomColorPanel(
-      title: 'Couleur personnalisée',
-      initialColor:
-          current ??
-          (fill ? _customFillColorToStartFrom : _customTextColorToStartFrom),
-      onApplied: pick,
-    ),
-  );
 }
 
 /// Saturated enough for the square to show a hue to start from.
 const _customTextColorToStartFrom = 0xFF3D4FD6;
 const _customFillColorToStartFrom = 0xFFC0C8FF;
 
+/// The content of a panel that picks a color: the default one, the [palette],
+/// the [customColors] the user made, and the making of a new one.
+class ColorChoices extends StatelessWidget {
+  const ColorChoices({
+    super.key,
+    required this.title,
+    required this.defaultLabel,
+    required this.palette,
+    required this.customColors,
+    required this.current,
+    required this.customColorToStartFrom,
+    required this.onPicked,
+  });
+
+  /// Of the panel: ten swatches of 20 px a line, 4 px apart, and the margins.
+  static const double width = 268;
+
+  final String title;
+  final String defaultLabel;
+
+  /// One line per tone.
+  final List<List<NamedColor>> palette;
+
+  /// Those the [palette] lacks, shown under it when there are any.
+  final List<int> customColors;
+
+  /// `null` means the default color.
+  final int? current;
+
+  /// Shown by the panel that makes a new color when there is no [current]
+  /// color.
+  final int customColorToStartFrom;
+
+  /// Receives `null` for the default color.
+  final ValueChanged<int?> onPicked;
+
+  static const double _swatchGap = 4;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      PanelTitle(title),
+      PanelItem(
+        label: defaultLabel,
+        selected: current == null,
+        onTap: () => onPicked(null),
+      ),
+      Padding(
+        padding: const EdgeInsets.fromLTRB(10, 6, 10, 6),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          spacing: _swatchGap,
+          children: [
+            for (final tone in palette)
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                spacing: _swatchGap,
+                children: [for (final color in tone) _swatch(color)],
+              ),
+          ],
+        ),
+      ),
+      if (customColors.isNotEmpty) ...[
+        const PanelTitle('Personnalisées'),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(10, 0, 10, 6),
+          child: Wrap(
+            spacing: _swatchGap,
+            runSpacing: _swatchGap,
+            children: [
+              for (final color in customColors)
+                _swatch((value: color, name: '#${hexCodeOf(color)}')),
+            ],
+          ),
+        ),
+      ],
+      Popover(
+        width: width,
+        opensBesideEnclosingPanel: true,
+        anchorBuilder: (context, toggle, isOpen) => PanelItem(
+          key: const Key('custom-color'),
+          icon: AppIcons.plus,
+          label: 'Couleur personnalisée',
+          trailing: AppIcon(
+            AppIcons.chevronRight,
+            size: 10,
+            color: isOpen ? AppColors.accent : AppColors.textMuted,
+          ),
+          onTap: toggle,
+        ),
+        // Applying the color ends the choice: both panels close.
+        panelBuilder: (context, _) => CustomColorPanel(
+          title: 'Couleur personnalisée',
+          initialColor: current ?? customColorToStartFrom,
+          onApplied: onPicked,
+        ),
+      ),
+    ],
+  );
+
+  Widget _swatch(NamedColor color) => _Swatch(
+    color: color,
+    selected: current == color.value,
+    onTap: () => onPicked(color.value),
+  );
+}
+
 class _Swatch extends StatelessWidget {
   const _Swatch({
     required this.color,
-    required this.size,
     required this.selected,
     required this.onTap,
   });
 
   final NamedColor color;
-  final Size size;
   final bool selected;
   final VoidCallback onTap;
 
+  static const double size = 20;
+
   @override
   Widget build(BuildContext context) {
-    final radius = BorderRadius.circular(size.height < 24 ? 4 : 6);
+    final radius = BorderRadius.circular(4);
     return Tooltip(
       message: color.name,
       child: Semantics(
@@ -373,8 +399,8 @@ class _Swatch extends StatelessWidget {
           onTap: onTap,
           borderRadius: radius,
           child: Container(
-            width: size.width,
-            height: size.height,
+            width: size,
+            height: size,
             decoration: BoxDecoration(
               color: Color(color.value),
               borderRadius: radius,
@@ -386,8 +412,8 @@ class _Swatch extends StatelessWidget {
             child: selected
                 ? AppIcon(
                     AppIcons.check,
-                    size: size.height < 24 ? 12 : 14,
-                    color: _checkColorOn(Color(color.value)),
+                    size: 12,
+                    color: textColorOn(Color(color.value)),
                   )
                 : null,
           ),
@@ -395,15 +421,4 @@ class _Swatch extends StatelessWidget {
       ),
     );
   }
-}
-
-/// White or the color of the text, whichever contrasts more with [background].
-Color _checkColorOn(Color background) {
-  final luminance = background.computeLuminance();
-  final contrastWithWhite = 1.05 / (luminance + 0.05);
-  final contrastWithText =
-      (luminance + 0.05) / (AppColors.text.computeLuminance() + 0.05);
-  return contrastWithWhite > contrastWithText
-      ? AppColors.surface
-      : AppColors.text;
 }

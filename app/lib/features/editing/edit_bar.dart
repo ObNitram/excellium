@@ -23,6 +23,7 @@ import '../constraints/column_constraints_button.dart';
 import '../constraints/constraint_mark.dart';
 import '../constraints/constraint_text.dart';
 import '../grid/grid_providers.dart';
+import '../styling/pill_color_item.dart';
 import 'calc_editor.dart';
 import 'cell_input_error_text.dart';
 import 'cell_entry.dart';
@@ -544,7 +545,7 @@ class _EditBarState extends ConsumerState<EditBar> {
         for (final category in all)
           _CategoryToggle(
             key: Key('category-$category'),
-            columnId: column.id,
+            column: column,
             label: category,
             categories: all,
             selected: current.contains(category),
@@ -775,7 +776,7 @@ class _Line extends StatelessWidget {
 class _CategoryToggle extends StatefulWidget {
   const _CategoryToggle({
     super.key,
-    required this.columnId,
+    required this.column,
     required this.label,
     required this.categories,
     required this.selected,
@@ -785,7 +786,7 @@ class _CategoryToggle extends StatefulWidget {
     required this.onDelete,
   });
 
-  final ColumnId columnId;
+  final ColumnDef column;
   final String label;
 
   /// Every category of the column, in their order.
@@ -841,7 +842,7 @@ class _CategoryToggleState extends State<_CategoryToggle> {
     final index = _index;
     return DragTarget<CategoryDrag>(
       onWillAcceptWithDetails: (details) =>
-          details.data.columnId == widget.columnId &&
+          details.data.columnId == widget.column.id &&
           details.data.category != label,
       onAcceptWithDetails: (details) =>
           widget.onMove(details.data.category, index),
@@ -868,7 +869,7 @@ class _CategoryToggleState extends State<_CategoryToggle> {
               ),
             ),
             Draggable<CategoryDrag>(
-              data: CategoryDrag(widget.columnId, label),
+              data: CategoryDrag(widget.column.id, label),
               feedback: Material(
                 elevation: 4,
                 borderRadius: BorderRadius.circular(_radius),
@@ -898,7 +899,13 @@ class _CategoryToggleState extends State<_CategoryToggle> {
   /// The [floating] pill follows the pointer during a drag.
   Widget _pill({required bool floating}) {
     final selected = widget.selected;
-    final color = selected ? AppColors.accent : AppColors.text;
+    final pillColor = widget.column.pillColors[widget.label];
+    final background = pillColor != null
+        ? Color(pillColor)
+        : (selected ? AppColors.accentTint : AppColors.surface);
+    final color = pillColor != null
+        ? textColorOn(background)
+        : (selected ? AppColors.accent : AppColors.text);
     final content = Container(
       height: AppSizes.smallControl,
       padding: EdgeInsets.only(left: selected ? 8 : 12, right: 12),
@@ -924,7 +931,7 @@ class _CategoryToggleState extends State<_CategoryToggle> {
       button: true,
       selected: selected,
       child: Material(
-        color: selected ? AppColors.accentTint : AppColors.surface,
+        color: background,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(_radius),
           side: BorderSide(
@@ -960,6 +967,7 @@ class _CategoryToggleState extends State<_CategoryToggle> {
           label: 'Renommer',
           onTap: closingFirst(() => setState(() => _renaming = true)),
         ),
+        PillColorItem(column: widget.column, pillKey: label, closeMenu: close),
         PanelItem(
           icon: AppIcons.moveLeft,
           label: 'Déplacer vers la gauche',
