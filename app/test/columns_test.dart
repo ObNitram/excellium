@@ -1,6 +1,7 @@
 import 'package:excellium_app/app/theme.dart';
 import 'package:excellium_app/features/columns/column_header.dart';
 import 'package:excellium_app/features/grid/cell_view.dart';
+import 'package:excellium_app/features/grid/grid_providers.dart';
 import 'package:excellium_app/features/styling/style_bar.dart';
 import 'package:excellium_app/features/views/view_providers.dart';
 import 'package:excellium_app/shared/controls.dart';
@@ -905,7 +906,9 @@ void main() {
     });
 
     testWidgets('triées, les lignes ne se déplacent pas : leur ordre est '
-        'celui du tri', (tester) async {
+        'celui du tri, ce qu\'un message dit, avec de quoi retirer le tri', (
+      tester,
+    ) async {
       await openTasks(tester);
       container
           .read(viewSpecProvider(book.tasks.id).notifier)
@@ -915,6 +918,39 @@ void main() {
       expect(find.byType(Draggable<GridRowDrag>), findsNothing);
       await dragRow(tester, 1, 3);
       expect(await titles(), ['Maquette', 'Import CSV', 'Atelier client']);
+      expect(
+        find.text(
+          'Les lignes sont triées par « Budget » : retirez le tri pour les '
+          'déplacer.',
+        ),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.text('Retirer le tri'));
+      await tester.pumpAndSettle();
+      expect(
+        container.read(viewSpecProvider(book.tasks.id)).query.sort,
+        isNull,
+      );
+      await dragRow(tester, 1, 3);
+      expect(await titles(), ['Import CSV', 'Atelier client', 'Maquette']);
+    });
+
+    testWidgets('un clic sur le numéro d\'une ligne triée la sélectionne, sans '
+        'message', (tester) async {
+      await openTasks(tester);
+      container
+          .read(viewSpecProvider(book.tasks.id).notifier)
+          .toggleSort((await book.column('Budget')).id, ascending: true);
+      await tester.pumpAndSettle();
+
+      await tester.tap(rowNumber(2));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(SnackBar), findsNothing);
+      expect(container.read(selectionProvider)?.wholeRowIds, {
+        (await book.rows())[1].id,
+      });
     });
 
     testWidgets('regroupées, une ligne se déplace dans son groupe, pas vers '

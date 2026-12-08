@@ -138,8 +138,9 @@ class _SheetGridState extends ConsumerState<SheetGrid> {
     final sortColumnId = ref.watch(
       viewSpecProvider(sheet.id).select((spec) => spec.query.sort?.columnId),
     );
-    // The order of sorted rows is that of the sort: they do not move.
-    final rowsMove = !allColumns.any((column) => column.id == sortColumnId);
+    final sortColumn = allColumns
+        .where((column) => column.id == sortColumnId)
+        .firstOrNull;
     final selection = ref.watch(selectionProvider);
     final columnPreview = ref.watch(columnResizeProvider);
     final rowPreview = ref.watch(rowResizeProvider);
@@ -466,7 +467,7 @@ class _SheetGridState extends ConsumerState<SheetGrid> {
               _RowNumber(
                 row: row,
                 height: height,
-                movable: rowsMove,
+                sortColumn: sortColumn,
                 groupKey: group?.key,
                 active:
                     rowInRange ||
@@ -680,12 +681,13 @@ class _Corner extends StatelessWidget {
 /// - right click: opens the menu of the row, or of the selected rows if it is
 ///   one of them;
 /// - bottom edge: sets the row height (double-click: default height);
-/// - drag: moves the row, which takes the place of the one it is dropped on.
+/// - drag: moves the row, which takes the place of the one it is dropped on;
+///   in a sorted view, a message says why it does not move.
 class _RowNumber extends ConsumerStatefulWidget {
   const _RowNumber({
     required this.row,
     required this.height,
-    required this.movable,
+    required this.sortColumn,
     required this.groupKey,
     required this.active,
     required this.selected,
@@ -697,8 +699,9 @@ class _RowNumber extends ConsumerStatefulWidget {
   final SheetRow row;
   final double height;
 
-  /// `false` while the view sorts the rows.
-  final bool movable;
+  /// The column the view sorts the rows by: the order of the rows is then
+  /// that of the sort, and they do not move.
+  final ColumnDef? sortColumn;
 
   /// That of the group the row is shown in; `null` without groups. A row only
   /// moves within its group: elsewhere, its value would bring it back to its
@@ -766,7 +769,13 @@ class _RowNumberState extends ConsumerState<_RowNumber> {
         ),
       ),
     );
-    if (widget.movable) {
+    final sortColumn = widget.sortColumn;
+    if (sortColumn != null) {
+      selectableNumber = GestureDetector(
+        onVerticalDragStart: (_) => _explainWhySortedRowsDoNotMove(sortColumn),
+        child: selectableNumber,
+      );
+    } else {
       selectableNumber = Draggable<GridRowDrag>(
         data: GridRowDrag(
           row.id,
@@ -785,7 +794,7 @@ class _RowNumberState extends ConsumerState<_RowNumber> {
     }
     return DragTarget<GridRowDrag>(
       onWillAcceptWithDetails: (details) =>
-          widget.movable &&
+          widget.sortColumn == null &&
           details.data.id != row.id &&
           details.data.groupKey == widget.groupKey,
       onAcceptWithDetails: (details) => ref
@@ -817,6 +826,28 @@ class _RowNumberState extends ConsumerState<_RowNumber> {
         );
       },
     );
+  }
+
+  void _explainWhySortedRowsDoNotMove(ColumnDef sortColumn) {
+    final view = ref.read(viewSpecProvider(widget.row.sheetId).notifier);
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          behavior: SnackBarBehavior.floating,
+          width: 520,
+          // Without it, the action would keep the message until it is used.
+          persist: false,
+          content: Text(
+            'Les lignes sont triées par « ${sortColumn.label} » : retirez le '
+            'tri pour les déplacer.',
+          ),
+          action: SnackBarAction(
+            label: 'Retirer le tri',
+            onPressed: view.clearSort,
+          ),
+        ),
+      );
   }
 
   /// The label of the dragged row follows the pointer beside the row numbers,
