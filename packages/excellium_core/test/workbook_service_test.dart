@@ -151,6 +151,144 @@ void main() {
       });
     });
 
+    group('déplacer plusieurs lignes', () {
+      late Sheet sheet;
+      late List<RowId> ids;
+
+      Future<List<RowId>> order() async => [
+        for (final row in await store.rows.getRows(sheet.id)) row.id,
+      ];
+
+      setUp(() async {
+        sheet = await service.createSheet(columnCount: 1, rowCount: 6);
+        ids = [for (final row in await store.rows.getRows(sheet.id)) row.id];
+      });
+
+      test('vers le bas, elles prennent ensemble la place de la ligne visée, '
+          'dans l\'ordre de la feuille', () async {
+        await service.moveRows(
+          sheet.id,
+          {ids[2], ids[1]},
+          grabbed: ids[1],
+          target: ids[4],
+        );
+
+        expect(await order(), [ids[0], ids[3], ids[4], ids[1], ids[2], ids[5]]);
+      });
+
+      test('vers le haut aussi', () async {
+        await service.moveRows(
+          sheet.id,
+          {ids[3], ids[4]},
+          grabbed: ids[4],
+          target: ids[1],
+        );
+
+        expect(await order(), [ids[0], ids[3], ids[4], ids[1], ids[2], ids[5]]);
+      });
+
+      test('éparses, elles se rassemblent du côté de la ligne visée où va '
+          'celle qui est glissée', () async {
+        await service.moveRows(
+          sheet.id,
+          {ids[1], ids[4]},
+          grabbed: ids[1],
+          target: ids[2],
+        );
+        expect(await order(), [ids[0], ids[2], ids[1], ids[4], ids[3], ids[5]]);
+
+        await service.undo();
+        await service.moveRows(
+          sheet.id,
+          {ids[1], ids[4]},
+          grabbed: ids[4],
+          target: ids[2],
+        );
+        expect(await order(), [ids[0], ids[1], ids[4], ids[2], ids[3], ids[5]]);
+      });
+
+      test('s\'annulent d\'un coup, sous leur nom', () async {
+        await service.moveRows(
+          sheet.id,
+          {ids[0], ids[1]},
+          grabbed: ids[0],
+          target: ids[5],
+        );
+
+        expect(service.history.done.last.label, 'Déplacement de 2 lignes');
+        expect(await service.undo(), isTrue);
+        expect(await order(), ids);
+      });
+
+      test('déposées sur l\'une d\'elles, rien ne change ni n\'entre dans '
+          'l\'historique', () async {
+        final entries = service.history.done.length;
+
+        await service.moveRows(
+          sheet.id,
+          {ids[1], ids[3]},
+          grabbed: ids[1],
+          target: ids[3],
+        );
+
+        expect(await order(), ids);
+        expect(service.history.done, hasLength(entries));
+      });
+    });
+
+    group('déplacer plusieurs colonnes', () {
+      late Sheet sheet;
+
+      Future<List<String>> names() async => [
+        for (final column in await store.columns.getColumns(sheet.id))
+          column.name,
+      ];
+
+      setUp(() async {
+        sheet = await service.createSheet(columnCount: 0, rowCount: 1);
+        for (final name in ['A', 'B', 'C', 'D', 'E']) {
+          await store.columns.addColumn(sheet.id, name: name);
+        }
+      });
+
+      Future<ColumnId> idOf(String name) async =>
+          (await store.columns.getColumns(sheet.id))
+              .firstWhere((column) => column.name == name)
+              .id;
+
+      test('elles prennent ensemble la place de la colonne visée, avec leurs '
+          'cellules, et s\'annulent d\'un coup', () async {
+        final row = (await store.rows.getRows(sheet.id)).single;
+        await store.rows.setCell(row.id, await idOf('B'), const TextValue('b'));
+
+        await service.moveColumns(
+          sheet.id,
+          {await idOf('A'), await idOf('B')},
+          grabbed: await idOf('A'),
+          target: await idOf('D'),
+        );
+
+        expect(await names(), ['C', 'D', 'A', 'B', 'E']);
+        final saved = (await store.rows.getRows(sheet.id)).single;
+        expect(saved[await idOf('B')], const TextValue('b'));
+        expect(service.history.done.last.label, 'Déplacement de 2 colonnes');
+        expect(await service.undo(), isTrue);
+        expect(await names(), ['A', 'B', 'C', 'D', 'E']);
+      });
+
+      test('une seule garde le nom du déplacement d\'une colonne', () async {
+        await service.moveColumns(
+          sheet.id,
+          {await idOf('E')},
+          grabbed: await idOf('E'),
+          target: await idOf('A'),
+        );
+
+        expect(await names(), ['E', 'A', 'B', 'C', 'D']);
+        expect(service.history.done.last.label, 'Déplacement d\'une colonne');
+      });
+    });
+
     test('déplace une feuille', () async {
       await service.createSheet(name: 'A');
       await service.createSheet(name: 'B');

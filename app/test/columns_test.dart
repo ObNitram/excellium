@@ -750,6 +750,40 @@ void main() {
       expect(names.take(3), ['Tâche', 'Statut', 'Budget']);
     });
 
+    testWidgets('les colonnes sélectionnées se déplacent ensemble', (
+      tester,
+    ) async {
+      await openTasks(tester);
+      await tester.tap(find.text('Tâche'));
+      await tester.pumpAndSettle();
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.tap(find.text('Budget'));
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.pumpAndSettle();
+
+      final from = tester.getCenter(find.text('Tâche'));
+      final to = tester.getCenter(find.text('Statut'));
+      final gesture = await tester.startGesture(from);
+      await tester.pump(const Duration(milliseconds: 50));
+      await gesture.moveTo(Offset.lerp(from, to, 0.5)!);
+      await tester.pump(const Duration(milliseconds: 50));
+      await gesture.moveTo(to);
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(
+        find.descendant(
+          of: find.byType(HeaderDragFeedback),
+          matching: find.text('2 colonnes'),
+        ),
+        findsOneWidget,
+      );
+      await gesture.up();
+      await tester.pumpAndSettle();
+
+      final names = [for (final c in await book.columns()) c.name];
+      expect(names.take(3), ['Statut', 'Tâche', 'Budget']);
+      expect(await book.cell(0, 'Tâche'), const TextValue('Maquette'));
+    });
+
     testWidgets('glisser un onglet sur un autre le déplace', (tester) async {
       await pumpApp(tester, book.store);
 
@@ -952,6 +986,129 @@ void main() {
       expect(container.read(selectionProvider)?.wholeRowIds, {
         (await book.rows())[1].id,
       });
+    });
+
+    Future<void> clickWhileHolding(
+      WidgetTester tester,
+      Finder target,
+      LogicalKeyboardKey key,
+    ) async {
+      await tester.sendKeyDownEvent(key);
+      await tester.tap(target);
+      await tester.sendKeyUpEvent(key);
+      await tester.pumpAndSettle();
+    }
+
+    Finder dragLabel(String text) => find.descendant(
+      of: find.byType(HeaderDragFeedback),
+      matching: find.text(text),
+    );
+
+    testWidgets('les lignes sélectionnées se déplacent ensemble, restent '
+        'sélectionnées, et Ctrl+Z les remet d\'un coup', (tester) async {
+      await openTasks(tester);
+      await tester.tap(rowNumber(1));
+      await tester.pumpAndSettle();
+      await clickWhileHolding(
+        tester,
+        rowNumber(2),
+        LogicalKeyboardKey.shiftLeft,
+      );
+      final selectedIds = container.read(selectionProvider)!.wholeRowIds;
+
+      final gesture = await holdRow(tester, 1, 3);
+      expect(dragLabel('2 lignes'), findsOneWidget);
+      expect(dropMarkerOn(tester, 3), (top: false, bottom: true));
+      await gesture.up();
+      await tester.pumpAndSettle();
+
+      expect(await titles(), ['Atelier client', 'Maquette', 'Import CSV']);
+      expect(container.read(selectionProvider)!.wholeRowIds, selectedIds);
+
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyZ);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pumpAndSettle();
+      expect(await titles(), ['Maquette', 'Import CSV', 'Atelier client']);
+    });
+
+    testWidgets('une ligne hors de la sélection se déplace seule', (
+      tester,
+    ) async {
+      await openTasks(tester);
+      await tester.tap(rowNumber(1));
+      await tester.pumpAndSettle();
+      await clickWhileHolding(
+        tester,
+        rowNumber(2),
+        LogicalKeyboardKey.shiftLeft,
+      );
+
+      final gesture = await holdRow(tester, 3, 1);
+      expect(dragLabel('Ligne 3'), findsOneWidget);
+      await gesture.up();
+      await tester.pumpAndSettle();
+
+      expect(await titles(), ['Atelier client', 'Maquette', 'Import CSV']);
+    });
+
+    testWidgets('déposées sur l\'une d\'elles, les lignes sélectionnées ne '
+        'bougent pas', (tester) async {
+      await openTasks(tester);
+      await tester.tap(rowNumber(1));
+      await tester.pumpAndSettle();
+      await clickWhileHolding(
+        tester,
+        rowNumber(3),
+        LogicalKeyboardKey.controlLeft,
+      );
+
+      final gesture = await holdRow(tester, 1, 3);
+      expect(dropMarkerOn(tester, 3), (top: false, bottom: false));
+      await gesture.up();
+      await tester.pumpAndSettle();
+
+      expect(await titles(), ['Maquette', 'Import CSV', 'Atelier client']);
+    });
+
+    testWidgets('regroupées, seules les lignes sélectionnées du groupe de '
+        'celle glissée se déplacent', (tester) async {
+      final added = await book.service.addRow(book.tasks.id);
+      await book.service.setValue(
+        added,
+        await book.column('Tâche'),
+        const TextValue('Revue'),
+      );
+      await book.service.setValue(
+        added,
+        await book.column('Statut'),
+        CategoryValue.single('En cours'),
+      );
+      await openTasks(tester);
+      container
+          .read(viewSpecProvider(book.tasks.id).notifier)
+          .setGroupBy((await book.column('Statut')).id);
+      await tester.pumpAndSettle();
+      // Import CSV is "À faire", Revue "En cours", as Maquette.
+      await tester.tap(rowNumber(2));
+      await tester.pumpAndSettle();
+      await clickWhileHolding(
+        tester,
+        rowNumber(4),
+        LogicalKeyboardKey.controlLeft,
+      );
+
+      final gesture = await holdRow(tester, 4, 1);
+      expect(dragLabel('Ligne 4'), findsOneWidget);
+      await gesture.up();
+      await tester.pumpAndSettle();
+
+      expect(await titles(), [
+        'Revue',
+        'Maquette',
+        'Import CSV',
+        'Atelier client',
+      ]);
     });
 
     testWidgets('regroupées, une ligne se déplace dans son groupe, pas vers '
