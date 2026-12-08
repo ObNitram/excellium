@@ -45,9 +45,10 @@ lib/
                        la case, sélection, lignes de groupe, volet des cases
                        de calcul
     columns/           en-tête de colonne, menu, filtre, renommage
-    constraints/       panneau des contraintes d'une colonne, marque des
-                       cellules en défaut, compteur de la barre de titre,
-                       textes des refus
+    constraints/       panneau des contraintes d'une colonne et son bouton
+                       dans la barre d'édition, marque des cellules en
+                       défaut, compteur de la barre de titre, textes des
+                       refus
     styling/           barre de style
     editing/           saisie de la cellule sélectionnée, barre d'édition,
                        choix d'une ligne référencée, éditeurs de formule et
@@ -502,7 +503,7 @@ Les unités sont décrites dans `excellium_core` (`model/quantity_unit.dart`) : 
 
 ## Contraintes
 
-Une colonne peut imposer des règles à ses valeurs (`ColumnDef.constraints`). Elles se règlent dans son menu, « Contraintes », qui ouvre un panneau à côté du menu ; chaque changement est enregistré aussitôt et s'annule par Ctrl+Z.
+Une colonne peut imposer des règles à ses valeurs (`ColumnDef.constraints`). Elles se règlent dans son menu, « Contraintes », qui ouvre un panneau à côté du menu, ou par le bouton des contraintes (un bouclier) de la barre d'édition, à droite du choix du type, qui ouvre le même panneau pour la colonne de la cellule ou de la colonne sélectionnée, sans perdre ce qui est en train d'être tapé ; ce bouton est bleu quand la colonne a des contraintes, et son infobulle les compte. Une colonne Formule n'a pas ce bouton. Dans une fenêtre étroite, le nom de la colonne lui laisse la place. Chaque changement est enregistré aussitôt et s'annule par Ctrl+Z.
 
 - **Obligatoire** : la cellule ne reste pas vide. Une ligne entièrement vide n'est pas encore remplie : elle n'est pas concernée, pour que les lignes vierges d'une feuille ne soient pas toutes signalées.
 - **Unique** : deux lignes n'ont pas la même valeur ; deux textes qui ne diffèrent que par leurs majuscules, ou par des espaces au début ou à la fin, sont la même valeur. Pas pour une colonne Booléen.
