@@ -88,6 +88,69 @@ void main() {
       expect(await store.columns.getColumns(sheet.id), before);
     });
 
+    group('déplacer une ligne', () {
+      late Sheet sheet;
+      late List<SheetRow> rows;
+
+      Future<List<RowId>> order() async => [
+        for (final row in await store.rows.getRows(sheet.id)) row.id,
+      ];
+
+      setUp(() async {
+        sheet = await service.createSheet(columnCount: 1, rowCount: 4);
+        rows = await store.rows.getRows(sheet.id);
+      });
+
+      test('vers le bas, elle prend la place de la ligne visée', () async {
+        await service.moveRow(sheet.id, rows[0].id, rows[2].id);
+
+        expect(await order(), [rows[1].id, rows[2].id, rows[0].id, rows[3].id]);
+      });
+
+      test('vers le haut, elle prend la place de la ligne visée', () async {
+        await service.moveRow(sheet.id, rows[3].id, rows[1].id);
+
+        expect(await order(), [rows[0].id, rows[3].id, rows[1].id, rows[2].id]);
+      });
+
+      test('déposée sur sa voisine, elle échange sa place avec elle', () async {
+        await service.moveRow(sheet.id, rows[1].id, rows[2].id);
+
+        expect(await order(), [rows[0].id, rows[2].id, rows[1].id, rows[3].id]);
+      });
+
+      test('ses cellules la suivent', () async {
+        final column = (await store.columns.getColumns(sheet.id)).single;
+        await store.rows.setCell(rows[0].id, column.id, const TextValue('a'));
+
+        await service.moveRow(sheet.id, rows[0].id, rows[3].id);
+
+        final moved = (await store.rows.getRows(sheet.id)).last;
+        expect(moved.id, rows[0].id);
+        expect(moved[column.id], const TextValue('a'));
+      });
+
+      test('s\'annule d\'un coup, sous son nom', () async {
+        await service.moveRow(sheet.id, rows[0].id, rows[3].id);
+
+        expect(service.history.done.last.label, 'Déplacement d\'une ligne');
+        expect(await service.undo(), isTrue);
+        expect(await order(), [for (final row in rows) row.id]);
+      });
+
+      test('sur elle-même ou vers une ligne inconnue, rien ne change ni '
+          'n\'entre dans l\'historique', () async {
+        final entries = service.history.done.length;
+
+        await service.moveRow(sheet.id, rows[1].id, rows[1].id);
+        await service.moveRow(sheet.id, rows[1].id, const RowId('inconnue'));
+        await service.moveRow(sheet.id, const RowId('inconnue'), rows[1].id);
+
+        expect(await order(), [for (final row in rows) row.id]);
+        expect(service.history.done, hasLength(entries));
+      });
+    });
+
     test('déplace une feuille', () async {
       await service.createSheet(name: 'A');
       await service.createSheet(name: 'B');

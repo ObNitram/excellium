@@ -236,6 +236,54 @@ void runStoreContractTests(
         expect(rows.every((r) => r.isEmpty), isTrue);
       });
 
+      test('réordonner les lignes : leurs cases, styles et hauteurs les '
+          'suivent', () async {
+        final rows = [
+          for (var index = 0; index < 3; index++)
+            await store.rows.addRow(sheet.id),
+        ];
+        const bold = CellStyle(bold: true);
+        await store.rows.setCell(rows[0].id, column.id, const TextValue('a'));
+        await store.rows.setCellStyle(rows[0].id, column.id, bold);
+        await store.rows.setRowHeight(rows[0].id, 40);
+
+        await store.rows.reorderRows(sheet.id, [
+          rows[2].id,
+          rows[0].id,
+          rows[1].id,
+        ]);
+
+        final reordered = await store.rows.getRows(sheet.id);
+        expect(reordered.map((r) => r.id), [
+          rows[2].id,
+          rows[0].id,
+          rows[1].id,
+        ]);
+        expect(reordered.map((r) => r.position), [0, 1, 2]);
+        expect(reordered[1][column.id], const TextValue('a'));
+        expect(reordered[1].styles[column.id], bold);
+        expect(reordered[1].height, 40);
+      });
+
+      test(
+        'réordonner les lignes d\'une feuille laisse celles des autres',
+        () async {
+          final other = await store.sheets.createSheet(name: 'Autre');
+          final otherRows = [
+            await store.rows.addRow(other.id),
+            await store.rows.addRow(other.id),
+          ];
+          final first = await store.rows.addRow(sheet.id);
+          final second = await store.rows.addRow(sheet.id);
+
+          await store.rows.reorderRows(sheet.id, [second.id, first.id]);
+
+          final kept = await store.rows.getRows(other.id);
+          expect(kept.map((r) => r.id), otherRows.map((r) => r.id));
+          expect(kept.map((r) => r.position), [0, 1]);
+        },
+      );
+
       test('des lignes ajoutées d\'un coup suivent les autres, avec leurs '
           'identifiants, hauteurs, cases et styles', () async {
         final first = await store.rows.addRow(sheet.id);
@@ -878,6 +926,22 @@ void runStoreContractTests(
         await seen;
       });
 
+      test('watchRows émet le nouvel ordre des lignes', () async {
+        final sheet = await store.sheets.createSheet(name: 'S');
+        final first = await store.rows.addRow(sheet.id);
+        final second = await store.rows.addRow(sheet.id);
+
+        final ids = store.rows
+            .watchRows(sheet.id)
+            .map((rows) => rows.map((r) => r.id).toList());
+        final seen = expectLater(
+          ids,
+          emitsThrough(equals([second.id, first.id])),
+        );
+        await store.rows.reorderRows(sheet.id, [second.id, first.id]);
+        await seen;
+      });
+
       test('watchColumns émet après un changement de colonne', () async {
         final sheet = await store.sheets.createSheet(name: 'S');
         final column = await store.columns.addColumn(sheet.id);
@@ -1220,7 +1284,12 @@ void runStoreContractTests(
           await recording.columns.updateColumn(
             column.copyWith(name: 'Intitulé', formula: ''),
           );
-          await recording.rows.addRow(sheet.id);
+          final added = await recording.rows.addRow(sheet.id);
+          await recording.rows.reorderRows(sheet.id, [
+            added.id,
+            next.id,
+            row.id,
+          ]);
           await recording.columns.addColumn(sheet.id, name: 'Neuve');
           await recording.columns.reorderColumns(sheet.id, [
             second.id,
@@ -1336,6 +1405,42 @@ void runStoreContractTests(
           'Suppression',
         ]);
       });
+
+      test(
+        'un déplacement de lignes, annulé seul, remet les lignes '
+        'déplacées dans leur ordre et laisse celles ajoutées depuis',
+        () async {
+          final sheet = await store.sheets.createSheet(name: 'Tâches');
+          final first = await store.rows.addRow(sheet.id);
+          final second = await store.rows.addRow(sheet.id);
+          final third = await store.rows.addRow(sheet.id);
+          final history = UndoHistory(store);
+          final recording = history.recordingStore;
+          await history.change(
+            'Déplacement',
+            () => recording.rows.reorderRows(sheet.id, [
+              third.id,
+              first.id,
+              second.id,
+            ]),
+          );
+          final added = await history.change(
+            'Ajout',
+            () => recording.rows.addRow(sheet.id),
+          );
+
+          await history.revert(history.done.first);
+
+          final rows = await store.rows.getRows(sheet.id);
+          expect(rows.map((r) => r.id), [
+            first.id,
+            second.id,
+            third.id,
+            added.id,
+          ]);
+          expect(rows.map((r) => r.position), [0, 1, 2, 3]);
+        },
+      );
 
       test('une colonne supprimée, annulée seule, revient avec les cellules '
           'des lignes encore là', () async {

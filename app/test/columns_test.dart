@@ -1,13 +1,17 @@
+import 'package:excellium_app/app/theme.dart';
 import 'package:excellium_app/features/columns/column_header.dart';
 import 'package:excellium_app/features/grid/cell_view.dart';
 import 'package:excellium_app/features/styling/style_bar.dart';
+import 'package:excellium_app/features/views/view_providers.dart';
 import 'package:excellium_app/shared/controls.dart';
 import 'package:excellium_app/shared/name_field.dart';
+import 'package:excellium_app/shared/pixel_lines.dart';
 import 'package:excellium_app/shared/drag_data.dart';
 import 'package:excellium_core/excellium_core.dart';
 import 'package:excellium_app/shared/app_icons.dart';
 import 'package:flutter/gestures.dart' show PointerDeviceKind, kSecondaryButton;
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -760,6 +764,198 @@ void main() {
 
       final sheets = await book.store.sheets.getSheets();
       expect(sheets.map((s) => s.name), ['Tâches', 'Équipe']);
+    });
+  });
+
+  group('déplacer une ligne', () {
+    late ProviderContainer container;
+
+    Future<void> openTasks(WidgetTester tester) async {
+      container = await pumpApp(tester, book.store);
+      await tester.tap(find.text('Tâches'));
+      await tester.pumpAndSettle();
+    }
+
+    Future<List<String>> titles() async {
+      final title = await book.column('Tâche');
+      return [
+        for (final row in await book.rows())
+          switch (row[title.id]) {
+            TextValue(:final text) => text,
+            _ => '',
+          },
+      ];
+    }
+
+    /// Holds the number of row [from] over that of row [to], without
+    /// releasing it.
+    Future<TestGesture> holdRow(WidgetTester tester, int from, int to) async {
+      final start = tester.getCenter(rowNumber(from));
+      final end = tester.getCenter(rowNumber(to));
+      final gesture = await tester.startGesture(start);
+      await tester.pump(const Duration(milliseconds: 50));
+      await gesture.moveTo(Offset.lerp(start, end, 0.5)!);
+      await tester.pump(const Duration(milliseconds: 50));
+      await gesture.moveTo(end);
+      await tester.pump(const Duration(milliseconds: 50));
+      return gesture;
+    }
+
+    Future<void> dragRow(WidgetTester tester, int from, int to) async {
+      await (await holdRow(tester, from, to)).up();
+      await tester.pumpAndSettle();
+    }
+
+    /// The drop marker on the number of row [number]: its top or bottom edge.
+    ({bool top, bool bottom}) dropMarkerOn(WidgetTester tester, int number) {
+      bool isMarker(Line? line) =>
+          line != null && line.color == AppColors.accent && line.width == 3;
+      final edges = [
+        for (final lined in tester.widgetList<Lined>(
+          find.ancestor(of: rowNumber(number), matching: find.byType(Lined)),
+        ))
+          ...lined.edges,
+      ];
+      return (
+        top: edges.any((edge) => isMarker(edge.top)),
+        bottom: edges.any((edge) => isMarker(edge.bottom)),
+      );
+    }
+
+    testWidgets('glisser le numéro d\'une ligne vers le bas la met à la place '
+        'de la ligne visée, et les numéros suivent', (tester) async {
+      await openTasks(tester);
+
+      await dragRow(tester, 1, 3);
+
+      expect(await titles(), ['Import CSV', 'Atelier client', 'Maquette']);
+      expect(await book.cell(2, 'Budget'), const NumberValue(1200));
+      expect(
+        tester.getCenter(rowNumber(3)).dy,
+        closeTo(tester.getCenter(find.text('Maquette')).dy, 1),
+      );
+    });
+
+    testWidgets('vers le haut aussi', (tester) async {
+      await openTasks(tester);
+
+      await dragRow(tester, 3, 1);
+
+      expect(await titles(), ['Atelier client', 'Maquette', 'Import CSV']);
+    });
+
+    testWidgets('déposer une ligne sur sa voisine échange les deux', (
+      tester,
+    ) async {
+      await openTasks(tester);
+
+      await dragRow(tester, 2, 3);
+
+      expect(await titles(), ['Maquette', 'Atelier client', 'Import CSV']);
+    });
+
+    testWidgets('pendant le glisser, le libellé suit à côté des numéros, et un '
+        'trait marque le côté où la ligne se posera', (tester) async {
+      await openTasks(tester);
+
+      final fromBelow = await holdRow(tester, 3, 1);
+      expect(
+        tester.getRect(find.text('Ligne 3')).left,
+        greaterThan(tester.getRect(rowNumber(1)).right),
+      );
+      expect(dropMarkerOn(tester, 1), (top: true, bottom: false));
+      await fromBelow.cancel();
+      await tester.pumpAndSettle();
+      expect(dropMarkerOn(tester, 1), (top: false, bottom: false));
+
+      final fromAbove = await holdRow(tester, 1, 3);
+      expect(dropMarkerOn(tester, 3), (top: false, bottom: true));
+      await fromAbove.cancel();
+      await tester.pumpAndSettle();
+      expect(await titles(), ['Maquette', 'Import CSV', 'Atelier client']);
+    });
+
+    testWidgets('Ctrl+Z remet la ligne à sa place', (tester) async {
+      await openTasks(tester);
+      await dragRow(tester, 1, 3);
+
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyZ);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pumpAndSettle();
+
+      expect(await titles(), ['Maquette', 'Import CSV', 'Atelier client']);
+    });
+
+    testWidgets('dans une vue filtrée, la ligne prend la place de la ligne '
+        'visée parmi toutes celles de la feuille', (tester) async {
+      await openTasks(tester);
+      container
+          .read(viewSpecProvider(book.tasks.id).notifier)
+          .setFilter(
+            (await book.column('Statut')).id,
+            CategoryAnyOf(['En cours', 'Terminé']),
+          );
+      await tester.pumpAndSettle();
+      expect(rowNumber(2), findsNothing);
+
+      await dragRow(tester, 3, 1);
+
+      expect(await titles(), ['Atelier client', 'Maquette', 'Import CSV']);
+    });
+
+    testWidgets('triées, les lignes ne se déplacent pas : leur ordre est '
+        'celui du tri', (tester) async {
+      await openTasks(tester);
+      container
+          .read(viewSpecProvider(book.tasks.id).notifier)
+          .toggleSort((await book.column('Budget')).id, ascending: true);
+      await tester.pumpAndSettle();
+
+      expect(find.byType(Draggable<GridRowDrag>), findsNothing);
+      await dragRow(tester, 1, 3);
+      expect(await titles(), ['Maquette', 'Import CSV', 'Atelier client']);
+    });
+
+    testWidgets('regroupées, une ligne se déplace dans son groupe, pas vers '
+        'un autre', (tester) async {
+      final added = await book.service.addRow(book.tasks.id);
+      await book.service.setValue(
+        added,
+        await book.column('Tâche'),
+        const TextValue('Revue'),
+      );
+      await book.service.setValue(
+        added,
+        await book.column('Statut'),
+        CategoryValue.single('En cours'),
+      );
+      await openTasks(tester);
+      container
+          .read(viewSpecProvider(book.tasks.id).notifier)
+          .setGroupBy((await book.column('Statut')).id);
+      await tester.pumpAndSettle();
+
+      // Import CSV is "À faire", Maquette "En cours".
+      final toAnotherGroup = await holdRow(tester, 2, 1);
+      expect(dropMarkerOn(tester, 1), (top: false, bottom: false));
+      await toAnotherGroup.up();
+      await tester.pumpAndSettle();
+      expect(await titles(), [
+        'Maquette',
+        'Import CSV',
+        'Atelier client',
+        'Revue',
+      ]);
+
+      // Revue is "En cours" too.
+      await dragRow(tester, 4, 1);
+      expect(await titles(), [
+        'Revue',
+        'Maquette',
+        'Import CSV',
+        'Atelier client',
+      ]);
     });
   });
 
