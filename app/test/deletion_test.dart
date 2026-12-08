@@ -593,10 +593,8 @@ void main() {
           .setLayout(const ViewLayout.kanban());
       await tester.pumpAndSettle();
 
-      expect(
-        find.textContaining('Aucune colonne de type « Catégorie unique »'),
-        findsWidgets,
-      );
+      // The 1 – n reference left provides the steps instead.
+      expect(find.text('Étapes : Responsable'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 

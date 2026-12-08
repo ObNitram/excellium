@@ -21,11 +21,16 @@ import '../grid/grid_scrollbar.dart';
 import '../grid/sheet_grid.dart';
 import '../views/view_providers.dart';
 
-/// A single-category column provides the steps, and each row becomes a card in
+/// A Single category column provides the steps, and each row becomes a card in
 /// the step of its category. Dragging a card to another step changes the
 /// category of the row. A card (a row) can be created in a step, and so can a
 /// step (a category), which is renamed in place with a double-click on its
 /// name.
+///
+/// A 1 – n Reference column provides the steps too: the rows of the sheet it
+/// links to, in their order, and each card is in the step of the row it links
+/// to. Those steps belong to the other sheet: they are neither added, renamed,
+/// moved nor deleted here.
 class KanbanBoard extends ConsumerWidget {
   const KanbanBoard({super.key, required this.sheet});
 
@@ -35,9 +40,11 @@ class KanbanBoard extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final keyColumn = ref.watch(layoutKeyColumnProvider(sheet.id));
     if (keyColumn == null) {
-      return const LayoutNotice(
-        'Aucune colonne de type « Catégorie unique » dans cette feuille. '
-        'Donnez ce type à une colonne pour l\'utiliser comme étapes du kanban.',
+      return LayoutNotice(
+        'Aucune colonne de type « ${ColumnType.singleCategory.label} », ni '
+        'de référence 1 – n, dans cette feuille. Donnez ce type, ou une '
+        'référence 1 – n, à une colonne pour l\'utiliser comme étapes du '
+        'kanban.',
       );
     }
     final allRows = ref.watch(rowsProvider(sheet.id)).value ?? const [];
@@ -49,10 +56,48 @@ class KanbanBoard extends ConsumerWidget {
     final selection = ref.watch(selectionProvider);
     final service = ref.read(workbookServiceProvider);
 
-    final steps = keyColumn.options;
+    final linkedSheetId = keyColumn.type == ColumnType.reference
+        ? keyColumn.reference?.targetSheetId
+        : null;
+    final stepsAreCategories = linkedSheetId == null;
+    final linkedRowLabels = stepsAreCategories
+        ? const <RowId, String>{}
+        : ref.watch(rowLabelsProvider(linkedSheetId));
+    // A step is known by its category, or by the id of the row it links to.
+    final List<String> steps;
+    if (stepsAreCategories) {
+      steps = keyColumn.options;
+    } else {
+      final linkedRowIds = {
+        for (final row in allRows)
+          if (row[keyColumn.id] case ReferenceValue(:final rowIds)) ...rowIds,
+      };
+      // The empty rows of the linked sheet are left out, unless a card links
+      // to one of them.
+      steps = [
+        for (final linkedRow
+            in ref.watch(rowsProvider(linkedSheetId)).value ??
+                const <SheetRow>[])
+          if (!linkedRow.isEmpty || linkedRowIds.contains(linkedRow.id))
+            linkedRow.id.value,
+      ];
+    }
+    final knownSteps = steps.toSet();
     String stepOf(SheetRow row) => switch (row[keyColumn.id]) {
       CategoryValue(:final categories) => categories.first,
+      // A card that links to a deleted row goes without a step.
+      ReferenceValue(:final rowIds)
+          when rowIds.isNotEmpty && knownSteps.contains(rowIds.first.value) =>
+        rowIds.first.value,
       _ => '',
+    };
+    CellValue valueOfStep(String step) => stepsAreCategories
+        ? CategoryValue.single(step)
+        : ReferenceValue([RowId(step)]);
+    String nameOfStep(String step) => switch (step) {
+      '' => 'Sans étape',
+      _ when stepsAreCategories => step,
+      _ => linkedRowLabels[RowId(step)] ?? 'Ligne supprimée',
     };
     final hasUnassigned = allRows.any(
       (row) => !row.isEmpty && stepOf(row).isEmpty,
@@ -107,7 +152,7 @@ class KanbanBoard extends ConsumerWidget {
     Future<void> addCard(String step, String title) async {
       final text = title.trim();
       final values = <ColumnId, CellValue>{
-        if (step.isNotEmpty) keyColumn.id: CategoryValue.single(step),
+        if (step.isNotEmpty) keyColumn.id: valueOfStep(step),
         if (typedTitle && text.isNotEmpty) titleColumn!.id: TextValue(text),
       };
       if (values.isEmpty) return;
@@ -141,7 +186,7 @@ class KanbanBoard extends ConsumerWidget {
       for (final row in allRows) {
         if (row.id != rowId) continue;
         ref.read(pendingSavesProvider.notifier).save(row, {
-          keyColumn: step.isEmpty ? null : CategoryValue.single(step),
+          keyColumn: step.isEmpty ? null : valueOfStep(step),
         });
       }
     }
@@ -181,19 +226,23 @@ class KanbanBoard extends ConsumerWidget {
                   onAddCard: step.isEmpty && !typedTitle
                       ? null
                       : (title) => addCard(step, title),
-                  name: step.isEmpty ? 'Sans étape' : step,
+                  name: nameOfStep(step),
                   pillColor: keyColumn.pillColors[step],
-                  canMoveLeft: step.isNotEmpty && index > 0,
-                  canMoveRight: step.isNotEmpty && index < steps.length - 1,
+                  canMoveLeft:
+                      stepsAreCategories && step.isNotEmpty && index > 0,
+                  canMoveRight:
+                      stepsAreCategories &&
+                      step.isNotEmpty &&
+                      index < steps.length - 1,
                   onMoveLeft: () => shift(index, -1),
                   onMoveRight: () => shift(index, 1),
                   onDrop: (rowId) => move(rowId, step),
                   // "Sans étape" is not a category: there is nothing to
                   // delete.
-                  onDelete: step.isEmpty
+                  onDelete: !stepsAreCategories || step.isEmpty
                       ? null
                       : () => deleteCategory(context, keyColumn, step),
-                  onRename: step.isEmpty
+                  onRename: !stepsAreCategories || step.isEmpty
                       ? null
                       : (name) =>
                             renameCategory(context, keyColumn, step, name),
@@ -222,12 +271,13 @@ class KanbanBoard extends ConsumerWidget {
                   ),
                 ),
               ),
-            Align(
-              alignment: Alignment.topCenter,
-              child: _AddStep(
-                onAdd: (name) => service.addCategory(keyColumn, name),
+            if (stepsAreCategories)
+              Align(
+                alignment: Alignment.topCenter,
+                child: _AddStep(
+                  onAdd: (name) => service.addCategory(keyColumn, name),
+                ),
               ),
-            ),
           ],
         ),
       ),
@@ -367,7 +417,8 @@ class _Lane extends StatefulWidget {
     required this.onRename,
   });
 
-  /// The category of the step; empty for "Sans étape".
+  /// The category of the step, or the id of the linked row it stands for;
+  /// empty for "Sans étape".
   final String step;
   final String name;
 
@@ -395,10 +446,12 @@ class _Lane extends StatefulWidget {
   final VoidCallback onMoveRight;
   final ValueChanged<RowId> onDrop;
 
-  /// `null` for the cards without a step, which are not a category.
+  /// `null` for the cards without a step, which are not a category, and for
+  /// the rows of a linked sheet.
   final VoidCallback? onDelete;
 
-  /// See [NameBox.onSave]. `null` for the cards without a step.
+  /// See [NameBox.onSave]. `null` for the cards without a step, and for the
+  /// rows of a linked sheet.
   final Future<void> Function(String name)? onRename;
 
   @override

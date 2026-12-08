@@ -327,8 +327,9 @@ class _ViewBarState extends ConsumerState<ViewBar> {
                             PanelNote(
                               kind == LayoutKind.kanban
                                   ? 'Aucune colonne de type '
-                                        '« ${ColumnType.singleCategory.label} » '
-                                        'dans cette feuille.'
+                                        '« ${ColumnType.singleCategory.label} »,'
+                                        ' ni de référence 1 – n, dans cette '
+                                        'feuille.'
                                   : 'Aucune colonne de type '
                                         '« ${ColumnType.date.label} » ou '
                                         '« ${ColumnType.event.label} » dans '

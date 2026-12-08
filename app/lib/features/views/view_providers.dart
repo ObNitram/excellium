@@ -274,7 +274,19 @@ class CollapsedGroups extends Notifier<Set<String>> {
 
 bool isLayoutKeyCandidate(LayoutKind kind, ColumnDef column) => switch (kind) {
   LayoutKind.grid => false,
-  LayoutKind.kanban => column.type == ColumnType.singleCategory,
+  LayoutKind.kanban => switch (column) {
+    ColumnDef(type: ColumnType.singleCategory) => true,
+    // Each card has a single step: the row it links to.
+    ColumnDef(
+      type: ColumnType.reference,
+      reference: ReferenceConfig(
+        cardinality: Cardinality.one,
+        targetSheetId: _?,
+      ),
+    ) =>
+      true,
+    _ => false,
+  },
   LayoutKind.calendar ||
   LayoutKind.timeline => column.type.placesRowsOnCalendar,
 };

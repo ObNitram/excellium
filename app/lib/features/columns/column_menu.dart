@@ -197,7 +197,7 @@ class _ColumnMenuState extends ConsumerState<ColumnMenu> {
                     widget.close();
                   },
                 ),
-        if (column.type == ColumnType.singleCategory)
+        if (isLayoutKeyCandidate(LayoutKind.kanban, column))
           _Action(
             icon: AppIcons.kanban,
             label: 'Utiliser comme vue Kanban',
