@@ -80,7 +80,7 @@ Les écrans lisent l'état par des providers Riverpod écrits à la main (sans g
 
 - `sheetsProvider`, `columnsProvider`, `rowsProvider`, `savedViewsProvider` : flux issus du stockage ;
 - `selectionProvider` : cellule ou colonne sélectionnée ;
-- `viewSpecProvider` : vue en cours d'une feuille (affichage, tri, filtres, colonnes masquées). Elle vit en mémoire ; seules les vues enregistrées vont dans le stockage ;
+- `viewSpecProvider` : vue en cours d'une feuille (affichage, tri, filtres, colonnes masquées). Elle part de la vue par défaut de la feuille, puis vit en mémoire ; seules les vues enregistrées vont dans le stockage ;
 - `visibleColumnsProvider`, `visibleRowsProvider` : ce que la vue en cours laisse voir, partagé par la grille, le kanban et le calendrier ;
 - `rowGroupsProvider` : les groupes de la grille quand la vue regroupe ;
 - `sheetFormulasProvider` : les calculs d'une feuille (colonnes Formule et cases de calcul), à partir de `formulaEngineProvider`.
@@ -426,7 +426,7 @@ L'Impeller des tests n'est pas exactement celui de l'application : un trait fin 
 
 Le menu Fichier enregistre une copie du classeur dans un fichier `.excellium` (dans un navigateur : le télécharge) et ouvre un tel fichier.
 
-- **Enregistrer une copie** écrit tout le classeur : feuilles, colonnes, lignes, cellules, styles, formules, cases de calcul et vues enregistrées. Le classeur reste dans l'application ; le fichier n'est pas mis à jour par les modifications suivantes.
+- **Enregistrer une copie** écrit tout le classeur : feuilles, colonnes, lignes, cellules, styles, formules, cases de calcul et vues enregistrées, dont la vue par défaut de chaque feuille. Le classeur reste dans l'application ; le fichier n'est pas mis à jour par les modifications suivantes.
 - **Ouvrir un fichier** remplace tout le classeur par le contenu du fichier, après confirmation. Ctrl+Z rend l'ancien classeur.
 - Un fichier qui n'est pas un classeur, qui vient d'une version plus récente ou qui n'a aucune feuille lisible est refusé, et le classeur reste tel quel.
 
@@ -455,6 +455,7 @@ Le format (`excellium_core`, `logic/workbook_file.dart`) est du JSON, écrit par
 - Les identifiants ne servent qu'à l'intérieur du fichier (cellules, références entre feuilles, vues). À l'ouverture, le classeur en reçoit de nouveaux.
 - La lecture est tolérante sur les détails : une valeur, un style ou un filtre illisible est laissé de côté, un type de colonne inconnu devient Texte, une unité inconnue est oubliée (les nombres restent). Une valeur qui ne convient pas au type de sa colonne n'est pas reprise.
 - Une colonne qui a une unité l'écrit sous son nom (`"unit": "kilometer"`), même si elle n'est plus de type Quantité : elle la retrouvera si elle le redevient.
+- La vue par défaut d'une feuille porte `"default": true` dans la liste `"views"` ; sans elle, la feuille s'ouvre sur la vue complète. Si un fichier en marque plusieurs, seule la première l'est à l'ouverture.
 - Ce format ne dépend pas du moteur de stockage : `WorkbookService` (`exportWorkbook`, `replaceWorkbook`) ne passe que par les dépôts, et la suite de contrat vérifie l'aller-retour pour chaque moteur.
 - Un changement incompatible du format demande d'augmenter `workbookFileVersion` et de continuer à lire les versions précédentes.
 
@@ -616,6 +617,7 @@ Fait :
 - pour les autres cases, le clic donne la saisie à la barre d'édition : champ « Nouvelle catégorie », formule (le curseur se place à la fin), case de calcul ;
 - tri et filtres depuis le menu de la colonne, critères rappelés dans la barre de vue ;
 - colonnes masquées, vues enregistrées (affichage, tri, filtres, colonnes) ;
+- vue par défaut de chaque feuille, choisie par l'étoile de sa ligne dans le panneau « Vue » : la feuille s'ouvre sur elle, et sur la vue complète tant qu'aucune n'est choisie. Un second clic sur l'étoile rend ce rôle à la vue complète, supprimer la vue aussi ; Ctrl+Z annule le choix. La base la garde depuis la version 11 de son schéma ;
 - regroupement de la grille selon une colonne Catégorie ou Référence, avec groupes repliables, ajout de ligne dans un groupe et une opération par colonne sur les lignes de groupe ;
 - colonne de type Formule, qui suit les liens entre feuilles (voir « Liens entre feuilles ») ; cases de calcul sous la table, alignées sur les colonnes, dans un volet réglable, replié à l'ouverture ;
 - colonnes Événement : une période sur des journées entières ou entre deux moments (voir « Événements ») ;

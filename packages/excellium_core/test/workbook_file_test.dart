@@ -182,6 +182,13 @@ void main() {
       ),
       name: 'Suivi',
     );
+    await service.saveView(
+      tasks.id,
+      ViewSpec(layout: ViewLayout.calendar(cols[3].id)),
+      name: 'Agenda',
+    );
+    final suivi = (await store.views.getViews(tasks.id)).first;
+    await service.setDefaultView(tasks.id, suivi.id);
   }
 
   /// Replaces each identifier with its rank of appearance: two workbooks with
@@ -203,7 +210,11 @@ void main() {
 
       expect(read, content);
       expect(read.sheets.map((s) => s.sheet.name), ['Équipe', 'Tâches']);
-      expect(read.sheets[1].views.single.name, 'Suivi');
+      expect(read.sheets[1].views.map((view) => view.name), [
+        'Suivi',
+        'Agenda',
+      ]);
+      expect(read.sheets[1].views.map((view) => view.isDefault), [true, false]);
     });
 
     test('le fichier d\'un petit classeur', () async {
@@ -446,6 +457,20 @@ void main() {
         decodeWorkbookFile(file).sheets.single.views
             .map((view) => view.spec.layout),
         const [ViewLayout.calendar(due), ViewLayout.timeline(due)],
+      );
+    });
+
+    test('seule la vue par défaut est marquée', () async {
+      await seed();
+
+      final file = jsonDecode(
+        encodeWorkbookFile(await service.exportWorkbook()),
+      ) as Map<String, Object?>;
+
+      final views = ((file['sheets'] as List)[1] as Map)['views'] as List;
+      expect(
+        [for (final view in views) (view as Map)['default']],
+        [true, null],
       );
     });
 
@@ -769,8 +794,10 @@ void main() {
       final sheets = await other.sheets.getSheets();
       final people = await other.rows.getRows(sheets[0].id);
       final columns = await other.columns.getColumns(sheets[1].id);
-      final view = (await other.views.getViews(sheets[1].id)).single;
-      expect(view.name, 'Suivi');
+      final views = await other.views.getViews(sheets[1].id);
+      expect(views.map((view) => view.name), ['Suivi', 'Agenda']);
+      expect(views.map((view) => view.isDefault), [true, false]);
+      final view = views.first;
       expect(view.spec.layout, ViewLayout.kanban(columns[5].id));
       expect(view.spec.query.sort, SortSpec(columns[1].id, ascending: false));
       expect(view.spec.hiddenColumnIds, {columns[2].id});
@@ -791,6 +818,34 @@ void main() {
         ReferenceAnyOf([people[1].id]),
       );
       expect(columns[10].quantityUnit, QuantityUnit.kilometer);
+    });
+
+    test('d\'un fichier qui marque plusieurs vues par défaut, seule la '
+        'première l\'est', () async {
+      await seed();
+      final content = await service.exportWorkbook();
+      final tasks = content.sheets[1];
+      final file = encodeWorkbookFile(
+        WorkbookContent([
+          content.sheets[0],
+          SheetContent(
+            sheet: tasks.sheet,
+            columns: tasks.columns,
+            rows: tasks.rows,
+            views: [
+              for (final view in tasks.views) view.copyWith(isDefault: true),
+            ],
+          ),
+        ]),
+      );
+      final other = InMemoryStore();
+      addTearDown(other.close);
+
+      await WorkbookService(other).replaceWorkbook(decodeWorkbookFile(file));
+
+      final sheets = await other.sheets.getSheets();
+      final views = await other.views.getViews(sheets[1].id);
+      expect(views.map((view) => view.isDefault), [true, false]);
     });
 
     test('s\'annule d\'un coup', () async {

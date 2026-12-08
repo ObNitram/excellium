@@ -23,7 +23,7 @@ import 'constraints_json.dart';
 ///       "id": "…", "name": "Tâches",
 ///       "columns": [{"id": "…", "name": "Budget", "type": "number", …}],
 ///       "rows": [{"id": "…", "cells": {"<column id>": {"type": "number", "value": 1200}}}],
-///       "views": [{"id": "…", "name": "Vue 1", "spec": {…}}]
+///       "views": [{"id": "…", "name": "Vue 1", "spec": {…}, "default": true}]
 ///     }
 ///   ]
 /// }
@@ -137,6 +137,7 @@ Map<String, Object?> _encodeSheet(SheetContent content) {
               byColumn,
               ordered(view.spec.hiddenColumnIds, (id) => id),
             ),
+            if (view.isDefault) 'default': true,
           },
       ],
   };
@@ -450,6 +451,7 @@ SavedView? _decodeView(Map<String, Object?> map, SheetId sheetId) {
     name: name,
     position: 0,
     spec: _decodeViewSpec(map['spec']),
+    isDefault: map['default'] == true,
   );
 }
 

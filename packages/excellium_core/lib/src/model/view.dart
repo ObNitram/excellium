@@ -213,6 +213,7 @@ final class SavedView {
     required this.name,
     required this.position,
     required this.spec,
+    this.isDefault = false,
   });
 
   final ViewId id;
@@ -221,14 +222,23 @@ final class SavedView {
   final int position;
   final ViewSpec spec;
 
-  SavedView copyWith({String? name, int? position, ViewSpec? spec}) =>
-      SavedView(
-        id: id,
-        sheetId: sheetId,
-        name: name ?? this.name,
-        position: position ?? this.position,
-        spec: spec ?? this.spec,
-      );
+  /// The sheet opens on this view. At most one view of a sheet is the default;
+  /// without one, the sheet opens on the full view.
+  final bool isDefault;
+
+  SavedView copyWith({
+    String? name,
+    int? position,
+    ViewSpec? spec,
+    bool? isDefault,
+  }) => SavedView(
+    id: id,
+    sheetId: sheetId,
+    name: name ?? this.name,
+    position: position ?? this.position,
+    spec: spec ?? this.spec,
+    isDefault: isDefault ?? this.isDefault,
+  );
 
   @override
   bool operator ==(Object other) =>
@@ -237,8 +247,18 @@ final class SavedView {
       other.sheetId == sheetId &&
       other.name == name &&
       other.position == position &&
-      other.spec == spec;
+      other.spec == spec &&
+      other.isDefault == isDefault;
 
   @override
-  int get hashCode => Object.hash(id, sheetId, name, position, spec);
+  int get hashCode => Object.hash(id, sheetId, name, position, spec, isDefault);
+}
+
+/// The view a sheet opens on: its default view among [savedViews], or the full
+/// view.
+ViewSpec openingViewSpec(Iterable<SavedView> savedViews) {
+  for (final view in savedViews) {
+    if (view.isDefault) return view.spec;
+  }
+  return ViewSpec.full;
 }

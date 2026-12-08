@@ -2055,8 +2055,30 @@ class $ViewRecordsTable extends ViewRecords
     type: DriftSqlType.string,
     requiredDuringInsert: true,
   );
+  static const VerificationMeta _isDefaultMeta = const VerificationMeta(
+    'isDefault',
+  );
   @override
-  List<GeneratedColumn> get $columns => [id, sheetId, name, position, spec];
+  late final GeneratedColumn<bool> isDefault = GeneratedColumn<bool>(
+    'is_default',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("is_default" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    sheetId,
+    name,
+    position,
+    spec,
+    isDefault,
+  ];
   @override
   String get aliasedName => _alias ?? actualTableName;
   @override
@@ -2106,6 +2128,12 @@ class $ViewRecordsTable extends ViewRecords
     } else if (isInserting) {
       context.missing(_specMeta);
     }
+    if (data.containsKey('is_default')) {
+      context.handle(
+        _isDefaultMeta,
+        isDefault.isAcceptableOrUnknown(data['is_default']!, _isDefaultMeta),
+      );
+    }
     return context;
   }
 
@@ -2135,6 +2163,10 @@ class $ViewRecordsTable extends ViewRecords
         DriftSqlType.string,
         data['${effectivePrefix}spec'],
       )!,
+      isDefault: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}is_default'],
+      )!,
     );
   }
 
@@ -2152,12 +2184,16 @@ class ViewRecord extends DataClass implements Insertable<ViewRecord> {
 
   /// In JSON.
   final String spec;
+
+  /// At most one view of a sheet is its default view.
+  final bool isDefault;
   const ViewRecord({
     required this.id,
     required this.sheetId,
     required this.name,
     required this.position,
     required this.spec,
+    required this.isDefault,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -2167,6 +2203,7 @@ class ViewRecord extends DataClass implements Insertable<ViewRecord> {
     map['name'] = Variable<String>(name);
     map['position'] = Variable<int>(position);
     map['spec'] = Variable<String>(spec);
+    map['is_default'] = Variable<bool>(isDefault);
     return map;
   }
 
@@ -2177,6 +2214,7 @@ class ViewRecord extends DataClass implements Insertable<ViewRecord> {
       name: Value(name),
       position: Value(position),
       spec: Value(spec),
+      isDefault: Value(isDefault),
     );
   }
 
@@ -2191,6 +2229,7 @@ class ViewRecord extends DataClass implements Insertable<ViewRecord> {
       name: serializer.fromJson<String>(json['name']),
       position: serializer.fromJson<int>(json['position']),
       spec: serializer.fromJson<String>(json['spec']),
+      isDefault: serializer.fromJson<bool>(json['isDefault']),
     );
   }
   @override
@@ -2202,6 +2241,7 @@ class ViewRecord extends DataClass implements Insertable<ViewRecord> {
       'name': serializer.toJson<String>(name),
       'position': serializer.toJson<int>(position),
       'spec': serializer.toJson<String>(spec),
+      'isDefault': serializer.toJson<bool>(isDefault),
     };
   }
 
@@ -2211,12 +2251,14 @@ class ViewRecord extends DataClass implements Insertable<ViewRecord> {
     String? name,
     int? position,
     String? spec,
+    bool? isDefault,
   }) => ViewRecord(
     id: id ?? this.id,
     sheetId: sheetId ?? this.sheetId,
     name: name ?? this.name,
     position: position ?? this.position,
     spec: spec ?? this.spec,
+    isDefault: isDefault ?? this.isDefault,
   );
   ViewRecord copyWithCompanion(ViewRecordsCompanion data) {
     return ViewRecord(
@@ -2225,6 +2267,7 @@ class ViewRecord extends DataClass implements Insertable<ViewRecord> {
       name: data.name.present ? data.name.value : this.name,
       position: data.position.present ? data.position.value : this.position,
       spec: data.spec.present ? data.spec.value : this.spec,
+      isDefault: data.isDefault.present ? data.isDefault.value : this.isDefault,
     );
   }
 
@@ -2235,13 +2278,14 @@ class ViewRecord extends DataClass implements Insertable<ViewRecord> {
           ..write('sheetId: $sheetId, ')
           ..write('name: $name, ')
           ..write('position: $position, ')
-          ..write('spec: $spec')
+          ..write('spec: $spec, ')
+          ..write('isDefault: $isDefault')
           ..write(')'))
         .toString();
   }
 
   @override
-  int get hashCode => Object.hash(id, sheetId, name, position, spec);
+  int get hashCode => Object.hash(id, sheetId, name, position, spec, isDefault);
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -2250,7 +2294,8 @@ class ViewRecord extends DataClass implements Insertable<ViewRecord> {
           other.sheetId == this.sheetId &&
           other.name == this.name &&
           other.position == this.position &&
-          other.spec == this.spec);
+          other.spec == this.spec &&
+          other.isDefault == this.isDefault);
 }
 
 class ViewRecordsCompanion extends UpdateCompanion<ViewRecord> {
@@ -2259,6 +2304,7 @@ class ViewRecordsCompanion extends UpdateCompanion<ViewRecord> {
   final Value<String> name;
   final Value<int> position;
   final Value<String> spec;
+  final Value<bool> isDefault;
   final Value<int> rowid;
   const ViewRecordsCompanion({
     this.id = const Value.absent(),
@@ -2266,6 +2312,7 @@ class ViewRecordsCompanion extends UpdateCompanion<ViewRecord> {
     this.name = const Value.absent(),
     this.position = const Value.absent(),
     this.spec = const Value.absent(),
+    this.isDefault = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   ViewRecordsCompanion.insert({
@@ -2274,6 +2321,7 @@ class ViewRecordsCompanion extends UpdateCompanion<ViewRecord> {
     required String name,
     required int position,
     required String spec,
+    this.isDefault = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
        sheetId = Value(sheetId),
@@ -2286,6 +2334,7 @@ class ViewRecordsCompanion extends UpdateCompanion<ViewRecord> {
     Expression<String>? name,
     Expression<int>? position,
     Expression<String>? spec,
+    Expression<bool>? isDefault,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -2294,6 +2343,7 @@ class ViewRecordsCompanion extends UpdateCompanion<ViewRecord> {
       if (name != null) 'name': name,
       if (position != null) 'position': position,
       if (spec != null) 'spec': spec,
+      if (isDefault != null) 'is_default': isDefault,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -2304,6 +2354,7 @@ class ViewRecordsCompanion extends UpdateCompanion<ViewRecord> {
     Value<String>? name,
     Value<int>? position,
     Value<String>? spec,
+    Value<bool>? isDefault,
     Value<int>? rowid,
   }) {
     return ViewRecordsCompanion(
@@ -2312,6 +2363,7 @@ class ViewRecordsCompanion extends UpdateCompanion<ViewRecord> {
       name: name ?? this.name,
       position: position ?? this.position,
       spec: spec ?? this.spec,
+      isDefault: isDefault ?? this.isDefault,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -2334,6 +2386,9 @@ class ViewRecordsCompanion extends UpdateCompanion<ViewRecord> {
     if (spec.present) {
       map['spec'] = Variable<String>(spec.value);
     }
+    if (isDefault.present) {
+      map['is_default'] = Variable<bool>(isDefault.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -2348,6 +2403,7 @@ class ViewRecordsCompanion extends UpdateCompanion<ViewRecord> {
           ..write('name: $name, ')
           ..write('position: $position, ')
           ..write('spec: $spec, ')
+          ..write('isDefault: $isDefault, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -5545,6 +5601,7 @@ typedef $$ViewRecordsTableCreateCompanionBuilder =
       required String name,
       required int position,
       required String spec,
+      Value<bool> isDefault,
       Value<int> rowid,
     });
 typedef $$ViewRecordsTableUpdateCompanionBuilder =
@@ -5554,6 +5611,7 @@ typedef $$ViewRecordsTableUpdateCompanionBuilder =
       Value<String> name,
       Value<int> position,
       Value<String> spec,
+      Value<bool> isDefault,
       Value<int> rowid,
     });
 
@@ -5605,6 +5663,11 @@ class $$ViewRecordsTableFilterComposer
 
   ColumnFilters<String> get spec => $composableBuilder(
     column: $table.spec,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get isDefault => $composableBuilder(
+    column: $table.isDefault,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -5661,6 +5724,11 @@ class $$ViewRecordsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<bool> get isDefault => $composableBuilder(
+    column: $table.isDefault,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   $$SheetRecordsTableOrderingComposer get sheetId {
     final $$SheetRecordsTableOrderingComposer composer = $composerBuilder(
       composer: this,
@@ -5705,6 +5773,9 @@ class $$ViewRecordsTableAnnotationComposer
 
   GeneratedColumn<String> get spec =>
       $composableBuilder(column: $table.spec, builder: (column) => column);
+
+  GeneratedColumn<bool> get isDefault =>
+      $composableBuilder(column: $table.isDefault, builder: (column) => column);
 
   $$SheetRecordsTableAnnotationComposer get sheetId {
     final $$SheetRecordsTableAnnotationComposer composer = $composerBuilder(
@@ -5765,6 +5836,7 @@ class $$ViewRecordsTableTableManager
                 Value<String> name = const Value.absent(),
                 Value<int> position = const Value.absent(),
                 Value<String> spec = const Value.absent(),
+                Value<bool> isDefault = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => ViewRecordsCompanion(
                 id: id,
@@ -5772,6 +5844,7 @@ class $$ViewRecordsTableTableManager
                 name: name,
                 position: position,
                 spec: spec,
+                isDefault: isDefault,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -5781,6 +5854,7 @@ class $$ViewRecordsTableTableManager
                 required String name,
                 required int position,
                 required String spec,
+                Value<bool> isDefault = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => ViewRecordsCompanion.insert(
                 id: id,
@@ -5788,6 +5862,7 @@ class $$ViewRecordsTableTableManager
                 name: name,
                 position: position,
                 spec: spec,
+                isDefault: isDefault,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0

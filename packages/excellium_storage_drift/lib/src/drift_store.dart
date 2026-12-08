@@ -589,6 +589,7 @@ final class _Views implements ViewRepository {
     name: record.name,
     position: record.position,
     spec: decodeViewSpec(record.spec),
+    isDefault: record.isDefault,
   );
 
   @override
@@ -639,6 +640,18 @@ final class _Views implements ViewRepository {
         ViewRecordsCompanion(
           name: Value(view.name),
           spec: Value(encodeViewSpec(view.spec)),
+        ),
+      );
+
+  @override
+  Future<void> setDefaultView(SheetId sheetId, ViewId? viewId) =>
+      (_db.update(
+        _db.viewRecords,
+      )..where((t) => t.sheetId.equals(sheetId.value))).write(
+        ViewRecordsCompanion.custom(
+          isDefault: viewId == null
+              ? const Constant(false)
+              : _db.viewRecords.id.equals(viewId.value),
         ),
       );
 

@@ -215,6 +215,12 @@ class _SheetBody extends ConsumerWidget {
     final kind = ref.watch(
       viewSpecProvider(sheet.id).select((spec) => spec.layout.kind),
     );
+    // Rather than show the full view for an instant, before the default view
+    // of the sheet is known.
+    final savedViewsAreLoading = ref.watch(
+      savedViewsProvider(sheet.id).select((views) => views.value == null),
+    );
+    if (savedViewsAreLoading) return const GridShimmer();
     return switch (kind) {
       LayoutKind.grid => SheetGrid(sheet: sheet),
       LayoutKind.kanban => KanbanBoard(sheet: sheet),

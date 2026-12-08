@@ -62,6 +62,16 @@ abstract final class AppIcons {
     '0 000-3zM3 13L13 3',
   );
   static const bookmark = AppIconData('M4.5 2.5h7v11L8 11l-3.5 2.5z');
+
+  /// The default view of a sheet.
+  static const star = AppIconData(_starPath, strokeWidth: 1.25);
+  static const starFilled = AppIconData(
+    _starPath,
+    strokeWidth: 1.25,
+    filled: true,
+  );
+  static const _starPath =
+      'M8 2.4l1.5 3.9 4.2.2-3.2 2.7 1 4.1L8 11l-3.5 2.3 1-4.1-3.2-2.7 4.2-.2z';
   static const sortAscending = AppIconData('M8 13V3M4 7l4-4 4 4');
   static const sortDescending = AppIconData('M8 3v10M4 9l4 4 4-4');
   static const sortAscendingBold = AppIconData(

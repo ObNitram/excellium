@@ -123,6 +123,27 @@ void main() {
     expect(service.history.canUndo, isFalse);
   });
 
+  test('le choix de la vue par défaut s\'annule ; choisir celle qui l\'est '
+      'déjà n\'entre pas dans l\'historique', () async {
+    final view = await service.saveView(sheet.id, ViewSpec(), name: 'Suivi');
+    Future<bool> isDefault() async =>
+        (await store.views.getViews(sheet.id)).single.isDefault;
+
+    await service.setDefaultView(sheet.id, view.id);
+    expect(await isDefault(), isTrue);
+    await service.setDefaultView(sheet.id, view.id);
+
+    expect(await service.undo(), isTrue);
+    expect(await isDefault(), isFalse);
+    expect(await service.redo(), isTrue);
+    expect(await isDefault(), isTrue);
+
+    await service.undo();
+    await service.undo();
+    expect(await store.views.getViews(sheet.id), isEmpty);
+    expect(service.history.canUndo, isFalse);
+  });
+
   test('le style s\'annule', () async {
     await service.styleColumn(column, const CellStyle(bold: true));
     await service.undo();

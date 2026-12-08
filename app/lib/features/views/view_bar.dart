@@ -48,6 +48,9 @@ class _ViewBarState extends ConsumerState<ViewBar> {
     final view = ref.read(viewSpecProvider(sheetId).notifier);
     final matched = ref.watch(matchedViewProvider(sheetId));
     final saved = ref.watch(savedViewsProvider(sheetId)).value ?? const [];
+    final defaultView = saved.where((view) => view.isDefault).firstOrNull;
+    void setDefaultView(ViewId? viewId) =>
+        ref.read(workbookServiceProvider).setDefaultView(sheetId, viewId);
     final columns = ref.watch(columnsProvider(sheetId)).value ?? const [];
     final rows = ref.watch(rowsProvider(sheetId)).value ?? const [];
     final shown = ref.watch(visibleRowsProvider(sheetId));
@@ -117,6 +120,26 @@ class _ViewBarState extends ConsumerState<ViewBar> {
                       PanelItem(
                         label: 'Vue complète',
                         selected: full,
+                        // With no saved view, there is no other view to open
+                        // the sheet on.
+                        trailing: saved.isEmpty
+                            ? null
+                            : Transform.translate(
+                                offset: const Offset(6, 0),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    _DefaultViewStar(
+                                      viewName: 'la vue complète',
+                                      isDefault: defaultView == null,
+                                      onChoose: () => setDefaultView(null),
+                                    ),
+                                    // Lines up the star with those of the
+                                    // saved views, left of their delete button.
+                                    const SizedBox(width: _panelButtonSize),
+                                  ],
+                                ),
+                              ),
                         onTap: () {
                           view.reset();
                           close();
@@ -138,18 +161,32 @@ class _ViewBarState extends ConsumerState<ViewBar> {
                                   AppIcons.check,
                                   color: AppColors.accent,
                                 ),
-                                const SizedBox(width: 8),
+                                const SizedBox(width: 4),
                               ],
                               Transform.translate(
                                 offset: const Offset(6, 0),
-                                child: IconBtn(
-                                  tooltip: 'Supprimer la vue ${entry.name}',
-                                  icon: AppIcons.closeBold,
-                                  iconSize: 12,
-                                  size: 28,
-                                  onPressed: () => ref
-                                      .read(workbookServiceProvider)
-                                      .deleteView(entry.id),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    _DefaultViewStar(
+                                      viewName: entry.name,
+                                      isDefault: entry.isDefault,
+                                      // A second click opens the sheet on the
+                                      // full view again.
+                                      onChoose: () => setDefaultView(
+                                        entry.isDefault ? null : entry.id,
+                                      ),
+                                    ),
+                                    IconBtn(
+                                      tooltip: 'Supprimer la vue ${entry.name}',
+                                      icon: AppIcons.closeBold,
+                                      iconSize: 12,
+                                      size: _panelButtonSize,
+                                      onPressed: () => ref
+                                          .read(workbookServiceProvider)
+                                          .deleteView(entry.id),
+                                    ),
+                                  ],
                                 ),
                               ),
                             ],
@@ -400,6 +437,9 @@ class _ViewBarState extends ConsumerState<ViewBar> {
   /// change size (and the grid does not jump) when a criterion appears.
   static const double _controlHeight = 28;
 
+  /// The star and the delete button of each view of the panel.
+  static const double _panelButtonSize = 28;
+
   static final ButtonStyle _compact = ButtonStyle(
     minimumSize: const WidgetStatePropertyAll(Size(0, _controlHeight)),
     maximumSize: const WidgetStatePropertyAll(
@@ -474,6 +514,34 @@ class _ViewBarState extends ConsumerState<ViewBar> {
         return '$name est '
             '${rowIds.map((id) => labels[id] ?? 'Ligne supprimée').join(' ou ')}';
     }
+  }
+}
+
+/// Filled for the view the sheet opens on, outlined for the others.
+class _DefaultViewStar extends StatelessWidget {
+  const _DefaultViewStar({
+    required this.viewName,
+    required this.isDefault,
+    required this.onChoose,
+  });
+
+  /// "Suivi", or "la vue complète".
+  final String viewName;
+  final bool isDefault;
+  final VoidCallback onChoose;
+
+  @override
+  Widget build(BuildContext context) {
+    return IconBtn(
+      tooltip: isDefault
+          ? 'Vue par défaut : la feuille s\'ouvre sur $viewName'
+          : 'Ouvrir la feuille sur $viewName par défaut',
+      icon: isDefault ? AppIcons.starFilled : AppIcons.star,
+      iconSize: 14,
+      size: _ViewBarState._panelButtonSize,
+      color: isDefault ? AppColors.accent : AppColors.textMuted,
+      onPressed: onChoose,
+    );
   }
 }
 

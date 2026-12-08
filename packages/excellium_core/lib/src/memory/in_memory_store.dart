@@ -434,6 +434,14 @@ final class _Views implements ViewRepository {
   }
 
   @override
+  Future<void> setDefaultView(SheetId sheetId, ViewId? viewId) async {
+    for (final view in _store._sortedViews(sheetId)) {
+      _store._views[view.id] = view.copyWith(isDefault: view.id == viewId);
+    }
+    _store._notify();
+  }
+
+  @override
   Future<void> deleteView(ViewId id) async {
     final view = _store._views.remove(id);
     if (view == null) return;

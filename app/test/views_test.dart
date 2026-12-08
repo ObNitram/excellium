@@ -332,6 +332,73 @@ void main() {
       );
     });
 
+    testWidgets('la feuille s\'ouvre sur sa vue par défaut', (tester) async {
+      final status = await book.column('Statut');
+      final view = await book.service.saveView(
+        book.tasks.id,
+        ViewSpec(layout: ViewLayout.kanban(status.id)),
+        name: 'Par étape',
+      );
+      await book.service.setDefaultView(book.tasks.id, view.id);
+
+      await openTasks(tester);
+
+      expect(find.text('Vue : Par étape'), findsOneWidget);
+      expect(find.text('Affichage : Kanban'), findsOneWidget);
+    });
+
+    testWidgets('choisir la vue par défaut dans le panneau des vues, sans '
+        'changer la vue en cours', (tester) async {
+      await book.service.saveView(
+        book.tasks.id,
+        ViewSpec(layout: const ViewLayout.calendar()),
+        name: 'Échéances',
+      );
+      await openTasks(tester);
+      Future<bool> isDefault() async =>
+          (await book.store.views.getViews(book.tasks.id)).single.isDefault;
+      const fullViewIsDefault =
+          'Vue par défaut : la feuille s\'ouvre sur la vue complète';
+      const savedViewIsDefault =
+          'Vue par défaut : la feuille s\'ouvre sur Échéances';
+
+      await tester.tap(find.text('Vue : complète'));
+      await tester.pumpAndSettle();
+      expect(find.byTooltip(fullViewIsDefault), findsOneWidget);
+
+      await tester.tap(
+        find.byTooltip('Ouvrir la feuille sur Échéances par défaut'),
+      );
+      await tester.pumpAndSettle();
+
+      expect(await isDefault(), isTrue);
+      expect(find.byTooltip(savedViewIsDefault), findsOneWidget);
+      expect(
+        find.byTooltip('Ouvrir la feuille sur la vue complète par défaut'),
+        findsOneWidget,
+      );
+      expect(find.text('Vue : complète'), findsOneWidget);
+      expect(find.text('Affichage : Grille'), findsOneWidget);
+
+      // A second click gives that role back to the full view.
+      await tester.tap(find.byTooltip(savedViewIsDefault));
+      await tester.pumpAndSettle();
+
+      expect(await isDefault(), isFalse);
+      expect(find.byTooltip(fullViewIsDefault), findsOneWidget);
+    });
+
+    testWidgets('sans vue enregistrée, la vue complète n\'a pas d\'étoile', (
+      tester,
+    ) async {
+      await openTasks(tester);
+
+      await tester.tap(find.text('Vue : complète'));
+      await tester.pumpAndSettle();
+
+      expect(find.byTooltip(RegExp('par défaut')), findsNothing);
+    });
+
     testWidgets('chaque feuille a sa propre vue en cours', (tester) async {
       await openTasks(tester);
       await openColumnMenu(tester, 'Budget');

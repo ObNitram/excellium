@@ -5,7 +5,8 @@ import '../../shared/providers.dart';
 import '../grid/column_type_ui.dart';
 import '../grid/grid_providers.dart';
 
-/// The current view of a sheet. It lives in memory; the user can save it.
+/// The current view of a sheet. It lives in memory; the user can save it. The
+/// sheet opens on its default view.
 final viewSpecProvider =
     NotifierProvider.family<ViewSpecNotifier, ViewSpec, SheetId>(
       ViewSpecNotifier.new,
@@ -17,7 +18,21 @@ class ViewSpecNotifier extends Notifier<ViewSpec> {
   final SheetId sheetId;
 
   @override
-  ViewSpec build() => ViewSpec.full;
+  ViewSpec build() {
+    // The default view is only known once the saved views are read.
+    var openedOnDefaultView = false;
+    final savedViews = ref.listen(savedViewsProvider(sheetId), (_, next) {
+      final views = next.value;
+      if (openedOnDefaultView || views == null) return;
+      openedOnDefaultView = true;
+      // Unless the view was changed while the saved views were being read.
+      if (state == ViewSpec.full) state = openingViewSpec(views);
+    });
+    final views = savedViews.read().value;
+    if (views == null) return ViewSpec.full;
+    openedOnDefaultView = true;
+    return openingViewSpec(views);
+  }
 
   void apply(ViewSpec spec) => state = spec;
 

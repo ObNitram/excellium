@@ -694,6 +694,141 @@ void runStoreContractTests(
         },
       );
 
+      group('vue par défaut', () {
+        Future<List<String>> defaultViewNames(SheetId sheetId) async => [
+          for (final view in await store.views.getViews(sheetId))
+            if (view.isDefault) view.name,
+        ];
+
+        test('une vue créée n\'est pas la vue par défaut', () async {
+          final created = await store.views.createView(
+            sheet.id,
+            name: 'A',
+            spec: ViewSpec.full,
+          );
+
+          expect(created.isDefault, isFalse);
+          expect(await defaultViewNames(sheet.id), isEmpty);
+        });
+
+        test('en choisir une retire ce rôle à l\'ancienne, et null le rend à '
+            'la vue complète', () async {
+          final a = await store.views.createView(
+            sheet.id,
+            name: 'A',
+            spec: ViewSpec.full,
+          );
+          final b = await store.views.createView(
+            sheet.id,
+            name: 'B',
+            spec: ViewSpec.full,
+          );
+
+          await store.views.setDefaultView(sheet.id, a.id);
+          expect(await defaultViewNames(sheet.id), ['A']);
+
+          await store.views.setDefaultView(sheet.id, b.id);
+          expect(await defaultViewNames(sheet.id), ['B']);
+
+          await store.views.setDefaultView(sheet.id, null);
+          expect(await defaultViewNames(sheet.id), isEmpty);
+        });
+
+        test('chaque feuille a la sienne', () async {
+          final other = await store.sheets.createSheet(name: 'Autre');
+          final a = await store.views.createView(
+            sheet.id,
+            name: 'A',
+            spec: ViewSpec.full,
+          );
+          final c = await store.views.createView(
+            other.id,
+            name: 'C',
+            spec: ViewSpec.full,
+          );
+
+          await store.views.setDefaultView(sheet.id, a.id);
+          await store.views.setDefaultView(other.id, c.id);
+
+          expect(await defaultViewNames(sheet.id), ['A']);
+          expect(await defaultViewNames(other.id), ['C']);
+        });
+
+        test('modifier la vue par défaut la laisse par défaut', () async {
+          final a = await store.views.createView(
+            sheet.id,
+            name: 'A',
+            spec: ViewSpec.full,
+          );
+          await store.views.setDefaultView(sheet.id, a.id);
+
+          // The copy says otherwise: updateView does not save that role.
+          await store.views.updateView(
+            a.copyWith(
+              name: 'Suivi',
+              spec: ViewSpec(groupBy: status.id),
+            ),
+          );
+
+          expect(await defaultViewNames(sheet.id), ['Suivi']);
+        });
+
+        test('supprimer la vue par défaut rend ce rôle à la vue complète, '
+            'pas à une autre vue', () async {
+          final a = await store.views.createView(
+            sheet.id,
+            name: 'A',
+            spec: ViewSpec.full,
+          );
+          await store.views.createView(
+            sheet.id,
+            name: 'B',
+            spec: ViewSpec.full,
+          );
+          await store.views.setDefaultView(sheet.id, a.id);
+
+          await store.views.deleteView(a.id);
+
+          expect(await defaultViewNames(sheet.id), isEmpty);
+        });
+
+        test('watchViews émet après un changement de vue par défaut', () async {
+          final a = await store.views.createView(
+            sheet.id,
+            name: 'A',
+            spec: ViewSpec.full,
+          );
+          final defaults = store.views
+              .watchViews(sheet.id)
+              .map((views) => [for (final v in views) v.isDefault]);
+          final seen = expectLater(defaults, emitsThrough(equals([true])));
+
+          await store.views.setDefaultView(sheet.id, a.id);
+
+          await seen;
+        });
+
+        test('la vue par défaut revient avec l\'instantané', () async {
+          final a = await store.views.createView(
+            sheet.id,
+            name: 'A',
+            spec: ViewSpec.full,
+          );
+          final b = await store.views.createView(
+            sheet.id,
+            name: 'B',
+            spec: ViewSpec.full,
+          );
+          await store.views.setDefaultView(sheet.id, a.id);
+          final snapshot = await store.snapshot();
+
+          await store.views.setDefaultView(sheet.id, b.id);
+          await store.restore(snapshot);
+
+          expect(await defaultViewNames(sheet.id), ['A']);
+        });
+      });
+
       test('supprimer une feuille supprime ses vues', () async {
         await store.views.createView(sheet.id, name: 'A', spec: ViewSpec.full);
         await store.sheets.deleteSheet(sheet.id);
@@ -997,6 +1132,10 @@ void runStoreContractTests(
           ),
           name: 'Suivi',
         );
+        await service.setDefaultView(
+          tasks.id,
+          (await store.views.getViews(tasks.id)).single.id,
+        );
 
         final file = encodeWorkbookFile(await service.exportWorkbook());
         final other = await open();
@@ -1023,6 +1162,7 @@ void runStoreContractTests(
         expect(shape(reopened), shape(file));
         expect(reopened, isNot(file));
         expect(reopened, contains('"Suivi"'));
+        expect(reopened, contains('"default": true'));
 
         // Undoing gives the previous workbook back.
         await otherService.undo();

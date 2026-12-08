@@ -131,6 +131,9 @@ class ViewRecords extends Table {
   /// In JSON.
   TextColumn get spec => text()();
 
+  /// At most one view of a sheet is its default view.
+  BoolColumn get isDefault => boolean().withDefault(const Constant(false))();
+
   @override
   Set<Column<Object>> get primaryKey => {id};
 }
@@ -214,8 +217,10 @@ class ExcelliumDatabase extends _$ExcelliumDatabase {
   /// Version 9: constraints of the columns.
   ///
   /// Version 10: colors of the pills of the columns.
+  ///
+  /// Version 11: the default view of each sheet.
   @override
-  int get schemaVersion => 10;
+  int get schemaVersion => 11;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -268,6 +273,11 @@ class ExcelliumDatabase extends _$ExcelliumDatabase {
       }
       if (from < 10) {
         await m.addColumn(columnRecords, columnRecords.pillColors);
+      }
+      // Before version 2, the views table was just created above, with this
+      // column already.
+      if (from >= 2 && from < 11) {
+        await m.addColumn(viewRecords, viewRecords.isDefault);
       }
     },
     beforeOpen: (details) async {

@@ -175,6 +175,19 @@ final class WorkbookService {
   Future<void> deleteView(ViewId id) =>
       _change(() => _store.views.deleteView(id));
 
+  /// The view [sheetId] opens on; `null` for the full view. The history is
+  /// left untouched if that view already is the default.
+  Future<void> setDefaultView(SheetId sheetId, ViewId? viewId) => _change<bool>(
+    () => _store.transaction(() async {
+      final views = await _store.views.getViews(sheetId);
+      final current = views.where((view) => view.isDefault).firstOrNull;
+      if (current?.id == viewId) return false;
+      await _store.views.setDefaultView(sheetId, viewId);
+      return true;
+    }),
+    changed: (changed) => changed,
+  );
+
   /// An empty name is rejected. In that case, or if the name is unchanged, the
   /// history is left untouched.
   /// Returns `false`, without changing anything, if [name] is empty, is the

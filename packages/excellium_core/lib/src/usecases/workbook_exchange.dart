@@ -154,9 +154,14 @@ Future<void> writeWorkbook(
         ),
     ]);
 
+    // A damaged file may mark several views as the default: the first one
+    // wins.
+    final defaultView = source.views
+        .where((view) => view.isDefault)
+        .firstOrNull;
     for (final view in source.views) {
       final spec = view.spec;
-      await store.views.createView(
+      final created = await store.views.createView(
         sheetId,
         name: view.name,
         spec: ViewSpec(
@@ -186,6 +191,9 @@ Future<void> writeWorkbook(
           groupBy: columnIds[spec.groupBy],
         ),
       );
+      if (identical(view, defaultView)) {
+        await store.views.setDefaultView(sheetId, created.id);
+      }
     }
   }
 }

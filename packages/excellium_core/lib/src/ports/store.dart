@@ -98,16 +98,22 @@ abstract interface class ViewRepository {
 
   Future<List<SavedView>> getViews(SheetId sheetId);
 
-  /// The view is placed last.
+  /// The view is placed last, and is not the default view of its sheet.
   Future<SavedView> createView(
     SheetId sheetId, {
     required String name,
     required ViewSpec spec,
   });
 
-  /// Saves the name and the content of [view], but not its position.
+  /// Saves the name and the content of [view], but neither its position nor
+  /// whether it is the default view, which [setDefaultView] changes.
   Future<void> updateView(SavedView view);
 
+  /// Makes [viewId] the view the sheet opens on, and the other views of the
+  /// sheet stop being it. `null` makes the full view the default again.
+  Future<void> setDefaultView(SheetId sheetId, ViewId? viewId);
+
+  /// Deleting the default view makes the full view the default again.
   Future<void> deleteView(ViewId id);
 }
 
