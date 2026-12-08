@@ -12,6 +12,7 @@ import '../../shared/name_field.dart';
 import '../../shared/pixel_lines.dart';
 import '../../shared/popover.dart';
 import '../../shared/providers.dart';
+import '../grid/edge_auto_scroll.dart';
 import '../grid/grid_providers.dart';
 import '../grid/header_click.dart';
 import '../views/view_providers.dart';
@@ -162,6 +163,10 @@ class _ColumnHeaderState extends ConsumerState<ColumnHeader> {
                           : Draggable<ColumnDrag>(
                               data: ColumnDrag(column.id),
                               axis: Axis.horizontal,
+                              onDragStarted: () => GridDragAutoScroll.follow(
+                                context,
+                                Axis.horizontal,
+                              ),
                               feedback: HeaderDragFeedback(label: column.label),
                               childWhenDragging: const Opacity(
                                 opacity: 0.4,

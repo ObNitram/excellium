@@ -13,6 +13,7 @@ import '../editing/cell_entry.dart';
 import '../views/view_providers.dart';
 import '../workbook/workbook_providers.dart';
 import 'cell_keys.dart';
+import 'edge_auto_scroll.dart';
 import 'grid_providers.dart';
 
 /// In display order, each row once even when it is shown in several groups.
@@ -169,11 +170,6 @@ class CellRangeSelector extends ConsumerStatefulWidget {
 /// of the selected cell selects cells once it leaves it.
 class _CellRangeSelectorState extends ConsumerState<CellRangeSelector>
     implements GestureArenaMember {
-  static const _autoScrollPeriod = Duration(milliseconds: 16);
-
-  /// Points scrolled at each period, at most: farther past the edge, faster.
-  static const double _maxAutoScrollStep = 40;
-
   late final _keys = FocusNode(
     debugLabel: 'Plage de cellules',
     skipTraversal: true,
@@ -300,7 +296,7 @@ class _CellRangeSelectorState extends ConsumerState<CellRangeSelector>
   }
 
   void _startAutoScroll() => _autoScroll = Timer.periodic(
-    _autoScrollPeriod,
+    gridAutoScrollPeriod,
     (_) => _scrollTowardsPointer(),
   );
 
@@ -553,32 +549,13 @@ class _CellRangeSelectorState extends ConsumerState<CellRangeSelector>
     _followPointer();
     final local = box.globalToLocal(_lastPointerPosition);
     final rows = _rowsIn(box);
-    _scrollBy(
+    autoScrollTowardsEdge(
       widget.verticalScroll,
-      _pastEdge(local.dy, rows.top, rows.bottom),
+      distancePastEdge(local.dy, rows.top, rows.bottom),
     );
-    _scrollBy(
+    autoScrollTowardsEdge(
       widget.horizontalScroll,
-      _pastEdge(local.dx, rows.left, rows.right),
-    );
-  }
-
-  /// Negative before [start], positive after [end].
-  static double _pastEdge(double position, double start, double end) =>
-      position < start
-      ? position - start
-      : (position > end ? position - end : 0);
-
-  static void _scrollBy(ScrollController scroll, double pastEdge) {
-    if (pastEdge == 0 || !scroll.hasClients) return;
-    final position = scroll.position;
-    final step =
-        pastEdge.sign * (pastEdge.abs() / 3).clamp(2, _maxAutoScrollStep);
-    position.jumpTo(
-      (position.pixels + step).clamp(
-        position.minScrollExtent,
-        position.maxScrollExtent,
-      ),
+      distancePastEdge(local.dx, rows.left, rows.right),
     );
   }
 

@@ -18,6 +18,7 @@ import '../views/view_providers.dart';
 import 'calc_pane.dart';
 import 'cell_range.dart';
 import 'cell_view.dart';
+import 'edge_auto_scroll.dart';
 import 'grid_providers.dart';
 import 'grid_shimmer.dart';
 import 'grid_scrollbar.dart';
@@ -538,104 +539,109 @@ class _SheetGridState extends ConsumerState<SheetGrid> {
                 height: AppSizes.rowHeight,
                 edges: [Edges(bottom: Line(AppColors.headerLine))],
               ),
-              child: CellRangeSelector(
+              child: GridDragAutoScroll(
                 horizontalScroll: _gridScroll,
                 verticalScroll: _rowsScroll,
                 rowsTop: snap(AppSizes.rowHeight),
-                child: LayoutBuilder(
-                  builder: (context, constraints) => SingleChildScrollView(
-                    controller: _gridScroll,
-                    scrollDirection: Axis.horizontal,
-                    child: SizedBox(
-                      width: width < constraints.maxWidth
-                          ? constraints.maxWidth
-                          : width,
-                      height: constraints.maxHeight,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              const _Corner(),
-                              for (final (index, column) in columns.indexed)
-                                ColumnHeader(
-                                  key: ValueKey(column.id),
-                                  column: column,
-                                  width: widthOf(column),
-                                  allColumns: allColumns,
-                                  shownColumnIds: shownColumnIds,
-                                  selectionJoinsColumnOnLeft:
-                                      isWholeColumnSelectedAt(index) &&
-                                      isWholeColumnSelectedAt(index - 1),
-                                  selectionJoinsColumnOnRight:
-                                      isWholeColumnSelectedAt(index) &&
-                                      isWholeColumnSelectedAt(index + 1),
-                                ),
-                              _AddButton(
-                                tooltip: 'Ajouter une colonne',
-                                onPressed: () => ref
-                                    .read(workbookServiceProvider)
-                                    .addColumn(sheet.id),
-                              ),
-                            ],
-                          ),
-                          Expanded(
-                            child: Stack(
-                              fit: StackFit.expand,
-                              // The fill handle stays within the rows.
-                              clipBehavior: Clip.hardEdge,
+                child: CellRangeSelector(
+                  horizontalScroll: _gridScroll,
+                  verticalScroll: _rowsScroll,
+                  rowsTop: snap(AppSizes.rowHeight),
+                  child: LayoutBuilder(
+                    builder: (context, constraints) => SingleChildScrollView(
+                      controller: _gridScroll,
+                      scrollDirection: Axis.horizontal,
+                      child: SizedBox(
+                        width: width < constraints.maxWidth
+                            ? constraints.maxWidth
+                            : width,
+                        height: constraints.maxHeight,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
                               children: [
-                                CustomScrollView(
-                                  controller: _rowsScroll,
-                                  scrollBehavior:
-                                      GridScrollbar.withoutAutomaticScrollbar(
-                                        context,
-                                      ),
-                                  semanticChildCount: items.length,
-                                  slivers: [
-                                    // Given the height of each item, the list jumps
-                                    // straight to any offset: without them, it lays
-                                    // out every row in between to find where it
-                                    // lands, which froze a dragged scrollbar.
-                                    SliverVariedExtentList.builder(
-                                      itemCount: items.length,
-                                      itemExtentBuilder: (index, _) =>
-                                          extentOf(items[index]),
-                                      findChildIndexCallback: (key) =>
-                                          indexOfKey[key],
-                                      itemBuilder: (context, index) =>
-                                          buildItem(index),
-                                    ),
-                                    // The end of the scrolling falls on a whole
-                                    // pixel too.
-                                    SliverToBoxAdapter(
-                                      child: PixelHeight(child: tail()),
-                                    ),
-                                  ],
-                                ),
-                                if (fillHandleAt case (
-                                  :final itemIndex,
-                                  :final columnIndex,
-                                ))
-                                  ListenableBuilder(
-                                    listenable: _rowsScroll,
-                                    builder: (context, _) => Positioned(
-                                      left:
-                                          rightOfColumn(columnIndex) -
-                                          FillHandle.extent / 2,
-                                      top:
-                                          bottomOfItem(itemIndex) -
-                                          (_rowsScroll.hasClients
-                                              ? _rowsScroll.offset
-                                              : 0) -
-                                          FillHandle.extent / 2,
-                                      child: const FillHandle(),
-                                    ),
+                                const _Corner(),
+                                for (final (index, column) in columns.indexed)
+                                  ColumnHeader(
+                                    key: ValueKey(column.id),
+                                    column: column,
+                                    width: widthOf(column),
+                                    allColumns: allColumns,
+                                    shownColumnIds: shownColumnIds,
+                                    selectionJoinsColumnOnLeft:
+                                        isWholeColumnSelectedAt(index) &&
+                                        isWholeColumnSelectedAt(index - 1),
+                                    selectionJoinsColumnOnRight:
+                                        isWholeColumnSelectedAt(index) &&
+                                        isWholeColumnSelectedAt(index + 1),
                                   ),
+                                _AddButton(
+                                  tooltip: 'Ajouter une colonne',
+                                  onPressed: () => ref
+                                      .read(workbookServiceProvider)
+                                      .addColumn(sheet.id),
+                                ),
                               ],
                             ),
-                          ),
-                        ],
+                            Expanded(
+                              child: Stack(
+                                fit: StackFit.expand,
+                                // The fill handle stays within the rows.
+                                clipBehavior: Clip.hardEdge,
+                                children: [
+                                  CustomScrollView(
+                                    controller: _rowsScroll,
+                                    scrollBehavior:
+                                        GridScrollbar.withoutAutomaticScrollbar(
+                                          context,
+                                        ),
+                                    semanticChildCount: items.length,
+                                    slivers: [
+                                      // Given the height of each item, the list jumps
+                                      // straight to any offset: without them, it lays
+                                      // out every row in between to find where it
+                                      // lands, which froze a dragged scrollbar.
+                                      SliverVariedExtentList.builder(
+                                        itemCount: items.length,
+                                        itemExtentBuilder: (index, _) =>
+                                            extentOf(items[index]),
+                                        findChildIndexCallback: (key) =>
+                                            indexOfKey[key],
+                                        itemBuilder: (context, index) =>
+                                            buildItem(index),
+                                      ),
+                                      // The end of the scrolling falls on a whole
+                                      // pixel too.
+                                      SliverToBoxAdapter(
+                                        child: PixelHeight(child: tail()),
+                                      ),
+                                    ],
+                                  ),
+                                  if (fillHandleAt case (
+                                    :final itemIndex,
+                                    :final columnIndex,
+                                  ))
+                                    ListenableBuilder(
+                                      listenable: _rowsScroll,
+                                      builder: (context, _) => Positioned(
+                                        left:
+                                            rightOfColumn(columnIndex) -
+                                            FillHandle.extent / 2,
+                                        top:
+                                            bottomOfItem(itemIndex) -
+                                            (_rowsScroll.hasClients
+                                                ? _rowsScroll.offset
+                                                : 0) -
+                                            FillHandle.extent / 2,
+                                        child: const FillHandle(),
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
                   ),
@@ -784,6 +790,7 @@ class _RowNumberState extends ConsumerState<_RowNumber> {
         ),
         axis: Axis.vertical,
         dragAnchorStrategy: _besideTheRowNumbers,
+        onDragStarted: () => GridDragAutoScroll.follow(context, Axis.vertical),
         feedback: HeaderDragFeedback(label: 'Ligne $number'),
         childWhenDragging: const Opacity(
           opacity: 0.4,
