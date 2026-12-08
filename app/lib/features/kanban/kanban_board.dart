@@ -13,6 +13,8 @@ import '../../shared/name_field.dart';
 import '../../shared/popover.dart';
 import '../../shared/providers.dart';
 import '../columns/delete_category.dart';
+import '../constraints/constraint_text.dart';
+import '../editing/cell_input_error_text.dart';
 import '../columns/rename_category.dart';
 import '../grid/cell_format.dart';
 import '../grid/column_type_ui.dart';
@@ -29,8 +31,8 @@ import '../views/view_providers.dart';
 ///
 /// A 1 – n Reference column provides the steps too: the rows of the sheet it
 /// links to, in their order, and each card is in the step of the row it links
-/// to. Those steps belong to the other sheet: they are neither added, renamed,
-/// moved nor deleted here.
+/// to. Those steps belong to the other sheet: a step added here is a row added
+/// there, but they are neither renamed, moved nor deleted here.
 class KanbanBoard extends ConsumerWidget {
   const KanbanBoard({super.key, required this.sheet});
 
@@ -179,6 +181,48 @@ class KanbanBoard extends ConsumerWidget {
       ref.read(rowToRevealProvider.notifier).reveal(row.id);
     }
 
+    /// Why [name] could not be added as a step, or `null` once it is.
+    Future<String?> addStep(String name) async {
+      if (stepsAreCategories) {
+        return await service.addCategory(keyColumn, name)
+            ? null
+            : 'L\'étape « $name » existe déjà.';
+      }
+      // The first column names the rows of the linked sheet, as in a
+      // reference cell.
+      final labelColumn = ref
+          .read(columnsProvider(linkedSheetId))
+          .value
+          ?.firstOrNull;
+      if (labelColumn == null) return null;
+      final CellValue label;
+      switch (parseCellInput(
+        labelColumn.type,
+        name,
+        quantityUnit: labelColumn.quantityUnit,
+      )) {
+        case CellInputRejected(error: CellInputError.notTypable):
+          return 'La colonne « ${labelColumn.label} », qui donne leur nom aux '
+              'étapes, ne se saisit pas au clavier.';
+        case CellInputRejected(:final error):
+          return cellInputErrorText(error, labelColumn.quantityUnit);
+        case CellInputOk(value: null):
+          return null;
+        case CellInputOk(:final value?):
+          label = value;
+      }
+      final labelText = plainText(label);
+      if (steps.any((step) => nameOfStep(step) == labelText)) {
+        return 'L\'étape « $labelText » existe déjà.';
+      }
+      try {
+        await service.addRowWith(linkedSheetId, {labelColumn.id: label});
+        return null;
+      } on ConstraintRefusalException catch (refusal) {
+        return constraintRefusalText(refusal.violation);
+      }
+    }
+
     int hiddenIn(String step) =>
         (filledByStep[step] ?? 0) - (rowsByStep[step]?.length ?? 0);
 
@@ -271,13 +315,10 @@ class KanbanBoard extends ConsumerWidget {
                   ),
                 ),
               ),
-            if (stepsAreCategories)
-              Align(
-                alignment: Alignment.topCenter,
-                child: _AddStep(
-                  onAdd: (name) => service.addCategory(keyColumn, name),
-                ),
-              ),
+            Align(
+              alignment: Alignment.topCenter,
+              child: _AddStep(onAdd: addStep),
+            ),
           ],
         ),
       ),
@@ -711,12 +752,14 @@ class _LaneState extends State<_Lane> {
   }
 }
 
-/// After the last step. The new step is added to the categories of the column.
+/// After the last step. The new step is a category added to the column, or a
+/// row added to the linked sheet.
 class _AddStep extends StatefulWidget {
   const _AddStep({required this.onAdd});
 
-  /// Returns `false` if the step could not be added (name already taken).
-  final Future<bool> Function(String name) onAdd;
+  /// Returns why the step could not be added (name already taken), shown under
+  /// the field, or `null` once it is.
+  final Future<String?> Function(String name) onAdd;
 
   @override
   State<_AddStep> createState() => _AddStepState();
@@ -746,12 +789,12 @@ class _AddStepState extends State<_AddStep> {
   Future<void> _submit() async {
     final text = _name.text.trim();
     if (text.isEmpty) return _close();
-    final added = await widget.onAdd(text);
+    final refusal = await widget.onAdd(text);
     if (!mounted) return;
-    if (added) {
+    if (refusal == null) {
       _close();
     } else {
-      setState(() => _error = 'L\'étape « $text » existe déjà.');
+      setState(() => _error = refusal);
       _focus.requestFocus();
     }
   }

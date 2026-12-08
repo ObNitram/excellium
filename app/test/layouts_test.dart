@@ -1364,12 +1364,12 @@ void main() {
       expect(stepOfCard(tester, 'Relecture', people), 'Hugo Petit');
     });
 
-    testWidgets('les étapes appartiennent à la feuille liée : elles ne '
-        's\'ajoutent, ne se déplacent, ne se suppriment ni ne se renomment '
-        'pas ici', (tester) async {
+    testWidgets('les étapes appartiennent à la feuille liée : elles ne se '
+        'déplacent, ne se suppriment ni ne se renomment pas ici', (
+      tester,
+    ) async {
       await openKanban(tester);
 
-      expect(find.byKey(const Key('add-step')), findsNothing);
       for (final step in people) {
         expect(
           find.byTooltip('Déplacer l\'étape $step vers la gauche'),
@@ -1386,6 +1386,84 @@ void main() {
       await tester.tap(find.text('Hugo Petit'));
       await tester.pumpAndSettle();
       expect(find.byType(NameField), findsNothing);
+    });
+
+    Future<CellValue?> nameOfMember(int index) async => (await book.rows(
+      book.team,
+    ))[index][(await book.column('Nom', book.team)).id];
+
+    Future<void> addStep(WidgetTester tester, String name) async {
+      await tester.tap(find.byKey(const Key('add-step')));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const Key('new-step')), name);
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('ajouter une étape crée une ligne dans la feuille liée, '
+        'nommée dans sa première colonne', (tester) async {
+      await openKanban(tester);
+
+      await addStep(tester, 'Léa Roux');
+
+      final members = await book.rows(book.team);
+      expect(members, hasLength(4));
+      expect(await nameOfMember(3), const TextValue('Léa Roux'));
+      // The new step is displayed, empty, after the others.
+      expect(find.byKey(const Key('new-step')), findsNothing);
+      expect(
+        tester.getTopLeft(find.text('Léa Roux')).dx,
+        greaterThan(tester.getTopLeft(find.text('Inès Moreau')).dx),
+      );
+      expect(
+        find.byKey(Key('add-card-${members[3].id.value}')),
+        findsOneWidget,
+      );
+      expect(await book.rows(), hasLength(3));
+    });
+
+    testWidgets('une étape qui existe déjà est refusée avec un message', (
+      tester,
+    ) async {
+      await openKanban(tester);
+
+      await addStep(tester, 'Hugo Petit');
+
+      expect(find.text('L\'étape « Hugo Petit » existe déjà.'), findsOneWidget);
+      expect(await book.rows(book.team), hasLength(3));
+    });
+
+    testWidgets('un nom que la première colonne de la feuille liée ne peut '
+        'pas recevoir est refusé avec un message', (tester) async {
+      final members = await book.rows(book.team);
+      final name = (await book.columns(book.team)).first;
+      await book.service.changeColumnType(name, ColumnType.number);
+      for (final (index, member) in members.indexed) {
+        await book.service.setValue(
+          member,
+          await book.column('Nom', book.team),
+          NumberValue(index + 1),
+        );
+      }
+      await openKanban(tester);
+
+      await addStep(tester, 'Léa Roux');
+      expect(
+        find.text('Saisissez un nombre, par exemple 12,5.'),
+        findsOneWidget,
+      );
+      expect(await book.rows(book.team), hasLength(3));
+
+      // The steps are named as the cells of the column show their numbers.
+      await tester.enterText(find.byKey(const Key('new-step')), '2,0');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(find.text('L\'étape « 2 » existe déjà.'), findsOneWidget);
+
+      await tester.enterText(find.byKey(const Key('new-step')), '4');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(await nameOfMember(3), const NumberValue(4));
     });
 
     testWidgets('une étape porte le nom de sa ligne, et le suit', (
