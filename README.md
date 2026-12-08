@@ -472,6 +472,7 @@ Pour remettre exactement en place ce qu'une suppression a retiré, le stockage s
 - Une action composée (créer une feuille avec ses colonnes et ses lignes) s'annule d'un coup.
 - Une formule ou une case de calcul tapée lettre par lettre s'annule d'un coup : les enregistrements de même clé, à moins de deux secondes d'intervalle, sont fusionnés.
 - Tout ce que l'assistant change pendant une réponse s'annule d'un coup (`UndoHistory.group`), quel que soit le nombre d'outils appelés. Une modification faite à la main pendant qu'il répond fait partie de la même étape.
+- Entrée enregistre une saisie sans l'attendre : annuler, rétablir ou annuler une étape seule attend d'abord la fin des modifications en cours, si bien qu'un Ctrl+Z juste après Entrée annule cette saisie et non l'étape d'avant. Une modification commencée pendant une annulation l'attend à son tour. Seule une réponse de l'assistant n'est pas attendue : Ctrl+Z annule ce qu'elle a déjà écrit. Une action qui lit le classeur avant de savoir ce qu'elle change (une saisie, renommer ou supprimer une feuille…) ouvre son étape avant cette lecture.
 - Valider une cellule sans la changer, ou une suppression refusée, ne crée pas d'étape.
 - L'historique garde les 100 dernières modifications, en mémoire, le temps de la session.
 - La vue en cours (tri, filtres, regroupement, colonnes masquées) n'en fait pas partie : c'est un réglage d'affichage.

@@ -56,6 +56,14 @@ final class WorkbookService {
     return history.change(label, action, mergeKey: mergeKey);
   }
 
+  /// For an action that reads the store before it knows what it changes: the
+  /// entry begins at once, so that an undo asked meanwhile waits for it, and
+  /// takes the name of the first change made inside.
+  Future<T> _changeNamedInside<T>(Future<T> Function() action) {
+    if (_unrecordedDepth > 0) return action();
+    return history.change(null, action);
+  }
+
   static String _cellLabel(ColumnDef column, SheetRow row) =>
       '« ${column.label} », ligne ${row.position + 1}';
 
@@ -280,7 +288,7 @@ final class WorkbookService {
   Future<ColumnDef> addColumn(SheetId sheetId) =>
       _change('Ajout d\'une colonne', () => _store.columns.addColumn(sheetId));
 
-  Future<void> deleteView(ViewId id) async {
+  Future<void> deleteView(ViewId id) => _changeNamedInside(() async {
     final view = await _store.views.getView(id);
     await _change(
       view == null
@@ -288,56 +296,58 @@ final class WorkbookService {
           : 'Suppression de la vue « ${view.name} »',
       () => _store.views.deleteView(id),
     );
-  }
+  });
 
   /// The view [sheetId] opens on; `null` for the full view. The history is
   /// left untouched if that view already is the default.
-  Future<void> setDefaultView(SheetId sheetId, ViewId? viewId) async {
-    final view = viewId == null ? null : await _store.views.getView(viewId);
-    await _change(
-      view == null
-          ? 'Vue complète par défaut'
-          : 'Vue par défaut : « ${view.name} »',
-      () => _store.transaction(() async {
-        final views = await _store.views.getViews(sheetId);
-        final current = views.where((view) => view.isDefault).firstOrNull;
-        if (current?.id == viewId) return;
-        await _store.views.setDefaultView(sheetId, viewId);
-      }),
-    );
-  }
+  Future<void> setDefaultView(SheetId sheetId, ViewId? viewId) =>
+      _changeNamedInside(() async {
+        final view = viewId == null ? null : await _store.views.getView(viewId);
+        await _change(
+          view == null
+              ? 'Vue complète par défaut'
+              : 'Vue par défaut : « ${view.name} »',
+          () => _store.transaction(() async {
+            final views = await _store.views.getViews(sheetId);
+            final current = views.where((view) => view.isDefault).firstOrNull;
+            if (current?.id == viewId) return;
+            await _store.views.setDefaultView(sheetId, viewId);
+          }),
+        );
+      });
 
   /// An empty name is rejected. In that case, or if the name is unchanged, the
   /// history is left untouched.
   /// Returns `false`, without changing anything, if [name] is empty, is the
   /// name of the sheet already, or is that of another sheet, whatever its
   /// capitals: two tabs, or two linked sheets, would read the same.
-  Future<bool> renameSheet(Sheet sheet, String name) async {
-    final trimmed = name.trim();
-    if (trimmed.isEmpty || trimmed == sheet.name) return false;
-    final taken = (await _store.sheets.getSheets()).any(
-      (other) =>
-          other.id != sheet.id &&
-          other.name.toLowerCase() == trimmed.toLowerCase(),
-    );
-    if (taken) return false;
-    await _change(
-      'Renommage de la feuille « ${sheet.name} » en « $trimmed »',
-      () => _store.transaction(() async {
-        await _rewriteFormulasOfTheWorkbook(
-          renamedSheet: sheet,
-          newName: trimmed,
+  Future<bool> renameSheet(Sheet sheet, String name) =>
+      _changeNamedInside(() async {
+        final trimmed = name.trim();
+        if (trimmed.isEmpty || trimmed == sheet.name) return false;
+        final taken = (await _store.sheets.getSheets()).any(
+          (other) =>
+              other.id != sheet.id &&
+              other.name.toLowerCase() == trimmed.toLowerCase(),
         );
-        await _store.sheets.renameSheet(sheet.id, trimmed);
-      }),
-    );
-    return true;
-  }
+        if (taken) return false;
+        await _change(
+          'Renommage de la feuille « ${sheet.name} » en « $trimmed »',
+          () => _store.transaction(() async {
+            await _rewriteFormulasOfTheWorkbook(
+              renamedSheet: sheet,
+              newName: trimmed,
+            );
+            await _store.sheets.renameSheet(sheet.id, trimmed);
+          }),
+        );
+        return true;
+      });
 
   /// Reference columns of other sheets that targeted it lose their linked sheet
   /// and their values. Returns `false`, without changing anything, if it is the
   /// last sheet: a workbook always has at least one.
-  Future<bool> deleteSheet(SheetId id) async {
+  Future<bool> deleteSheet(SheetId id) => _changeNamedInside(() async {
     final name = (await _store.sheets.getSheets())
         .where((sheet) => sheet.id == id)
         .firstOrNull
@@ -379,7 +389,7 @@ final class WorkbookService {
         return true;
       }),
     );
-  }
+  });
 
   /// See [deleteColumns]. Returns `false`, without changing anything, if it is
   /// the last column of the sheet.
@@ -1190,7 +1200,7 @@ final class WorkbookService {
     SheetRow row,
     ColumnDef column,
     String input,
-  ) async {
+  ) => _changeNamedInside(() async {
     final stored = await _storedColumn(column);
     final result = parseCellInput(
       stored.type,
@@ -1211,7 +1221,7 @@ final class WorkbookService {
         }
         return null;
     }
-  }
+  });
 
   /// For values that are not typed in (checkbox, date picker…).
   ///

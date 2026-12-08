@@ -509,4 +509,99 @@ void main() {
       expect(await cellAt(0, 0), const TextValue('2'));
     });
   });
+
+  // Enter saves the input without waiting: a Ctrl+Z right after it reaches
+  // the history while the input is still being saved.
+  group('annuler pendant une modification', () {
+    test('Ctrl+Z juste après une saisie l\'annule, elle, une fois '
+        'enregistrée', () async {
+      await write(0, 0, const TextValue('A'));
+      final row = (await rows())[1];
+      final column = (await columns())[0];
+
+      final input = service.enterText(row, column, 'B');
+      final undone = service.undo();
+      await input;
+      expect(await undone, isTrue);
+
+      expect(await cellAt(1, 0), isNull);
+      expect(await cellAt(0, 0), const TextValue('A'));
+      expect(labels(), ['Saisie dans « A », ligne 1']);
+      expect(await service.redo(), isTrue);
+      expect(await cellAt(1, 0), const TextValue('B'));
+    });
+
+    test('Ctrl+Z pendant l\'écriture d\'une valeur l\'annule, elle', () async {
+      await write(0, 0, const TextValue('A'));
+      final row = (await rows())[1];
+      final column = (await columns())[0];
+
+      final input = service.setValue(row, column, const TextValue('B'));
+      final undone = service.undo();
+      await input;
+      expect(await undone, isTrue);
+
+      expect(await cellAt(1, 0), isNull);
+      expect(await cellAt(0, 0), const TextValue('A'));
+      expect(await service.redo(), isTrue);
+      expect(await cellAt(1, 0), const TextValue('B'));
+    });
+
+    test('Ctrl+Z juste après avoir renommé une feuille annule le '
+        'renommage', () async {
+      await write(0, 0, const TextValue('A'));
+
+      final renamed = service.renameSheet(sheet, 'Budget');
+      final undone = service.undo();
+      await renamed;
+      await undone;
+
+      expect((await store.sheets.getSheets()).single.name, sheet.name);
+      expect(await cellAt(0, 0), const TextValue('A'));
+    });
+
+    test('une modification commencée pendant une annulation vient après '
+        'elle', () async {
+      await write(0, 0, const TextValue('A'));
+      await write(1, 0, const TextValue('B'));
+      final row = (await rows())[2];
+      final column = (await columns())[0];
+
+      final undone = service.undo();
+      final input = service.setValue(row, column, const TextValue('C'));
+      await undone;
+      await input;
+
+      expect(await cellAt(1, 0), isNull);
+      expect(await cellAt(2, 0), const TextValue('C'));
+      expect(labels(), [
+        'Saisie dans « A », ligne 1',
+        'Saisie dans « A », ligne 3',
+      ]);
+      expect(service.history.canRedo, isFalse);
+      await service.undo();
+      expect(await cellAt(2, 0), isNull);
+      expect(await cellAt(0, 0), const TextValue('A'));
+    });
+
+    test('pendant un groupe, Ctrl+Z annule ce qu\'il a déjà écrit sans '
+        'attendre sa fin', () async {
+      final groupMayEnd = Completer<void>();
+      final group = service.history.group(() async {
+        await write(0, 0, const TextValue('A'));
+        await groupMayEnd.future;
+        await write(1, 0, const TextValue('B'));
+      });
+      await Future<void>.delayed(Duration.zero);
+
+      expect(await service.undo(), isTrue);
+      expect(await cellAt(0, 0), isNull);
+
+      groupMayEnd.complete();
+      await group;
+      expect(await cellAt(1, 0), const TextValue('B'));
+      expect(await service.undo(), isTrue);
+      expect(await cellAt(1, 0), isNull);
+    });
+  });
 }

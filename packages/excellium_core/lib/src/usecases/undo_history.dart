@@ -36,6 +36,12 @@ final class HistoryEntry {
 ///
 /// Changes made inside a [group] make one entry too, however long they take:
 /// a whole request to the assistant is undone at once.
+///
+/// Undoing, redoing and reverting wait for the changes in progress, which the
+/// user made before asking: Enter saves an input without waiting, and a Ctrl+Z
+/// right after it must undo that input. A change begun meanwhile waits for
+/// them in turn. A group is not waited for: undoing during the assistant's
+/// reply takes back what it has written so far.
 final class UndoHistory implements InverseWriteJournal {
   UndoHistory(
     ExcelliumStore store, {
@@ -73,9 +79,17 @@ final class UndoHistory implements InverseWriteJournal {
   bool _openStepMergesIntoLast = false;
   Object? _openStepMergeKey;
 
-  /// While an undo or a redo applies an entry, what it writes goes here rather
-  /// than into the open step: it is the way back.
-  List<InverseWrite>? _capture;
+  /// While an undo or a redo applies an entry, what it writes goes into the
+  /// list this key holds in its zone, rather than into the open step: it is
+  /// the way back. A zone rather than a field, so that a change made at the
+  /// same time elsewhere is not taken for part of it.
+  final Object _moveCaptureZoneKey = Object();
+
+  List<InverseWrite>? get _moveCapture =>
+      Zone.current[_moveCaptureZoneKey] as List<InverseWrite>?;
+
+  /// Completes when the last change in progress ends.
+  Completer<void>? _changesEnded;
 
   Object? _lastKey;
   DateTime? _lastAt;
@@ -100,14 +114,14 @@ final class UndoHistory implements InverseWriteJournal {
   Stream<void> get changes => _changes.stream;
 
   @override
-  bool get isRecording => _capture != null || _changesInProgress > 0;
+  bool get isRecording => _moveCapture != null || _changesInProgress > 0;
 
   @override
-  List<InverseWrite>? get keptInverses => _capture ?? _openStep;
+  List<InverseWrite>? get keptInverses => _moveCapture ?? _openStep;
 
   @override
   void keep(InverseWrite inverse) {
-    if (_capture case final capture?) {
+    if (_moveCapture case final capture?) {
       capture.add(inverse);
       return;
     }
@@ -119,13 +133,14 @@ final class UndoHistory implements InverseWriteJournal {
     (_openStep ??= []).add(inverse);
   }
 
-  /// Runs [action] as one entry named [label]. Begun while another change or
+  /// Runs [action] as one entry named [label], or, without one, after the
+  /// first change made inside it that has one. Begun while another change or
   /// a group is in progress, it is part of their entry.
   ///
   /// With [mergeKey], it joins the previous entry if that one had the same key
   /// and began less than [mergeWindow] before.
   Future<T> change<T>(
-    String label,
+    String? label,
     Future<T> Function() action, {
     Object? mergeKey,
   }) => _inProgress(label, action, mergeKey: mergeKey, isGroup: false);
@@ -143,7 +158,13 @@ final class UndoHistory implements InverseWriteJournal {
     Object? mergeKey,
     required bool isGroup,
   }) async {
+    // Inside an undo: a repair after a revert, whose writes are part of it.
+    if (_moveCapture != null) return action();
+    while (_changesInProgress == 0 && _previousMove != null) {
+      await _previousMove;
+    }
     if (_changesInProgress == 0) {
+      _changesEnded = Completer();
       final now = _clock();
       _openStepLabel = label;
       _openStepMergeKey = isGroup ? null : mergeKey;
@@ -170,6 +191,8 @@ final class UndoHistory implements InverseWriteJournal {
       if (_changesInProgress == 0) {
         _closeOpenStep();
         _openStepLabel = null;
+        _changesEnded?.complete();
+        _changesEnded = null;
       }
     }
   }
@@ -253,8 +276,17 @@ final class UndoHistory implements InverseWriteJournal {
       });
 
   Future<T> _oneAtATime<T>(Future<T> Function() move) {
+    Future<T> afterTheChangesInProgress() async {
+      while (_changesInProgress > 0 && _groupsInProgress == 0) {
+        await _changesEnded!.future;
+      }
+      return move();
+    }
+
     final previous = _previousMove;
-    final result = previous == null ? move() : previous.then((_) => move());
+    final result = previous == null
+        ? afterTheChangesInProgress()
+        : previous.then((_) => afterTheChangesInProgress());
     late final Future<void> settled;
     settled = result.then<void>((_) {}, onError: (_) {}).whenComplete(() {
       if (identical(_previousMove, settled)) _previousMove = null;
@@ -286,17 +318,16 @@ final class UndoHistory implements InverseWriteJournal {
     required bool laterChangesKept,
     Future<void> Function()? andThen,
   }) async {
-    final capture = _capture = [];
-    try {
-      await recordingStore.transaction(() async {
+    final capture = <InverseWrite>[];
+    await runZoned(
+      () => recordingStore.transaction(() async {
         for (final write in inverse.reversed) {
           await write(recordingStore, laterChangesKept: laterChangesKept);
         }
         if (andThen != null) await andThen();
-      });
-    } finally {
-      _capture = null;
-    }
+      }),
+      zoneValues: {_moveCaptureZoneKey: capture},
+    );
     return capture;
   }
 
