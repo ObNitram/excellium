@@ -29,11 +29,16 @@ final class SystemFileDialogs implements FileDialogs {
       acceptedTypeGroups: const [_workbooks, if (!kIsWeb) _anyFile],
     );
     if (file == null) return null;
-    return (name: file.name, bytes: await file.readAsBytes());
+    return (
+      name: file.name,
+      // In a browser, `path` is a blob address that means nothing to the user.
+      location: kIsWeb ? file.name : file.path,
+      bytes: await file.readAsBytes(),
+    );
   }
 
   @override
-  Future<bool> save({required String name, required Uint8List bytes}) async {
+  Future<String?> save({required String name, required Uint8List bytes}) async {
     final file = XFile.fromData(
       bytes,
       name: name,
@@ -44,14 +49,14 @@ final class SystemFileDialogs implements FileDialogs {
     if (kIsWeb) {
       // A browser has no "Save" dialog: the file is downloaded under its name.
       await file.saveTo(name);
-      return true;
+      return name;
     }
     final location = await getSaveLocation(
       suggestedName: name,
       acceptedTypeGroups: const [_workbooks],
     );
-    if (location == null) return false;
+    if (location == null) return null;
     await file.saveTo(location.path);
-    return true;
+    return location.path;
   }
 }

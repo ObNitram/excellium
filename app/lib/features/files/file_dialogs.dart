@@ -2,7 +2,9 @@ import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-typedef PickedFile = ({String name, Uint8List bytes});
+/// [location] is the full path of the file on a computer; a browser only gives
+/// its name.
+typedef PickedFile = ({String name, String location, Uint8List bytes});
 
 /// The actual implementation is in `bootstrap/file_dialogs.dart`; tests replace
 /// it with a fake one.
@@ -10,8 +12,9 @@ abstract interface class FileDialogs {
   /// Returns `null` if the user gives up.
   Future<PickedFile?> open();
 
-  /// In a browser, starts the download. Returns `false` if the user gives up.
-  Future<bool> save({required String name, required Uint8List bytes});
+  /// In a browser, starts the download. Returns where the file was written,
+  /// like the location of a [PickedFile], or `null` if the user gives up.
+  Future<String?> save({required String name, required Uint8List bytes});
 }
 
 /// Provided at startup, like the store.

@@ -24,8 +24,11 @@ class FakeFileDialogs implements FileDialogs {
   /// System error thrown when saving.
   Object? saveError;
 
-  PickedFile? saved;
+  ({String name, Uint8List bytes})? saved;
   int opened = 0;
+
+  /// Where the files are, as a computer gives their path.
+  static const folder = '/home/utilisateur/Documents';
 
   @override
   Future<PickedFile?> open() async {
@@ -34,13 +37,16 @@ class FakeFileDialogs implements FileDialogs {
   }
 
   @override
-  Future<bool> save({required String name, required Uint8List bytes}) async {
+  Future<String?> save({required String name, required Uint8List bytes}) async {
     if (saveError case final error?) throw error;
-    if (!accept) return false;
+    if (!accept) return null;
     saved = (name: name, bytes: bytes);
-    return true;
+    return '$folder/$name';
   }
 }
+
+PickedFile picked(String name, Uint8List bytes) =>
+    (name: name, location: '${FakeFileDialogs.folder}/$name', bytes: bytes);
 
 void main() {
   late Workbook book;
@@ -159,10 +165,7 @@ void main() {
     testWidgets(
       'en fait un classeur à côté, ouvert dans une nouvelle fenêtre',
       (tester) async {
-        dialogs.toOpen = (
-          name: 'budget.excellium',
-          bytes: await otherWorkbook(),
-        );
+        dialogs.toOpen = picked('budget.excellium', await otherWorkbook());
         await open(tester);
 
         await fileMenu(tester, 'Ouvrir un fichier…');
@@ -180,6 +183,7 @@ void main() {
             id: windows.opened.single,
             name: 'budget',
             lastOpenedAt: testNow,
+            fileLocation: '/home/utilisateur/Documents/budget.excellium',
           ),
         );
         expect(
@@ -204,7 +208,7 @@ void main() {
       final uncompressed = Uint8List.fromList(
         gzip.decode(await otherWorkbook()),
       );
-      dialogs.toOpen = (name: 'budget.excellium', bytes: uncompressed);
+      dialogs.toOpen = picked('budget.excellium', uncompressed);
       await open(tester);
 
       await fileMenu(tester, 'Ouvrir un fichier…');
@@ -267,7 +271,7 @@ void main() {
       testWidgets('$description est refusé, sans créer de classeur', (
         tester,
       ) async {
-        dialogs.toOpen = (name: 'notes.csv', bytes: bytes);
+        dialogs.toOpen = picked('notes.csv', bytes);
         await open(tester);
 
         await fileMenu(tester, 'Ouvrir un fichier…');
@@ -288,10 +292,7 @@ void main() {
       await open(tester);
       await fileMenu(tester, 'Enregistrer une copie…');
 
-      dialogs.toOpen = (
-        name: 'Classeur.excellium',
-        bytes: dialogs.saved!.bytes,
-      );
+      dialogs.toOpen = picked('Classeur.excellium', dialogs.saved!.bytes);
       await fileMenu(tester, 'Ouvrir un fichier…');
 
       expect(await createdSheetNames(), ['Équipe', 'Tâches']);

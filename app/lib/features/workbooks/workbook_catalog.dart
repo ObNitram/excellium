@@ -10,6 +10,7 @@ final class WorkbookEntry {
     required this.id,
     required this.name,
     required this.lastOpenedAt,
+    this.fileLocation,
   });
 
   /// The name of its database and of its lock; never shown.
@@ -17,18 +18,36 @@ final class WorkbookEntry {
   final String name;
   final DateTime lastOpenedAt;
 
+  /// The file it was opened from, or last saved to: its full path on a
+  /// computer, its name in a browser. The workbook does not follow the changes
+  /// of the file, nor the file those of the workbook.
+  final String? fileLocation;
+
+  WorkbookEntry copyWith({
+    String? name,
+    DateTime? lastOpenedAt,
+    String? fileLocation,
+  }) => WorkbookEntry(
+    id: id,
+    name: name ?? this.name,
+    lastOpenedAt: lastOpenedAt ?? this.lastOpenedAt,
+    fileLocation: fileLocation ?? this.fileLocation,
+  );
+
   @override
   bool operator ==(Object other) =>
       other is WorkbookEntry &&
       other.id == id &&
       other.name == name &&
-      other.lastOpenedAt == lastOpenedAt;
+      other.lastOpenedAt == lastOpenedAt &&
+      other.fileLocation == fileLocation;
 
   @override
-  int get hashCode => Object.hash(id, name, lastOpenedAt);
+  int get hashCode => Object.hash(id, name, lastOpenedAt, fileLocation);
 
   @override
-  String toString() => 'WorkbookEntry($id, $name, $lastOpenedAt)';
+  String toString() =>
+      'WorkbookEntry($id, $name, $lastOpenedAt, $fileLocation)';
 }
 
 /// What a tab or a window opens, before the catalog records the opening.
@@ -99,9 +118,7 @@ List<WorkbookEntry> withWorkbookOpened(
   }
   return [
     for (final entry in workbooks)
-      entry.id == workbook.id
-          ? WorkbookEntry(id: entry.id, name: entry.name, lastOpenedAt: at)
-          : entry,
+      entry.id == workbook.id ? entry.copyWith(lastOpenedAt: at) : entry,
   ];
 }
 
@@ -111,9 +128,16 @@ List<WorkbookEntry> withWorkbookRenamed(
   String name,
 ) => [
   for (final entry in workbooks)
-    entry.id == id
-        ? WorkbookEntry(id: id, name: name, lastOpenedAt: entry.lastOpenedAt)
-        : entry,
+    entry.id == id ? entry.copyWith(name: name) : entry,
+];
+
+List<WorkbookEntry> withWorkbookFile(
+  List<WorkbookEntry> workbooks,
+  String id,
+  String fileLocation,
+) => [
+  for (final entry in workbooks)
+    entry.id == id ? entry.copyWith(fileLocation: fileLocation) : entry,
 ];
 
 List<WorkbookEntry> withoutWorkbook(List<WorkbookEntry> workbooks, String id) =>
@@ -124,8 +148,9 @@ List<WorkbookEntry> withoutWorkbook(List<WorkbookEntry> workbooks, String id) =>
 
 const _catalogVersion = 1;
 
-/// `{"version": 1, "workbooks": [{"id": …, "name": …, "lastOpenedAt": …}]}`,
-/// the date in milliseconds since the Unix epoch.
+/// `{"version": 1, "workbooks": [{"id": …, "name": …, "lastOpenedAt": …,
+/// "file": …}]}`, the date in milliseconds since the Unix epoch, "file" only
+/// for a workbook that has one.
 String encodeWorkbookCatalog(List<WorkbookEntry> workbooks) => jsonEncode({
   'version': _catalogVersion,
   'workbooks': [
@@ -134,6 +159,7 @@ String encodeWorkbookCatalog(List<WorkbookEntry> workbooks) => jsonEncode({
         'id': workbook.id,
         'name': workbook.name,
         'lastOpenedAt': workbook.lastOpenedAt.millisecondsSinceEpoch,
+        'file': ?workbook.fileLocation,
       },
   ],
 });
@@ -160,6 +186,10 @@ List<WorkbookEntry> decodeWorkbookCatalog(String text) {
             id: id,
             name: name,
             lastOpenedAt: DateTime.fromMillisecondsSinceEpoch(lastOpenedAt),
+            fileLocation: switch (workbook) {
+              {'file': final String fileLocation} => fileLocation,
+              _ => null,
+            },
           ),
     ];
   }

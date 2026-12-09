@@ -13,29 +13,32 @@ import 'workbook_catalog.dart';
 import 'workbook_storage.dart';
 import 'workbook_windows.dart';
 
-/// File → Ouvrir un classeur: the workbooks of the application, the most
-/// recently opened first. Each one opens in a new tab or window, except the
-/// workbook of this window and those open elsewhere.
+/// File → Ouvrir les documents récents: the workbooks of the application, the
+/// most recently opened first, each with the file it was opened from or last
+/// saved to. Each one opens in a new tab or window, except the workbook of this
+/// window and those open elsewhere.
 ///
 /// [screen] stays valid once the dialog is closed, for what opening a workbook
 /// shows afterwards.
-Future<void> showWorkbooksDialog(BuildContext screen) => showDialog<void>(
+Future<void> showRecentDocumentsDialog(BuildContext screen) => showDialog<void>(
   context: screen,
-  builder: (_) => _WorkbooksDialog(screen: screen),
+  builder: (_) => _RecentDocumentsDialog(screen: screen),
 );
 
 typedef _Listing = ({List<WorkbookEntry> workbooks, Set<String> openElsewhere});
 
-class _WorkbooksDialog extends ConsumerStatefulWidget {
-  const _WorkbooksDialog({required this.screen});
+class _RecentDocumentsDialog extends ConsumerStatefulWidget {
+  const _RecentDocumentsDialog({required this.screen});
 
   final BuildContext screen;
 
   @override
-  ConsumerState<_WorkbooksDialog> createState() => _WorkbooksDialogState();
+  ConsumerState<_RecentDocumentsDialog> createState() =>
+      _RecentDocumentsDialogState();
 }
 
-class _WorkbooksDialogState extends ConsumerState<_WorkbooksDialog> {
+class _RecentDocumentsDialogState
+    extends ConsumerState<_RecentDocumentsDialog> {
   late Future<_Listing> _listing = _read();
 
   Future<_Listing> _read() async {
@@ -74,15 +77,15 @@ class _WorkbooksDialogState extends ConsumerState<_WorkbooksDialog> {
     final opensTabs = ref.watch(workbookWindowsProvider).opensTabs;
     final now = ref.read(clockProvider)();
     return AlertDialog(
-      title: const Text('Ouvrir un classeur'),
+      title: const Text('Documents récents'),
       content: SizedBox(
-        width: 440,
+        width: 520,
         child: FutureBuilder(
           future: _listing,
           builder: (context, snapshot) {
             if (snapshot.error case final error?) {
               return Text(
-                'La liste des classeurs n\'a pas pu être lue. '
+                'La liste des documents récents n\'a pas pu être lue. '
                 'Détail technique : $error',
               );
             }
@@ -109,6 +112,7 @@ class _WorkbooksDialogState extends ConsumerState<_WorkbooksDialog> {
                       if (workbook.id == current)
                         _WorkbookRow(
                           name: currentName,
+                          fileLocation: workbook.fileLocation,
                           detail: opensTabs
                               ? 'Dans cet onglet'
                               : 'Dans cette '
@@ -118,6 +122,7 @@ class _WorkbooksDialogState extends ConsumerState<_WorkbooksDialog> {
                       else if (listing.openElsewhere.contains(workbook.id))
                         _WorkbookRow(
                           name: workbook.name,
+                          fileLocation: workbook.fileLocation,
                           detail: opensTabs
                               ? 'Ouvert dans un autre onglet'
                               : 'Ouvert dans une autre fenêtre',
@@ -125,6 +130,7 @@ class _WorkbooksDialogState extends ConsumerState<_WorkbooksDialog> {
                       else
                         _WorkbookRow(
                           name: workbook.name,
+                          fileLocation: workbook.fileLocation,
                           detail: recentDateLabel(
                             workbook.lastOpenedAt,
                             now: now,
@@ -155,6 +161,7 @@ class _WorkbooksDialogState extends ConsumerState<_WorkbooksDialog> {
 class _WorkbookRow extends StatelessWidget {
   const _WorkbookRow({
     required this.name,
+    required this.fileLocation,
     required this.detail,
     this.isCurrent = false,
     this.onOpen,
@@ -162,6 +169,9 @@ class _WorkbookRow extends StatelessWidget {
   });
 
   final String name;
+
+  /// Whole, even if it takes several lines.
+  final String? fileLocation;
 
   /// Where it is open, or when it was last opened.
   final String detail;
@@ -190,6 +200,13 @@ class _WorkbookRow extends StatelessWidget {
               fontWeight: isCurrent ? FontWeight.w600 : FontWeight.w400,
             ),
           ),
+          if (fileLocation case final fileLocation?) ...[
+            const SizedBox(height: 2),
+            Text(
+              fileLocation,
+              style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
+            ),
+          ],
           const SizedBox(height: 2),
           Text(
             detail,

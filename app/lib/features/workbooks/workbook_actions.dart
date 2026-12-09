@@ -16,6 +16,7 @@ Future<WorkbookEntry> createWorkbook(
   WidgetRef ref, {
   required String name,
   WorkbookContent? content,
+  String? fileLocation,
 }) async {
   final storage = ref.read(workbookStorageProvider);
   final catalog = ref.read(workbookCatalogProvider);
@@ -57,6 +58,7 @@ Future<WorkbookEntry> createWorkbook(
         id: id,
         name: uniqueWorkbookName(workbooks, name),
         lastOpenedAt: clock(),
+        fileLocation: fileLocation,
       );
       return [...workbooks, created];
     });
@@ -113,7 +115,7 @@ Future<void> showInNewWindow(
         constraints: const BoxConstraints(maxWidth: 400),
         child: const Text(
           'Le navigateur a empêché l\'ouverture d\'un nouvel onglet. Le '
-          'classeur est aussi dans Fichier → Ouvrir un classeur.',
+          'classeur est aussi dans Fichier → Ouvrir les documents récents.',
         ),
       ),
       actions: [
@@ -165,10 +167,13 @@ Future<bool> deleteWorkbook(
   final confirmed = await confirmDelete(
     context,
     title: 'Supprimer le classeur « ${workbook.name} » ?',
-    message:
-        'Ses feuilles et ses conversations avec l\'assistant seront '
-        'supprimées. Ctrl+Z ne le fera pas revenir : seul ce qui est fait '
-        'dans un classeur s\'annule.',
+    message: [
+      'Ses feuilles et ses conversations avec l\'assistant seront '
+          'supprimées. Ctrl+Z ne le fera pas revenir : seul ce qui est fait '
+          'dans un classeur s\'annule.',
+      if (workbook.fileLocation case final fileLocation?)
+        'Le fichier « $fileLocation » n\'est pas supprimé.',
+    ].join('\n\n'),
   );
   if (!confirmed) return false;
 

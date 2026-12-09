@@ -21,7 +21,7 @@ import '../styling/style_settings.dart';
 import '../views/view_providers.dart';
 import '../workbooks/current_workbook.dart';
 import '../workbooks/workbook_actions.dart';
-import '../workbooks/workbooks_dialog.dart';
+import '../workbooks/recent_documents_dialog.dart';
 import 'sheet_actions.dart';
 import 'workbook_providers.dart';
 
@@ -152,9 +152,9 @@ List<Widget> _file(
       onTap: () => openNewWorkbook(screen, act),
     ),
     _item(
-      label: 'Ouvrir un classeur…',
+      label: 'Ouvrir les documents récents…',
       close: close,
-      onTap: () => showWorkbooksDialog(screen),
+      onTap: () => showRecentDocumentsDialog(screen),
     ),
     _item(
       label: 'Ouvrir un fichier…',

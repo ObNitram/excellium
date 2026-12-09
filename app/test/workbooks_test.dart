@@ -386,7 +386,7 @@ void main() {
     });
   });
 
-  group('ouvrir un classeur', () {
+  group('documents récents', () {
     late FakeWorkbookCatalog catalog;
     late FakeWorkbookStorage storage;
     late FakeWorkbookWindows windows;
@@ -417,7 +417,7 @@ void main() {
       );
       await tester.tap(find.text('Fichier'));
       await tester.pumpAndSettle();
-      await tester.tap(inPanel('Ouvrir un classeur…'));
+      await tester.tap(inPanel('Ouvrir les documents récents…'));
       await tester.pumpAndSettle();
     }
 
@@ -425,7 +425,7 @@ void main() {
         'lesquels sont ouverts', (tester) async {
       await showList(tester);
 
-      expect(find.text('Ouvrir un classeur'), findsOne);
+      expect(find.text('Documents récents'), findsOne);
       final names = ['Classeur', 'Budget', 'Archives'];
       final tops = [
         for (final name in names) tester.getTopLeft(inDialog(name)).dy,
@@ -474,7 +474,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(windows.opened, isEmpty);
-      expect(find.text('Ouvrir un classeur'), findsOne);
+      expect(find.text('Documents récents'), findsOne);
     });
 
     testWidgets('supprimer un classeur fermé, après confirmation', (
@@ -494,7 +494,7 @@ void main() {
       expect(catalog.workbooks.map((w) => w.id), isNot(contains('archives')));
       expect(storage.heldHere, isEmpty);
       // The list stays open, without it.
-      expect(find.text('Ouvrir un classeur'), findsOne);
+      expect(find.text('Documents récents'), findsOne);
       expect(inDialog('Archives'), findsNothing);
       expect(inDialog('Budget'), findsOne);
     });

@@ -27,22 +27,54 @@ String workbookNameFromFileName(String fileName) {
   return name.trim().isEmpty ? newWorkbookName : name.trim();
 }
 
-/// In a browser, downloads it.
+/// In a browser, downloads it. The recent documents show the file under the
+/// workbook.
 ///
 /// The workbook stays in the application; the file is not updated by later
 /// changes.
 Future<void> saveWorkbookCopy(BuildContext context, WidgetRef ref) async {
   final service = ref.read(workbookServiceProvider);
   final dialogs = ref.read(fileDialogsProvider);
-  final name = workbookFileNameFor(ref.read(workbookNameProvider));
+  final workbookName = ref.read(workbookNameProvider);
+  final String? fileLocation;
   try {
     final file = encodeWorkbookFile(await service.exportWorkbook());
-    await dialogs.save(name: name, bytes: file);
+    fileLocation = await dialogs.save(
+      name: workbookFileNameFor(workbookName),
+      bytes: file,
+    );
   } on Object catch (error) {
     if (!context.mounted) return;
     await showMessage(
       context,
       title: 'Le fichier n\'a pas pu être enregistré',
+      message: 'Détail technique : $error',
+    );
+    return;
+  }
+  if (fileLocation == null || !context.mounted) return;
+  await _showFileInRecentDocuments(context, ref, fileLocation);
+}
+
+Future<void> _showFileInRecentDocuments(
+  BuildContext context,
+  WidgetRef ref,
+  String fileLocation,
+) async {
+  final workbookId = ref.read(openedWorkbookProvider).id;
+  try {
+    await ref
+        .read(workbookCatalogProvider)
+        .update(
+          (workbooks) => withWorkbookFile(workbooks, workbookId, fileLocation),
+        );
+  } on Object catch (error) {
+    if (!context.mounted) return;
+    await showMessage(
+      context,
+      title:
+          'Le fichier est enregistré, mais n\'apparaîtra pas dans les '
+          'documents récents',
       message: 'Détail technique : $error',
     );
   }
@@ -91,12 +123,18 @@ Future<void> openWorkbookFile(BuildContext context, WidgetRef ref) async {
   if (!context.mounted) return;
 
   final name = workbookNameFromFileName(file.name);
+  final fileLocation = file.location;
   final WorkbookEntry created;
   try {
     created = await whileShowing(
       context,
       'Ouverture de « $name »…',
-      () => createWorkbook(ref, name: name, content: content),
+      () => createWorkbook(
+        ref,
+        name: name,
+        content: content,
+        fileLocation: fileLocation,
+      ),
     );
   } on Object catch (error) {
     if (!context.mounted) return;
