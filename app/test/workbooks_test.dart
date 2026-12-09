@@ -94,6 +94,50 @@ void main() {
       ]);
     });
 
+    test('la sauvegarde automatique ne touche que le classeur visé, et reste '
+        'quand il est rouvert, renommé ou enregistré ailleurs', () {
+      final workbooks = [
+        entry('a', 'Budget', sunday, file: '/home/u/budget.excellium'),
+        entry('b', 'Notes', sunday),
+      ];
+      final withAutoSave = withWorkbookAutoSave(workbooks, 'a', autoSave: true);
+      expect(withAutoSave.map((workbook) => workbook.autoSave), [true, false]);
+
+      final changed = withWorkbookFile(
+        withWorkbookRenamed(
+          withWorkbookOpened(withAutoSave, (
+            id: 'a',
+            name: 'Budget',
+          ), at: monday),
+          'a',
+          'Budget 2027',
+        ),
+        'a',
+        '/media/clé/budget.excellium',
+      );
+      expect(changed.first.autoSave, isTrue);
+      expect(
+        withWorkbookAutoSave(changed, 'a', autoSave: false).first.autoSave,
+        isFalse,
+      );
+    });
+
+    test('la sauvegarde automatique n\'est écrite que si elle est active', () {
+      expect(
+        encodeWorkbookCatalog([entry('a', 'Budget', sunday)]),
+        isNot(contains('autoSave')),
+      );
+      expect(
+        decodeWorkbookCatalog(
+          '{"version": 1, "workbooks": ['
+          '{"id": "a", "name": "A", "lastOpenedAt": 0, "autoSave": true},'
+          '{"id": "b", "name": "B", "lastOpenedAt": 0, "autoSave": "oui"}'
+          ']}',
+        ).map((workbook) => workbook.autoSave),
+        [true, false],
+      );
+    });
+
     test('le dernier ouvert vient en premier', () {
       expect(
         byMostRecentlyOpened([
@@ -114,6 +158,12 @@ void main() {
           monday,
           file: r'C:\Users\u\Documents\budget.excellium',
         ),
+        entry(
+          'classeur-2',
+          'Notes',
+          monday,
+          file: '/home/u/notes.excellium',
+        ).copyWith(autoSave: true),
       ];
       expect(
         decodeWorkbookCatalog(encodeWorkbookCatalog(workbooks)),

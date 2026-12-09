@@ -5,8 +5,10 @@ import 'dart:convert';
 import 'dart:io' show FileSystemException, gzip;
 import 'dart:typed_data';
 
+import 'package:excellium_app/features/files/auto_saver.dart';
 import 'package:excellium_app/features/files/file_dialogs.dart';
 import 'package:excellium_app/features/workbooks/workbook_catalog.dart';
+import 'package:excellium_app/shared/popover.dart';
 import 'package:excellium_core/excellium_core.dart';
 import 'package:excellium_app/shared/providers.dart';
 import 'package:excellium_core/memory.dart';
@@ -36,6 +38,9 @@ class FakeFileDialogs implements FileDialogs {
   /// By location.
   final Map<String, Uint8List> overwritten = {};
 
+  /// One per write, in order.
+  final List<String> overwrittenLocations = [];
+
   /// Where the files are, as a computer gives their path.
   static const folder = '/home/utilisateur/Documents';
 
@@ -60,6 +65,7 @@ class FakeFileDialogs implements FileDialogs {
   }) async {
     if (overwriteError case final error?) throw error;
     overwritten[location] = bytes;
+    overwrittenLocations.add(location);
   }
 }
 
@@ -264,6 +270,183 @@ void main() {
       );
       expect(find.textContaining('disque plein'), findsOne);
       expect(find.text('Enregistré dans « $budgetFile ».'), findsNothing);
+    });
+  });
+
+  group('sauvegarde automatique', () {
+    const budgetFile = '/home/utilisateur/Documents/budget.excellium';
+    const failure = 'La sauvegarde automatique a échoué';
+
+    void tiedToBudgetFile({required bool autoSave}) => catalog.workbooks = [
+      WorkbookEntry(
+        id: firstWorkbook.id,
+        name: firstWorkbook.name,
+        lastOpenedAt: DateTime(2026, 12, 1),
+        fileLocation: budgetFile,
+        autoSave: autoSave,
+      ),
+    ];
+
+    Future<void> openFileMenu(WidgetTester tester) =>
+        tap(tester, find.text('Fichier'));
+
+    bool menuItemIsChecked(WidgetTester tester) => tester
+        .widget<PanelItem>(
+          find.widgetWithText(PanelItem, 'Sauvegarde automatique'),
+        )
+        .selected;
+
+    /// Through the history of the window, as any change of the user.
+    Future<void> renameFirstSheet(String name) async {
+      final service = container.read(workbookServiceProvider);
+      await service.renameSheet(
+        (await book.store.sheets.getSheets()).first,
+        name,
+      );
+    }
+
+    Future<List<String>> savedSheetNames() async => [
+      for (final sheet in decodeWorkbookFile(
+        dialogs.overwritten[budgetFile]!,
+      ).sheets)
+        sheet.sheet.name,
+    ];
+
+    testWidgets('l\'activer écrit le classeur, coche l\'entrée et le dit dans '
+        'l\'infobulle', (tester) async {
+      tiedToBudgetFile(autoSave: false);
+      await open(tester);
+      await openFileMenu(tester);
+      expect(menuItemIsChecked(tester), isFalse);
+
+      await tap(tester, inPanel('Sauvegarde automatique'));
+
+      expect(dialogs.overwrittenLocations, [budgetFile]);
+      expect(catalog.workbooks.single.autoSave, isTrue);
+      expect(
+        find.byTooltip(
+          'Enregistrer (Ctrl+S)\n$budgetFile\nSauvegarde automatique activée',
+        ),
+        findsOne,
+      );
+      await openFileMenu(tester);
+      expect(menuItemIsChecked(tester), isTrue);
+    });
+
+    testWidgets('gardée d\'une ouverture à l\'autre, elle écrit chaque '
+        'modification deux secondes après, une rafale en une fois', (
+      tester,
+    ) async {
+      tiedToBudgetFile(autoSave: true);
+      await open(tester);
+      await openFileMenu(tester);
+      expect(menuItemIsChecked(tester), isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+
+      await renameFirstSheet('Personnes');
+      await tester.pump(const Duration(milliseconds: 1500));
+      expect(dialogs.overwrittenLocations, isEmpty);
+      await renameFirstSheet('Équipe 2027');
+      await tester.pump(const Duration(milliseconds: 1500));
+      expect(
+        dialogs.overwrittenLocations,
+        isEmpty,
+        reason: 'le délai repart à chaque modification',
+      );
+      await tester.pump(const Duration(milliseconds: 600));
+      await tester.pumpAndSettle();
+
+      expect(dialogs.overwrittenLocations, [budgetFile]);
+      expect(await savedSheetNames(), ['Équipe 2027', 'Tâches']);
+      expect(find.textContaining('Enregistré dans'), findsNothing);
+    });
+
+    testWidgets('Ctrl+Z est enregistré aussi', (tester) async {
+      tiedToBudgetFile(autoSave: true);
+      await open(tester);
+      await renameFirstSheet('Personnes');
+      await tester.pump(AutoSaver.delay);
+      await tester.pumpAndSettle();
+
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyZ);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pump(AutoSaver.delay);
+      await tester.pumpAndSettle();
+
+      expect(dialogs.overwrittenLocations, [budgetFile, budgetFile]);
+      expect(await savedSheetNames(), ['Équipe', 'Tâches']);
+    });
+
+    testWidgets('arrêtée, elle n\'écrit plus rien', (tester) async {
+      tiedToBudgetFile(autoSave: true);
+      await open(tester);
+
+      await openFileMenu(tester);
+      await tap(tester, inPanel('Sauvegarde automatique'));
+      expect(catalog.workbooks.single.autoSave, isFalse);
+      await renameFirstSheet('Personnes');
+      await tester.pump(AutoSaver.delay * 2);
+
+      expect(dialogs.overwrittenLocations, isEmpty);
+      expect(find.byTooltip('Enregistrer (Ctrl+S)\n$budgetFile'), findsOne);
+    });
+
+    testWidgets('sans fichier, l\'activer demande où ; y renoncer la laisse '
+        'arrêtée', (tester) async {
+      dialogs.accept = false;
+      await open(tester);
+
+      await openFileMenu(tester);
+      await tap(tester, inPanel('Sauvegarde automatique'));
+      expect(dialogs.saved, isNull);
+      expect(catalog.workbooks.single.autoSave, isFalse);
+      await openFileMenu(tester);
+      expect(menuItemIsChecked(tester), isFalse);
+
+      dialogs.accept = true;
+      await tap(tester, inPanel('Sauvegarde automatique'));
+      const chosen = '/home/utilisateur/Documents/Classeur.excellium';
+      expect(dialogs.saved!.name, 'Classeur.excellium');
+      expect(catalog.workbooks.single.autoSave, isTrue);
+      expect(catalog.workbooks.single.fileLocation, chosen);
+
+      await renameFirstSheet('Personnes');
+      await tester.pump(AutoSaver.delay);
+      await tester.pumpAndSettle();
+      expect(dialogs.overwrittenLocations, [chosen]);
+    });
+
+    testWidgets('un échec est annoncé une fois, jusqu\'à la prochaine '
+        'réussite', (tester) async {
+      tiedToBudgetFile(autoSave: true);
+      dialogs.overwriteError = const FileSystemException('clé retirée');
+      await open(tester);
+
+      Future<void> change(String name) async {
+        await renameFirstSheet(name);
+        await tester.pump(AutoSaver.delay);
+        await tester.pumpAndSettle();
+      }
+
+      await change('Un');
+      expect(find.text(failure), findsOne);
+      expect(find.textContaining('Dans « $budgetFile »'), findsOne);
+      expect(find.textContaining('clé retirée'), findsOne);
+      await tap(tester, find.widgetWithText(FilledButton, 'OK'));
+
+      await change('Deux');
+      expect(find.text(failure), findsNothing, reason: 'déjà annoncé');
+
+      dialogs.overwriteError = null;
+      await change('Trois');
+      expect(await savedSheetNames(), ['Trois', 'Tâches']);
+
+      dialogs.overwriteError = const FileSystemException('clé retirée');
+      await change('Quatre');
+      expect(find.text(failure), findsOne);
+      await tap(tester, find.widgetWithText(FilledButton, 'OK'));
     });
   });
 
