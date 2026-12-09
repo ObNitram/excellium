@@ -1,7 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
-// Only for its gzip, a reader independent of the one the format uses.
-import 'dart:io' show gzip;
+// For its gzip, a reader independent of the one the format uses, and the
+// error of a full disk.
+import 'dart:io' show FileSystemException, gzip;
 import 'dart:typed_data';
 
 import 'package:excellium_app/features/files/file_dialogs.dart';
@@ -29,6 +30,12 @@ class FakeFileDialogs implements FileDialogs {
   ({String name, Uint8List bytes})? saved;
   int opened = 0;
 
+  /// Thrown when a file is overwritten.
+  Object? overwriteError;
+
+  /// By location.
+  final Map<String, Uint8List> overwritten = {};
+
   /// Where the files are, as a computer gives their path.
   static const folder = '/home/utilisateur/Documents';
 
@@ -50,7 +57,10 @@ class FakeFileDialogs implements FileDialogs {
   Future<void> overwrite({
     required String location,
     required Uint8List bytes,
-  }) async {}
+  }) async {
+    if (overwriteError case final error?) throw error;
+    overwritten[location] = bytes;
+  }
 }
 
 PickedFile picked(String name, Uint8List bytes) =>
@@ -131,6 +141,131 @@ void main() {
     await store.close();
     return file;
   }
+
+  group('enregistrer', () {
+    const budgetFile = '/home/utilisateur/Documents/budget.excellium';
+    final saveButton = find.byKey(const Key('save-workbook'));
+
+    void tiedToBudgetFile() => catalog.workbooks = [
+      WorkbookEntry(
+        id: firstWorkbook.id,
+        name: firstWorkbook.name,
+        lastOpenedAt: DateTime(2026, 12, 1),
+        fileLocation: budgetFile,
+      ),
+    ];
+
+    Future<void> expectWrittenTo(String location) async {
+      expect(
+        decodeWorkbookFile(dialogs.overwritten[location]!),
+        await book.service.exportWorkbook(),
+      );
+    }
+
+    testWidgets('le bouton dit dans quel fichier il enregistre', (
+      tester,
+    ) async {
+      tiedToBudgetFile();
+      await open(tester);
+
+      expect(find.byTooltip('Enregistrer (Ctrl+S)\n$budgetFile'), findsOne);
+    });
+
+    testWidgets('écrit le classeur dans son fichier, sans rien demander', (
+      tester,
+    ) async {
+      tiedToBudgetFile();
+      await open(tester);
+
+      await tap(tester, saveButton);
+
+      await expectWrittenTo(budgetFile);
+      expect(dialogs.saved, isNull, reason: 'aucune boîte « Enregistrer »');
+      expect(find.text('Enregistré dans « $budgetFile ».'), findsOne);
+    });
+
+    testWidgets('Ctrl+S et Fichier → Enregistrer font de même', (tester) async {
+      tiedToBudgetFile();
+      await open(tester);
+
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyS);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pumpAndSettle();
+      await expectWrittenTo(budgetFile);
+
+      dialogs.overwritten.clear();
+      await fileMenu(tester, 'Enregistrer');
+      await expectWrittenTo(budgetFile);
+      expect(dialogs.saved, isNull);
+    });
+
+    testWidgets('écrit les dernières modifications', (tester) async {
+      tiedToBudgetFile();
+      await open(tester);
+      await book.service.renameSheet(
+        (await book.store.sheets.getSheets()).first,
+        'Personnes',
+      );
+
+      await tap(tester, saveButton);
+
+      final content = decodeWorkbookFile(dialogs.overwritten[budgetFile]!);
+      expect(content.sheets.map((s) => s.sheet.name), ['Personnes', 'Tâches']);
+    });
+
+    testWidgets('sans fichier, demande où, puis retient le fichier choisi', (
+      tester,
+    ) async {
+      await open(tester);
+      expect(find.byTooltip('Enregistrer… (Ctrl+S)'), findsOne);
+
+      await tap(tester, saveButton);
+      expect(dialogs.saved!.name, 'Classeur.excellium');
+      const chosen = '/home/utilisateur/Documents/Classeur.excellium';
+      expect(find.byTooltip('Enregistrer (Ctrl+S)\n$chosen'), findsOne);
+      expect(catalog.workbooks.single.fileLocation, chosen);
+
+      dialogs.saved = null;
+      await tap(tester, saveButton);
+      expect(dialogs.saved, isNull, reason: 'plus de boîte « Enregistrer »');
+      await expectWrittenTo(chosen);
+    });
+
+    testWidgets('une copie enregistrée devient le fichier du classeur', (
+      tester,
+    ) async {
+      tiedToBudgetFile();
+      await open(tester);
+
+      await fileMenu(tester, 'Enregistrer une copie…');
+      const copy = '/home/utilisateur/Documents/Classeur.excellium';
+      expect(find.byTooltip('Enregistrer (Ctrl+S)\n$copy'), findsOne);
+
+      await tap(tester, saveButton);
+      await expectWrittenTo(copy);
+      expect(dialogs.overwritten, isNot(contains(budgetFile)));
+    });
+
+    testWidgets('une erreur est annoncée, et le fichier garde son contenu', (
+      tester,
+    ) async {
+      tiedToBudgetFile();
+      dialogs.overwriteError = const FileSystemException('disque plein');
+      await open(tester);
+
+      await tap(tester, saveButton);
+
+      expect(find.text('Le classeur n\'a pas pu être enregistré'), findsOne);
+      expect(find.textContaining('Dans « $budgetFile »'), findsOne);
+      expect(
+        find.textContaining('Le fichier garde son contenu précédent.'),
+        findsOne,
+      );
+      expect(find.textContaining('disque plein'), findsOne);
+      expect(find.text('Enregistré dans « $budgetFile ».'), findsNothing);
+    });
+  });
 
   group('enregistrer une copie', () {
     testWidgets('écrit tout le classeur dans le fichier', (tester) async {
