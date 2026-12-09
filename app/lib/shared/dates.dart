@@ -1,4 +1,4 @@
-/// French names, for the Calendar layout and the dropdown calendar.
+/// French names and labels of dates.
 library;
 
 const monthNames = [
@@ -73,3 +73,15 @@ String periodLabel(DateTime first, DateTime last) {
 String shortDate(DateTime day, {required int year}) =>
     '${day.day} ${shortMonthNames[day.month - 1]}'
     '${day.year == year ? '' : ' ${day.year}'}';
+
+/// "Aujourd'hui, 14:05", "Hier, 9:30", "28 nov.", "3 déc. 2025": when a
+/// conversation or a workbook was last used.
+String recentDateLabel(DateTime at, {required DateTime now}) {
+  final day = DateTime(at.year, at.month, at.day);
+  final today = DateTime(now.year, now.month, now.day);
+  final time = '${at.hour}:${at.minute.toString().padLeft(2, '0')}';
+  if (day == today) return 'Aujourd\'hui, $time';
+  if (day == DateTime(now.year, now.month, now.day - 1)) return 'Hier, $time';
+  final dayAndMonth = '${at.day} ${shortMonthNames[at.month - 1]}';
+  return at.year == now.year ? dayAndMonth : '$dayAndMonth ${at.year}';
+}

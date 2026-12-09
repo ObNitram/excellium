@@ -12,31 +12,55 @@ import 'bootstrap/formulas.dart';
 import 'bootstrap/fractional_scale.dart';
 import 'bootstrap/link_opener.dart';
 import 'bootstrap/storage.dart';
+import 'bootstrap/workbook_catalog.dart';
 import 'bootstrap/workbook_lock.dart';
+import 'bootstrap/workbook_storage.dart';
+import 'bootstrap/workbook_windows.dart';
 import 'features/assistant/api_key_store.dart';
 import 'features/assistant/assistant_chat.dart';
 import 'features/clipboard/system_clipboard.dart';
 import 'features/files/file_dialogs.dart';
+import 'features/workbooks/current_workbook.dart';
+import 'features/workbooks/workbook_catalog.dart';
+import 'features/workbooks/workbook_startup.dart';
+import 'features/workbooks/workbook_storage.dart';
+import 'features/workbooks/workbook_title.dart';
+import 'features/workbooks/workbook_windows.dart';
 import 'shared/linked_text.dart';
 import 'shared/providers.dart';
 
-Future<void> main() async {
+/// On the desktop, [arguments] may name the workbook of the window
+/// (`--classeur=<id>`); in a browser, the address of the tab does.
+Future<void> main(List<String> arguments) async {
   // Like WidgetsFlutterBinding, plus the actual screen scale on Linux (125 %,
   // 150 %…).
   FractionalScaleBinding.ensureInitialized();
 
-  // Before opening the database: another tab may be writing to it.
-  await lockWorkbook(
-    workbookName,
-    onWaiting: () => runApp(const WorkbookOpenElsewhereApp()),
-  );
-
   // Composition root: the concrete storage and formula engines are chosen and
   // injected here, and only here.
+  const catalog = SystemWorkbookCatalog();
+  const storage = SystemWorkbookStorage();
+  const windows = SystemWorkbookWindows();
+
+  final WorkbookIdentity workbook;
   final ExcelliumStore store;
   final AssistantChoice? savedAssistantChoice;
   try {
-    store = await openStore();
+    // Before opening the database: another tab may be writing to it.
+    workbook = await lockWorkbookToOpen(
+      requested: requestedWorkbookId(arguments),
+      catalog: catalog,
+      storage: storage,
+      waitForLock: (workbook) => lockWorkbook(
+        workbook.id,
+        onWaiting: () {
+          windows.setTitle(windowTitleFor(workbook.name));
+          runApp(WorkbookOpenElsewhereApp(workbookName: workbook.name));
+        },
+      ),
+    );
+    showWorkbookAddress(workbook.id);
+    store = await openStore(workbook.id);
     savedAssistantChoice = await store.assistantChoice.getChoice();
   } catch (error) {
     runApp(StartupErrorApp(error: error));
@@ -47,6 +71,10 @@ Future<void> main() async {
     ProviderScope(
       overrides: [
         storeProvider.overrideWithValue(store),
+        openedWorkbookProvider.overrideWithValue(workbook),
+        workbookCatalogProvider.overrideWithValue(catalog),
+        workbookStorageProvider.overrideWithValue(storage),
+        workbookWindowsProvider.overrideWithValue(windows),
         formulaEngineProvider.overrideWithValue(createFormulaEngine()),
         fileDialogsProvider.overrideWithValue(const SystemFileDialogs()),
         linkOpenerProvider.overrideWithValue(const SystemLinkOpener()),

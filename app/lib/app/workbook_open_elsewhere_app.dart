@@ -1,13 +1,19 @@
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../features/workbooks/workbook_title.dart';
 import 'theme.dart';
 
 /// Shown while the workbook is open in another tab or window; the application
 /// starts by itself once it is closed there.
 class WorkbookOpenElsewhereApp extends StatelessWidget {
-  const WorkbookOpenElsewhereApp({super.key, this.inBrowser = kIsWeb});
+  const WorkbookOpenElsewhereApp({
+    super.key,
+    required this.workbookName,
+    this.inBrowser = kIsWeb,
+  });
 
+  final String workbookName;
   final bool inBrowser;
 
   @override
@@ -19,7 +25,7 @@ class WorkbookOpenElsewhereApp extends StatelessWidget {
         : 'Fermez l\'autre fenêtre : celle-ci ouvrira alors le classeur '
               'd\'elle-même.';
     return MaterialApp(
-      title: 'Excellium',
+      title: windowTitleFor(workbookName),
       debugShowCheckedModeBanner: false,
       theme: buildTheme(),
       home: Scaffold(
@@ -33,7 +39,7 @@ class WorkbookOpenElsewhereApp extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'Ce classeur est déjà ouvert dans $elsewhere',
+                    '« $workbookName » est déjà ouvert dans $elsewhere',
                     style: const TextStyle(
                       fontSize: 18,
                       fontWeight: FontWeight.w600,

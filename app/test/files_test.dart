@@ -4,6 +4,7 @@ import 'dart:io' show gzip;
 import 'dart:typed_data';
 
 import 'package:excellium_app/features/files/file_dialogs.dart';
+import 'package:excellium_app/features/workbooks/workbook_catalog.dart';
 import 'package:excellium_core/excellium_core.dart';
 import 'package:excellium_app/shared/providers.dart';
 import 'package:excellium_core/memory.dart';
@@ -44,16 +45,29 @@ class FakeFileDialogs implements FileDialogs {
 void main() {
   late Workbook book;
   late FakeFileDialogs dialogs;
+  late FakeWorkbookCatalog catalog;
+  late FakeWorkbookStorage storage;
+  late FakeWorkbookWindows windows;
   late ProviderContainer container;
 
   setUp(() async {
     book = await Workbook.create();
     dialogs = FakeFileDialogs();
+    catalog = FakeWorkbookCatalog();
+    storage = FakeWorkbookStorage();
+    windows = FakeWorkbookWindows();
   });
   tearDown(() => book.store.close());
 
   Future<void> open(WidgetTester tester) async {
-    container = await pumpApp(tester, book.store, fileDialogs: dialogs);
+    container = await pumpApp(
+      tester,
+      book.store,
+      fileDialogs: dialogs,
+      workbookCatalog: catalog,
+      workbookStorage: storage,
+      workbookWindows: windows,
+    );
     await tester.tap(find.text('Tâches'));
     await tester.pumpAndSettle();
   }
@@ -72,6 +86,14 @@ void main() {
 
   Future<List<String>> sheetNames() async => [
     for (final sheet in await book.store.sheets.getSheets()) sheet.name,
+  ];
+
+  /// The database of the workbook created from the file, which a new window
+  /// opened.
+  InMemoryStore created() => storage.stores[windows.opened.single]!;
+
+  Future<List<String>> createdSheetNames() async => [
+    for (final sheet in await created().sheets.getSheets()) sheet.name,
   ];
 
   /// Has a single sheet, "Budget 2027".
@@ -103,7 +125,7 @@ void main() {
       await fileMenu(tester, 'Enregistrer une copie…');
 
       final saved = dialogs.saved!;
-      expect(saved.name, 'classeur.excellium');
+      expect(saved.name, 'Classeur.excellium', reason: 'le nom du classeur');
       expect(saved.bytes.take(2), [0x1f, 0x8b], reason: 'compressé en gzip');
       final content = decodeWorkbookFile(saved.bytes);
       expect(content, await book.service.exportWorkbook());
@@ -134,27 +156,47 @@ void main() {
   });
 
   group('ouvrir un fichier', () {
-    testWidgets('remplace le classeur, après confirmation', (tester) async {
-      dialogs.toOpen = (name: 'budget.excellium', bytes: await otherWorkbook());
-      await open(tester);
+    testWidgets(
+      'en fait un classeur à côté, ouvert dans une nouvelle fenêtre',
+      (tester) async {
+        dialogs.toOpen = (
+          name: 'budget.excellium',
+          bytes: await otherWorkbook(),
+        );
+        await open(tester);
 
-      await fileMenu(tester, 'Ouvrir un fichier…');
-      expect(
-        find.text('Remplacer le classeur par « budget.excellium » ?'),
-        findsOne,
-      );
-      expect(find.textContaining('Ctrl+Z annule le remplacement'), findsOne);
-      // Nothing changes before the confirmation.
-      expect(await sheetNames(), ['Équipe', 'Tâches']);
-      await tap(tester, find.widgetWithText(FilledButton, 'Remplacer'));
+        await fileMenu(tester, 'Ouvrir un fichier…');
 
-      expect(await sheetNames(), ['Budget 2027']);
-      // The sheet of the file is displayed, with its content.
-      expect(find.text('Budget 2027'), findsOne);
-      expect(find.text('Tâches'), findsNothing);
-      expect(find.text('Poste'), findsOne);
-      expect(find.text('Loyer'), findsOne);
-    });
+        expect(windows.opened, hasLength(1));
+        expect(await createdSheetNames(), ['Budget 2027']);
+        final sheet = (await created().sheets.getSheets()).single;
+        final poste = (await created().columns.getColumns(sheet.id)).first;
+        expect(poste.name, 'Poste');
+        final rent = (await created().rows.getRows(sheet.id)).first;
+        expect(rent[poste.id], const TextValue('Loyer'));
+        expect(
+          catalog.workbooks.where((w) => w.id == windows.opened.single).single,
+          WorkbookEntry(
+            id: windows.opened.single,
+            name: 'budget',
+            lastOpenedAt: testNow,
+          ),
+        );
+        expect(
+          storage.heldHere,
+          isEmpty,
+          reason: 'la nouvelle fenêtre le prend',
+        );
+        expect(
+          find.text('« budget » s\'ouvre dans une nouvelle fenêtre.'),
+          findsOne,
+        );
+        // The workbook of this window does not change.
+        expect(await sheetNames(), ['Équipe', 'Tâches']);
+        expect(find.text('Tâches'), findsOne);
+        expect(canUndo(), isFalse);
+      },
+    );
 
     testWidgets('un fichier non compressé des premières versions s\'ouvre', (
       tester,
@@ -166,35 +208,8 @@ void main() {
       await open(tester);
 
       await fileMenu(tester, 'Ouvrir un fichier…');
-      await tap(tester, find.widgetWithText(FilledButton, 'Remplacer'));
 
-      expect(await sheetNames(), ['Budget 2027']);
-      expect(find.text('Loyer'), findsOne);
-    });
-
-    testWidgets('Annuler rend l\'ancien classeur', (tester) async {
-      dialogs.toOpen = (name: 'budget.excellium', bytes: await otherWorkbook());
-      await open(tester);
-      final before = await book.service.exportWorkbook();
-      await fileMenu(tester, 'Ouvrir un fichier…');
-      await tap(tester, find.widgetWithText(FilledButton, 'Remplacer'));
-
-      await tap(tester, find.byTooltip('Annuler (Ctrl+Z)'));
-
-      expect(await book.service.exportWorkbook(), before);
-      expect(find.text('Tâches'), findsOne);
-      expect(find.text('Budget 2027'), findsNothing);
-    });
-
-    testWidgets('refuser la confirmation ne change rien', (tester) async {
-      dialogs.toOpen = (name: 'budget.excellium', bytes: await otherWorkbook());
-      await open(tester);
-
-      await fileMenu(tester, 'Ouvrir un fichier…');
-      await tap(tester, find.widgetWithText(TextButton, 'Annuler'));
-
-      expect(await sheetNames(), ['Équipe', 'Tâches']);
-      expect(canUndo(), isFalse);
+      expect(await createdSheetNames(), ['Budget 2027']);
     });
 
     testWidgets('renoncer à choisir un fichier ne fait rien', (tester) async {
@@ -204,7 +219,8 @@ void main() {
 
       expect(dialogs.opened, 1);
       expect(find.byType(AlertDialog), findsNothing);
-      expect(await sheetNames(), ['Équipe', 'Tâches']);
+      expect(windows.opened, isEmpty);
+      expect(storage.stores, isEmpty);
     });
 
     for (final (description, bytes, message) in [
@@ -248,7 +264,9 @@ void main() {
         'incomplet ou abîmé',
       ),
     ]) {
-      testWidgets('$description est refusé, le classeur reste', (tester) async {
+      testWidgets('$description est refusé, sans créer de classeur', (
+        tester,
+      ) async {
         dialogs.toOpen = (name: 'notes.csv', bytes: bytes);
         await open(tester);
 
@@ -256,14 +274,11 @@ void main() {
 
         expect(find.text('Ce fichier ne peut pas être ouvert'), findsOne);
         expect(find.textContaining(message), findsOne);
-        expect(
-          find.textContaining('Le classeur n\'a pas été modifié'),
-          findsOne,
-        );
         await tap(tester, find.widgetWithText(FilledButton, 'OK'));
         expect(find.byType(AlertDialog), findsNothing);
-        expect(await sheetNames(), ['Équipe', 'Tâches']);
-        expect(canUndo(), isFalse);
+        expect(storage.stores, isEmpty);
+        expect(catalog.workbooks.map((w) => w.id), [firstWorkbook.id]);
+        expect(windows.opened, isEmpty);
       });
     }
 
@@ -272,27 +287,31 @@ void main() {
     ) async {
       await open(tester);
       await fileMenu(tester, 'Enregistrer une copie…');
-      final file = dialogs.saved!;
-      // In the meantime, the workbook changes.
-      await book.service.deleteSheet(book.tasks.id);
-      await tester.pumpAndSettle();
-      expect(find.text('Tâches'), findsNothing);
 
-      dialogs.toOpen = (name: 'classeur.excellium', bytes: file.bytes);
+      dialogs.toOpen = (
+        name: 'Classeur.excellium',
+        bytes: dialogs.saved!.bytes,
+      );
       await fileMenu(tester, 'Ouvrir un fichier…');
-      await tap(tester, find.widgetWithText(FilledButton, 'Remplacer'));
 
-      expect(await sheetNames(), ['Équipe', 'Tâches']);
-      await tap(tester, find.text('Tâches'));
-      // Values, categories and reference to the other sheet are there.
-      expect(find.text('Maquette'), findsWidgets);
-      expect(find.text('Camille Martin'), findsWidgets);
+      expect(await createdSheetNames(), ['Équipe', 'Tâches']);
       // The reopened workbook has new identifiers: it is read again by names.
-      final tasks = (await book.store.sheets.getSheets()).last;
-      final budget = (await book.store.columns.getColumns(tasks.id))
+      final reopened = await WorkbookService(created()).exportWorkbook();
+      final tasks = (await created().sheets.getSheets()).last;
+      final budget = (await created().columns.getColumns(tasks.id))
           .firstWhere((column) => column.name == 'Budget');
-      final first = (await book.store.rows.getRows(tasks.id)).first;
+      final first = (await created().rows.getRows(tasks.id)).first;
       expect(first[budget.id], const NumberValue(1200));
+      expect(
+        encodeWorkbookJson(reopened).length,
+        encodeWorkbookJson(await book.service.exportWorkbook()).length,
+        reason: 'même contenu, aux identifiants près, de même longueur',
+      );
+      expect(
+        catalog.workbooks.map((w) => w.name),
+        containsAll(['Classeur', 'Classeur 2']),
+        reason: 'deux classeurs ne portent jamais le même nom',
+      );
     });
   });
 }

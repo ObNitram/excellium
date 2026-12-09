@@ -4,34 +4,38 @@ import 'package:excellium_storage_drift/excellium_storage_drift.dart';
 import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 
-/// This is the only file of the application that knows Drift. To change the
-/// storage engine, replace this function with another one that returns an
-/// [ExcelliumStore]; nothing else has to change in the application. This rule
-/// is enforced by `architecture_test.dart`.
+import 'storage_deletion_native.dart'
+    if (dart.library.js_interop) 'storage_deletion_web.dart';
+
+/// With the deletion of a database (`storage_deletion_*.dart`), this is the
+/// only file of the application that knows Drift. To change the storage
+/// engine, replace these functions with others that open an [ExcelliumStore]
+/// and delete its data; nothing else has to change in the application. This
+/// rule is enforced by `architecture_test.dart`.
 ///
 /// The database lives in the data folder of the application (not in
 /// "Documents"). In a browser, it lives in the storage that the browser
 /// reserves for the site: SQLite runs there in WebAssembly, from the two files
 /// of `web/` named below (see `tool/web_storage.dart`).
 ///
+/// Each workbook has its own database, named after its identifier, which is
+/// also the name of its lock (see `workbook_lock.dart`): `excellium.sqlite` for
+/// the workbook of the versions that had only one.
+///
 /// The workbook is read once here, so that any opening error surfaces at
 /// startup rather than leaving the screen waiting forever.
-/// The name of the database, which is also that of the lock that keeps the
-/// workbook open in a single place (see `workbook_lock.dart`).
-const String workbookName = 'excellium';
-
-Future<ExcelliumStore> openStore() async {
+Future<ExcelliumStore> openStore(String workbookId) async {
   // Filled in by Drift in a browser, once the database is open.
   WasmDatabaseResult? web;
   final store = DriftStore(
     driftDatabase(
-      name: workbookName,
+      name: workbookId,
       native: const DriftNativeOptions(
         databaseDirectory: getApplicationSupportDirectory,
       ),
       web: DriftWebOptions(
-        sqlite3Wasm: Uri.parse('sqlite3.wasm'),
-        driftWorker: Uri.parse('drift_worker.js'),
+        sqlite3Wasm: _sqlite3Wasm,
+        driftWorker: _driftWorker,
         onResult: (result) => web = result,
       ),
     ),
@@ -51,6 +55,16 @@ Future<ExcelliumStore> openStore() async {
   }
   return store;
 }
+
+final _sqlite3Wasm = Uri.parse('sqlite3.wasm');
+final _driftWorker = Uri.parse('drift_worker.js');
+
+/// For good. The database must not be open, here or elsewhere.
+Future<void> deleteStore(String workbookId) => deleteDatabaseFiles(
+  workbookId,
+  sqlite3Wasm: _sqlite3Wasm,
+  driftWorker: _driftWorker,
+);
 
 /// Rejects a database that the browser would only keep in memory.
 ///

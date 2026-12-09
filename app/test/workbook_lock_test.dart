@@ -67,19 +67,23 @@ Future<void> main(List<String> arguments) async {
     expect(opened, isTrue);
   }, timeout: const Timeout(Duration(minutes: 1)));
 
-  testWidgets('l\'écran d\'attente dit où le classeur est ouvert', (
+  testWidgets('l\'écran d\'attente dit quel classeur est ouvert, et où', (
     tester,
   ) async {
-    await tester.pumpWidget(const WorkbookOpenElsewhereApp(inBrowser: true));
+    await tester.pumpWidget(
+      const WorkbookOpenElsewhereApp(workbookName: 'Budget', inBrowser: true),
+    );
     expect(
-      find.text('Ce classeur est déjà ouvert dans un autre onglet'),
+      find.text('« Budget » est déjà ouvert dans un autre onglet'),
       findsOne,
     );
     expect(find.textContaining('Fermez l\'autre onglet'), findsOne);
 
-    await tester.pumpWidget(const WorkbookOpenElsewhereApp(inBrowser: false));
+    await tester.pumpWidget(
+      const WorkbookOpenElsewhereApp(workbookName: 'Budget', inBrowser: false),
+    );
     expect(
-      find.text('Ce classeur est déjà ouvert dans une autre fenêtre'),
+      find.text('« Budget » est déjà ouvert dans une autre fenêtre'),
       findsOne,
     );
   });

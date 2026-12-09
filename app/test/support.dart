@@ -6,6 +6,10 @@ import 'package:excellium_app/features/assistant/assistant_chat.dart';
 import 'package:excellium_app/features/editing/edit_bar.dart';
 import 'package:excellium_app/features/files/file_dialogs.dart';
 import 'package:excellium_app/features/grid/grid_providers.dart';
+import 'package:excellium_app/features/workbooks/current_workbook.dart';
+import 'package:excellium_app/features/workbooks/workbook_catalog.dart';
+import 'package:excellium_app/features/workbooks/workbook_storage.dart';
+import 'package:excellium_app/features/workbooks/workbook_windows.dart';
 import 'package:excellium_app/shared/providers.dart';
 import 'package:excellium_assistant/excellium_assistant.dart';
 import 'package:excellium_core/excellium_core.dart';
@@ -210,12 +214,116 @@ Override rowsReadAgainLater(InMemoryStore store) =>
           ),
     );
 
+/// The list of the workbooks, in memory.
+class FakeWorkbookCatalog implements WorkbookCatalog {
+  FakeWorkbookCatalog([List<WorkbookEntry> workbooks = const []])
+    : workbooks = [...workbooks];
+
+  List<WorkbookEntry> workbooks;
+
+  @override
+  Future<List<WorkbookEntry>> read() async => [...workbooks];
+
+  @override
+  Future<void> update(
+    List<WorkbookEntry> Function(List<WorkbookEntry> workbooks) change,
+  ) async => workbooks = change([...workbooks]);
+}
+
+/// A database in memory per workbook, created at its first opening.
+class FakeWorkbookStorage implements WorkbookStorage {
+  final Map<String, InMemoryStore> stores = {};
+
+  /// Held by another tab or window.
+  final Set<String> heldElsewhere = {};
+
+  /// Held here, until released.
+  final Set<String> heldHere = {};
+
+  /// Thrown when a database is opened.
+  Object? openError;
+
+  @override
+  Future<WorkbookLock?> tryLock(String workbookId) async {
+    if (heldElsewhere.contains(workbookId) || heldHere.contains(workbookId)) {
+      return null;
+    }
+    heldHere.add(workbookId);
+    return _FakeWorkbookLock(() => heldHere.remove(workbookId));
+  }
+
+  @override
+  Future<Set<String>> openElsewhere(Iterable<String> workbookIds) async => {
+    for (final id in workbookIds)
+      if (heldElsewhere.contains(id)) id,
+  };
+
+  @override
+  Future<ExcelliumStore> open(String workbookId) async {
+    if (openError case final error?) throw error;
+    if (!heldHere.contains(workbookId)) {
+      throw StateError('$workbookId ouvert sans son verrou');
+    }
+    return stores.putIfAbsent(workbookId, InMemoryStore.new);
+  }
+
+  @override
+  Future<void> delete(String workbookId) async {
+    if (!heldHere.contains(workbookId)) {
+      throw StateError('$workbookId supprimé sans son verrou');
+    }
+    stores.remove(workbookId);
+  }
+}
+
+final class _FakeWorkbookLock implements WorkbookLock {
+  _FakeWorkbookLock(this._onRelease);
+
+  final void Function() _onRelease;
+
+  @override
+  Future<void> release() async => _onRelease();
+}
+
+/// Records what the application asks of the windows.
+class FakeWorkbookWindows implements WorkbookWindows {
+  FakeWorkbookWindows({this.opensTabs = false});
+
+  @override
+  final bool opensTabs;
+
+  /// False: the browser blocks the tabs.
+  bool allowed = true;
+
+  final List<String> opened = [];
+  final List<String> titles = [];
+
+  @override
+  Future<bool> open(String workbookId) async {
+    if (!allowed) return false;
+    opened.add(workbookId);
+    return true;
+  }
+
+  @override
+  void setTitle(String title) => titles.add(title);
+}
+
 /// Today in every test, whatever the day it runs: a test never depends on the
 /// date of the machine. A Monday.
 final DateTime testNow = DateTime(2026, 12, 7, 10);
 
 /// For the tests that build their own provider scope.
 final Override fixedClock = clockProvider.overrideWithValue(() => testNow);
+
+/// For the tests that build their own provider scope: the first workbook,
+/// alone in the list, in a window of its own.
+List<Override> workbookFakes() => [
+  openedWorkbookProvider.overrideWithValue(firstWorkbook),
+  workbookCatalogProvider.overrideWithValue(FakeWorkbookCatalog()),
+  workbookStorageProvider.overrideWithValue(FakeWorkbookStorage()),
+  workbookWindowsProvider.overrideWithValue(FakeWorkbookWindows()),
+];
 
 /// In a desktop window. [clock] defaults to [testNow].
 Future<ProviderContainer> pumpApp(
@@ -226,6 +334,10 @@ Future<ProviderContainer> pumpApp(
   AssistantEngine? assistantEngine,
   ApiKeyStore? apiKeyStore,
   DateTime Function()? clock,
+  WorkbookIdentity openedWorkbook = firstWorkbook,
+  WorkbookCatalog? workbookCatalog,
+  WorkbookStorage? workbookStorage,
+  WorkbookWindows? workbookWindows,
   List<Override> overrides = const [],
 }) async {
   await tester.runAsync(loadAppFonts);
@@ -244,6 +356,16 @@ Future<ProviderContainer> pumpApp(
         ),
         savedAssistantChoiceProvider.overrideWithValue(savedAssistantChoice),
         clockProvider.overrideWithValue(clock ?? () => testNow),
+        openedWorkbookProvider.overrideWithValue(openedWorkbook),
+        workbookCatalogProvider.overrideWithValue(
+          workbookCatalog ?? FakeWorkbookCatalog(),
+        ),
+        workbookStorageProvider.overrideWithValue(
+          workbookStorage ?? FakeWorkbookStorage(),
+        ),
+        workbookWindowsProvider.overrideWithValue(
+          workbookWindows ?? FakeWorkbookWindows(),
+        ),
         if (assistantEngine != null)
           assistantEngineProvider.overrideWithValue(assistantEngine),
         if (fileDialogs != null)

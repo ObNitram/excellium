@@ -10,6 +10,7 @@ import '../../shared/app_icons.dart';
 import '../../shared/app_ink_well.dart';
 import '../../shared/confirm.dart';
 import '../../shared/controls.dart';
+import '../../shared/dates.dart';
 import '../../shared/popover.dart';
 import '../../shared/providers.dart';
 import 'assistant_chat.dart';
@@ -47,7 +48,7 @@ class AssistantHistoryButton extends ConsumerWidget {
               _HistoryEntry(
                 title: conversation.title,
                 detail:
-                    '${conversationDateLabel(conversation.lastMessageAt, now: now)}'
+                    '${recentDateLabel(conversation.lastMessageAt, now: now)}'
                     ' · ${_modelLabel(models, conversation.modelId)}',
                 shown: conversation.id == shownConversationId,
                 onTap: () {

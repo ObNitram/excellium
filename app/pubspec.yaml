@@ -10,6 +10,7 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+  drift: ^2.35.4
   drift_flutter: ^0.3.1
   excellium_assistant:
     path: ../packages/excellium_assistant

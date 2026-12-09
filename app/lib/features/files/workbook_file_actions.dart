@@ -4,9 +4,28 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../shared/confirm.dart';
 import '../../shared/providers.dart';
+import '../workbooks/current_workbook.dart';
+import '../workbooks/workbook_actions.dart';
+import '../workbooks/workbook_catalog.dart';
 import 'file_dialogs.dart';
 
-const workbookFileName = 'classeur.$workbookFileExtension';
+/// "Budget" gives "Budget.excellium". The characters that a file system refuses
+/// become "-".
+String workbookFileNameFor(String workbookName) {
+  final safe = workbookName
+      .replaceAll(RegExp(r'[\\/:*?"<>|\x00-\x1F]'), '-')
+      .trim();
+  return '${safe.isEmpty ? 'classeur' : safe}.$workbookFileExtension';
+}
+
+/// "budget.excellium" gives "budget": the name of the workbook opened from it.
+String workbookNameFromFileName(String fileName) {
+  final extension = '.$workbookFileExtension';
+  final name = fileName.toLowerCase().endsWith(extension)
+      ? fileName.substring(0, fileName.length - extension.length)
+      : fileName;
+  return name.trim().isEmpty ? newWorkbookName : name.trim();
+}
 
 /// In a browser, downloads it.
 ///
@@ -15,9 +34,10 @@ const workbookFileName = 'classeur.$workbookFileExtension';
 Future<void> saveWorkbookCopy(BuildContext context, WidgetRef ref) async {
   final service = ref.read(workbookServiceProvider);
   final dialogs = ref.read(fileDialogsProvider);
+  final name = workbookFileNameFor(ref.read(workbookNameProvider));
   try {
     final file = encodeWorkbookFile(await service.exportWorkbook());
-    await dialogs.save(name: workbookFileName, bytes: file);
+    await dialogs.save(name: name, bytes: file);
   } on Object catch (error) {
     if (!context.mounted) return;
     await showMessage(
@@ -28,10 +48,9 @@ Future<void> saveWorkbookCopy(BuildContext context, WidgetRef ref) async {
   }
 }
 
-/// Asks for confirmation, then replaces the workbook with the content of the
-/// picked file.
+/// The picked file becomes a workbook of its own, beside the others, and opens
+/// in a new tab or window; the workbook of this window does not change.
 Future<void> openWorkbookFile(BuildContext context, WidgetRef ref) async {
-  final service = ref.read(workbookServiceProvider);
   final dialogs = ref.read(fileDialogsProvider);
 
   final PickedFile? file;
@@ -65,19 +84,29 @@ Future<void> openWorkbookFile(BuildContext context, WidgetRef ref) async {
     await showMessage(
       context,
       title: 'Ce fichier ne peut pas être ouvert',
-      message: '$reason Le classeur n\'a pas été modifié.',
+      message: reason,
     );
     return;
   }
   if (!context.mounted) return;
 
-  final confirmed = await confirmDelete(
-    context,
-    title: 'Remplacer le classeur par « ${file.name} » ?',
-    message:
-        'Tout le contenu actuel du classeur sera remplacé par celui du '
-        'fichier. Ctrl+Z annule le remplacement.',
-    action: 'Remplacer',
-  );
-  if (confirmed) await service.replaceWorkbook(content);
+  final name = workbookNameFromFileName(file.name);
+  final WorkbookEntry created;
+  try {
+    created = await whileShowing(
+      context,
+      'Ouverture de « $name »…',
+      () => createWorkbook(ref, name: name, content: content),
+    );
+  } on Object catch (error) {
+    if (!context.mounted) return;
+    await showMessage(
+      context,
+      title: 'Le fichier n\'a pas pu être ouvert',
+      message: 'Détail technique : $error',
+    );
+    return;
+  }
+  if (!context.mounted) return;
+  await showInNewWindow(context, ref, created);
 }

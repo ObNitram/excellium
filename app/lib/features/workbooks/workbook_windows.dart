@@ -1,0 +1,28 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+/// The tabs of a browser, or the windows of the desktop application, each its
+/// own process.
+///
+/// The actual implementation is in `bootstrap/workbook_windows.dart`; tests
+/// replace it with a fake one.
+abstract interface class WorkbookWindows {
+  /// Decides the wording: "onglet" or "fenêtre".
+  bool get opensTabs;
+
+  /// Shows the workbook in a new tab or window. Returns `false` when the
+  /// browser blocks the tab: it only lets a page open one during a click, or
+  /// shortly after. A browser opens it before the returned future completes,
+  /// so it must be called before any other wait.
+  Future<bool> open(String workbookId);
+
+  /// The title of this window, in the task bar.
+  void setTitle(String title);
+}
+
+/// Provided at startup, like the store.
+final workbookWindowsProvider = Provider<WorkbookWindows>(
+  (ref) => throw UnimplementedError(
+    'workbookWindowsProvider doit être surchargé au démarrage de '
+    'l\'application.',
+  ),
+);

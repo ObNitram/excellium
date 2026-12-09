@@ -3,9 +3,9 @@ import 'dart:async';
 import 'package:excellium_app/app/theme.dart';
 import 'package:excellium_app/features/assistant/api_key_store.dart';
 import 'package:excellium_app/features/assistant/assistant_chat.dart';
-import 'package:excellium_app/features/assistant/assistant_history.dart';
 import 'package:excellium_app/features/assistant/assistant_panel.dart';
 import 'package:excellium_app/features/assistant/chat_transcript.dart';
+import 'package:excellium_app/shared/dates.dart';
 import 'package:excellium_assistant/excellium_assistant.dart';
 import 'package:excellium_core/excellium_core.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -782,18 +782,18 @@ void main() {
 
     test('le jour même et la veille donnent l\'heure', () {
       expect(
-        conversationDateLabel(DateTime(2026, 12, 2, 9, 5), now: now),
+        recentDateLabel(DateTime(2026, 12, 2, 9, 5), now: now),
         'Aujourd\'hui, 9:05',
       );
       expect(
-        conversationDateLabel(DateTime(2026, 12, 1, 23, 59), now: now),
+        recentDateLabel(DateTime(2026, 12, 1, 23, 59), now: now),
         'Hier, 23:59',
       );
     });
 
     test('la veille d\'un premier du mois est bien hier', () {
       expect(
-        conversationDateLabel(
+        recentDateLabel(
           DateTime(2026, 11, 30, 18),
           now: DateTime(2026, 12, 1, 8),
         ),
@@ -802,16 +802,13 @@ void main() {
     });
 
     test('plus tôt dans l\'année : le jour et le mois', () {
-      expect(
-        conversationDateLabel(DateTime(2026, 11, 28, 14), now: now),
-        '28 nov.',
-      );
-      expect(conversationDateLabel(DateTime(2026, 3, 1), now: now), '1 mars');
+      expect(recentDateLabel(DateTime(2026, 11, 28, 14), now: now), '28 nov.');
+      expect(recentDateLabel(DateTime(2026, 3, 1), now: now), '1 mars');
     });
 
     test('une autre année est précisée', () {
       expect(
-        conversationDateLabel(DateTime(2025, 12, 3, 14), now: now),
+        recentDateLabel(DateTime(2025, 12, 3, 14), now: now),
         '3 déc. 2025',
       );
     });

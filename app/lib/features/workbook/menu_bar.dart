@@ -19,6 +19,9 @@ import '../grid/sheet_grid.dart' show deleteRows;
 import '../schema/schema_providers.dart';
 import '../styling/style_settings.dart';
 import '../views/view_providers.dart';
+import '../workbooks/current_workbook.dart';
+import '../workbooks/workbook_actions.dart';
+import '../workbooks/workbooks_dialog.dart';
 import 'sheet_actions.dart';
 import 'workbook_providers.dart';
 
@@ -144,6 +147,16 @@ List<Widget> _file(
   final sheets = watch.watch(sheetsProvider).value ?? const <Sheet>[];
   return [
     _item(
+      label: 'Nouveau classeur',
+      close: close,
+      onTap: () => openNewWorkbook(screen, act),
+    ),
+    _item(
+      label: 'Ouvrir un classeur…',
+      close: close,
+      onTap: () => showWorkbooksDialog(screen),
+    ),
+    _item(
       label: 'Ouvrir un fichier…',
       close: close,
       onTap: () => openWorkbookFile(screen, act),
@@ -153,6 +166,11 @@ List<Widget> _file(
       label: kIsWeb ? 'Télécharger le classeur' : 'Enregistrer une copie…',
       close: close,
       onTap: () => saveWorkbookCopy(screen, act),
+    ),
+    _item(
+      label: 'Renommer le classeur',
+      close: close,
+      onTap: () => act.read(renamingWorkbookProvider.notifier).start(),
     ),
     _divider,
     _item(

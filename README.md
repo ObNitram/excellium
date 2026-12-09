@@ -30,16 +30,22 @@ Le dépôt est un espace de travail Dart composé de sept paquets. Les dépendan
 
 ```
 lib/
-  main.dart            racine de composition : ouvre le stockage et l'injecte
+  main.dart            racine de composition : choisit le classeur, ouvre son
+                       stockage et l'injecte
   bootstrap/           seul dossier autorisé à connaître Drift, le moteur de
                        formules concret, les boîtes de fichiers du système,
-                       Genkit, le trousseau et le presse-papiers du système
-  app/                 MaterialApp, thème, écran d'erreur de démarrage
+                       Genkit, le trousseau et le presse-papiers du système,
+                       les verrous, la liste des classeurs et l'ouverture
+                       d'une fenêtre ou d'un onglet
+  app/                 MaterialApp, thème, écran d'erreur de démarrage, écran
+                       d'attente d'un classeur ouvert ailleurs
   shared/              providers du stockage, pictogrammes, panneau flottant,
                        boutons et cases à cocher, glisser-déposer, calendrier
                        déroulant
   features/
     workbook/          écran principal, onglets, feuille active
+    workbooks/         plusieurs classeurs : liste, création, suppression,
+                       nom, choix du classeur au démarrage
     files/             ouvrir un fichier de classeur, en enregistrer une copie
     grid/              grille, rendu des cellules, champ de saisie dans
                        la case, sélection, lignes de groupe, volet des cases
@@ -281,7 +287,7 @@ Le bouton « Historique des conversations » du panneau liste les conversations 
 - Une réponse interrompue reste affichée telle qu'elle était, mais le modèle ne se souvient que des échanges menés à leur terme.
 - La corbeille de chaque ligne supprime la conversation, après une confirmation qui annonce que c'est définitif : contrairement aux suppressions du classeur, Ctrl+Z ne la fait pas revenir. Supprimer la conversation affichée arrête sa réponse en cours et repart sur une nouvelle conversation.
 
-Les conversations sont rangées dans la base de l'application, à côté du classeur et pas dedans (`AssistantConversationRepository`, dans `excellium_core`) : l'annulation ne les touche pas, elles ne vont pas dans les fichiers `.excellium`, et ouvrir un autre fichier les laisse en place. Le stockage n'en connaît que le titre, la date et le modèle ; le reste lui arrive en texte, écrit et relu par ceux à qui il appartient : ce que le panneau affichait par l'interface (`chat_transcript.dart`), la mémoire du modèle par son moteur (`AssistantConversation.memory`, rendue à `AssistantEngine.startConversation`). Une mémoire qu'un moteur ne sait pas relire est ignorée, et la conversation repart de zéro.
+Les conversations sont rangées dans la base du classeur, à côté de son contenu et pas dedans (`AssistantConversationRepository`, dans `excellium_core`) : l'annulation ne les touche pas, et elles ne vont pas dans les fichiers `.excellium`. Chaque classeur a les siennes, puisqu'elles parlent de lui : un classeur ouvert depuis un fichier commence sans conversation. Le modèle et l'effort choisis sont aussi ceux du classeur ; un nouveau classeur part de ceux du classeur qui l'a créé. Le stockage n'en connaît que le titre, la date et le modèle ; le reste lui arrive en texte, écrit et relu par ceux à qui il appartient : ce que le panneau affichait par l'interface (`chat_transcript.dart`), la mémoire du modèle par son moteur (`AssistantConversation.memory`, rendue à `AssistantEngine.startConversation`). Une mémoire qu'un moteur ne sait pas relire est ignorée, et la conversation repart de zéro.
 
 ### Ajouter un outil
 
@@ -427,9 +433,9 @@ L'Impeller des tests n'est pas exactement celui de l'application : un trait fin 
 
 Le menu Fichier enregistre une copie du classeur dans un fichier `.excellium` (dans un navigateur : le télécharge) et ouvre un tel fichier.
 
-- **Enregistrer une copie** écrit tout le classeur : feuilles, colonnes, lignes, cellules, styles, formules, cases de calcul et vues enregistrées, dont la vue par défaut de chaque feuille. Le classeur reste dans l'application ; le fichier n'est pas mis à jour par les modifications suivantes.
-- **Ouvrir un fichier** remplace tout le classeur par le contenu du fichier, après confirmation. Ctrl+Z rend l'ancien classeur.
-- Un fichier qui n'est pas un classeur, qui vient d'une version plus récente ou qui n'a aucune feuille lisible est refusé, et le classeur reste tel quel.
+- **Enregistrer une copie** écrit tout le classeur : feuilles, colonnes, lignes, cellules, styles, formules, cases de calcul et vues enregistrées, dont la vue par défaut de chaque feuille. Le fichier prend le nom du classeur (`Budget.excellium`). Le classeur reste dans l'application ; le fichier n'est pas mis à jour par les modifications suivantes.
+- **Ouvrir un fichier** fait du fichier un nouveau classeur de l'application, à côté des autres, nommé d'après lui (`budget.excellium` donne « budget », puis « budget 2 » si ce nom est pris), et l'ouvre dans un nouvel onglet ou une nouvelle fenêtre (voir « Plusieurs classeurs »). Le classeur affiché ne change pas, et le fichier n'est pas modifié par la suite.
+- Un fichier qui n'est pas un classeur, qui vient d'une version plus récente ou qui n'a aucune feuille lisible est refusé, et aucun classeur n'est créé.
 
 Le format (`excellium_core`, `logic/workbook_file.dart`) est du JSON compressé en gzip (`zcat classeur.excellium` l'affiche). `encodeWorkbookFile` écrit le fichier et `decodeWorkbookFile` le relit ; `encodeWorkbookJson` et `decodeWorkbookJson` ne s'occupent que du JSON :
 
@@ -463,6 +469,20 @@ Le format (`excellium_core`, `logic/workbook_file.dart`) est du JSON compressé 
 - Un changement incompatible du format demande d'augmenter `workbookFileVersion` et de continuer à lire les versions précédentes.
 
 Les boîtes « Ouvrir » et « Enregistrer » sont celles du système (paquet `file_selector`), derrière l'interface `FileDialogs` (`app/lib/features/files/`) ; les tests la remplacent par une fausse.
+
+## Plusieurs classeurs
+
+L'application garde plusieurs classeurs, chacun dans sa propre base, et en affiche un par onglet du navigateur ou par fenêtre du bureau, chaque fenêtre étant un processus à part. Plusieurs classeurs s'ouvrent donc en même temps, côte à côte.
+
+- **Fichier → Nouveau classeur** crée un classeur vide (« Classeur 2 », « Classeur 3 »…) et l'ouvre dans un nouvel onglet ou une nouvelle fenêtre.
+- **Fichier → Ouvrir un classeur…** liste les classeurs, le dernier ouvert en premier, avec le jour de leur dernière ouverture. Un clic ouvre le classeur dans un nouvel onglet ou une nouvelle fenêtre. Le classeur de la fenêtre et ceux qui sont ouverts ailleurs sont indiqués comme tels, et ne s'ouvrent pas une deuxième fois. La corbeille supprime un classeur fermé, après une confirmation qui annonce que c'est définitif.
+- **Fichier → Ouvrir un fichier…** ouvre de même un fichier `.excellium` dans un nouveau classeur (voir « Fichiers »).
+- **Le nom du classeur** est dans la barre de titre ; un clic, ou Fichier → Renommer le classeur, le change sur place. Il donne aussi son titre à l'onglet ou à la fenêtre (« Budget — Excellium ») et son nom au fichier d'une copie.
+- **Au lancement**, l'application ouvre le classeur demandé : `?classeur=<id>` dans l'adresse de l'onglet, `--classeur=<id>` sur la ligne de commande du bureau. C'est ainsi que l'application ouvre un nouvel onglet ou une nouvelle fenêtre ; dans un navigateur, l'adresse garde le classeur, pour un rechargement ou un favori. Sans classeur demandé, ou si le classeur demandé n'existe plus, l'application ouvre le dernier classeur ouvert qui ne l'est pas déjà ailleurs ; s'ils le sont tous, un nouveau classeur vide.
+- **Un classeur ne s'ouvre qu'à un endroit à la fois** : l'historique de chaque fenêtre ne connaît que ses propres modifications, et Ctrl+Z dans l'une écrirait d'anciennes valeurs par-dessus celles de l'autre. Demandé alors qu'il est ouvert ailleurs, un classeur affiche « « Budget » est déjà ouvert dans un autre onglet », puis s'ouvre de lui-même quand l'autre se ferme.
+- Le classeur unique des versions précédentes reste là où il était, sous le nom « Classeur » : c'est le premier de la liste.
+
+Le code est dans `app/lib/features/workbooks/` : la liste des classeurs (`WorkbookCatalog`), leurs bases et leurs verrous (`WorkbookStorage`), l'ouverture d'un onglet ou d'une fenêtre (`WorkbookWindows`), trois interfaces dont `lib/bootstrap/` fournit les implémentations, et que les tests remplacent par des fausses ; le choix du classeur au lancement (`lockWorkbookToOpen`). Dans un navigateur, un onglet ne s'ouvre que pendant un clic, ou peu après : un classeur créé d'un fichier long à lire, ou après un choix de fichier qui a pris du temps, peut trouver le nouvel onglet bloqué. Un message propose alors un bouton qui l'ouvre.
 
 ## Annuler et rétablir
 
@@ -601,19 +621,23 @@ La logique de l'axe et des barres est dans `app/lib/features/timeline/timeline_l
 
 ## Où sont les données
 
-La base SQLite `excellium.sqlite` est créée dans le dossier de données de l'application fourni par le système (sous Linux, `~/.local/share/dev.excellium.excellium_app/`). Elle contient le classeur et, à part, les conversations avec l'assistant.
+Chaque classeur a sa base SQLite, créée dans le dossier de données de l'application fourni par le système (sous Linux, `~/.local/share/dev.excellium.excellium_app/`) : `excellium.sqlite` pour le classeur des versions précédentes, `classeur-<uuid>.sqlite` pour les suivants. Elle contient le classeur et, à part, ses conversations avec l'assistant.
 
-À côté, le fichier `excellium.lock` garde le classeur ouvert dans une seule fenêtre : une deuxième fenêtre de l'application attend, en le disant, que la première soit fermée. Le système libère ce verrou quand l'application s'arrête, même brutalement.
+À côté :
 
-Dans un navigateur, la base est rangée dans le stockage que le navigateur réserve au site.
+- le fichier `<base>.lock` de chaque classeur le garde ouvert dans une seule fenêtre. Le système libère ce verrou quand la fenêtre se ferme, même brutalement ;
+- `classeurs.json` liste les classeurs : identifiant (le nom de la base), nom et date de dernière ouverture. Chaque fenêtre le modifie sous le verrou de `classeurs.lock`, et l'écrit d'un coup par un fichier renommé, pour qu'aucune ne le lise à moitié écrit.
+
+Dans un navigateur, les bases sont rangées dans le stockage que le navigateur réserve au site, la liste des classeurs dans son `localStorage`.
 
 ## Dans un navigateur
 
 Le stockage est le même que sur le bureau : Drift et SQLite, ce dernier compilé en WebAssembly. Rien n'est envoyé à un serveur.
 
-- Chaque navigateur, et chaque adresse de site, a son propre classeur.
-- Effacer les données du site efface le classeur. « Télécharger le classeur » (menu Fichier) en fait une copie à garder ou à ouvrir ailleurs.
-- Un classeur ne s'ouvre que dans un onglet à la fois : Ctrl+Z, qui remet en place une copie de tout le classeur, déferait dans l'un ce qui a été fait dans l'autre. Un deuxième onglet affiche « Ce classeur est déjà ouvert dans un autre onglet », puis ouvre le classeur de lui-même quand le premier est fermé. Le verrou est un Web Lock au nom de la base (`bootstrap/workbook_lock.dart`) : un autre classeur, sous un autre nom, s'ouvrirait librement. Les Web Locks n'existant que sur une connexion sûre (HTTPS, ou la machine elle-même), un site servi autrement ouvre le classeur sans verrou.
+- Chaque navigateur, et chaque adresse de site, a ses propres classeurs.
+- Effacer les données du site efface les classeurs. « Télécharger le classeur » (menu Fichier) en fait une copie à garder ou à ouvrir ailleurs.
+- Un classeur ne s'ouvre que dans un onglet à la fois (voir « Plusieurs classeurs »). Le verrou est un Web Lock au nom de la base (`bootstrap/workbook_lock.dart`) ; la liste des classeurs ouverts ailleurs vient de `navigator.locks.query()`. Les Web Locks n'existant que sur une connexion sûre (HTTPS, ou la machine elle-même), un site servi autrement ouvre ses classeurs sans verrou, et ne sait pas lesquels sont ouverts ailleurs.
+- Supprimer un classeur supprime sa base là où Drift l'a rangée, dans OPFS ou dans IndexedDB (`WasmDatabase.probe`, puis `deleteDatabase`).
 
 Deux fichiers de `app/web/` font tourner SQLite : `sqlite3.wasm` et `drift_worker.js`. Ils sont publiés avec chaque version des paquets `sqlite3` et `drift`, et `tool/web_storage.dart` les télécharge aux versions de `pubspec.lock`. Le test `app/test/web_storage_test.dart` échoue s'ils manquent ou si les paquets ont changé de version depuis.
 

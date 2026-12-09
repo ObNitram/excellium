@@ -35,6 +35,8 @@ import '../schema/schema_providers.dart';
 import '../styling/style_bar.dart';
 import '../views/view_bar.dart';
 import '../views/view_providers.dart';
+import '../workbooks/current_workbook.dart';
+import '../workbooks/workbook_title.dart';
 import 'menu_bar.dart';
 import 'sheet_tabs.dart';
 import 'workbook_providers.dart';
@@ -55,6 +57,9 @@ class _WorkbookScreenState extends ConsumerState<WorkbookScreen> {
     // An empty workbook gets a first sheet.
     Future.microtask(
       () => ref.read(workbookServiceProvider).ensureDefaultSheet(),
+    );
+    Future.microtask(
+      () => ref.read(workbookNameProvider.notifier).recordOpening(),
     );
     if (kIsWeb) {
       CellClipboard clipboard() => ref.read(cellClipboardProvider.notifier);
@@ -371,17 +376,7 @@ class _TitleBar extends StatelessWidget {
             child: const AppIcon(AppIcons.logo, color: AppColors.surface),
           ),
           const SizedBox(width: 12),
-          const Padding(
-            padding: EdgeInsets.symmetric(horizontal: 8),
-            child: Text(
-              'Excellium',
-              style: TextStyle(
-                fontSize: 15,
-                fontWeight: FontWeight.w600,
-                color: AppColors.text,
-              ),
-            ),
-          ),
+          const WorkbookTitle(),
           const SizedBox(width: 12),
           const VSeparator(),
           const SizedBox(width: 12),

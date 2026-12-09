@@ -1,0 +1,167 @@
+import 'dart:convert';
+
+import 'package:excellium_core/excellium_core.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+/// A workbook of the application: a database of its own, open in one tab or
+/// window at a time.
+final class WorkbookEntry {
+  const WorkbookEntry({
+    required this.id,
+    required this.name,
+    required this.lastOpenedAt,
+  });
+
+  /// The name of its database and of its lock; never shown.
+  final String id;
+  final String name;
+  final DateTime lastOpenedAt;
+
+  @override
+  bool operator ==(Object other) =>
+      other is WorkbookEntry &&
+      other.id == id &&
+      other.name == name &&
+      other.lastOpenedAt == lastOpenedAt;
+
+  @override
+  int get hashCode => Object.hash(id, name, lastOpenedAt);
+
+  @override
+  String toString() => 'WorkbookEntry($id, $name, $lastOpenedAt)';
+}
+
+/// What a tab or a window opens, before the catalog records the opening.
+typedef WorkbookIdentity = ({String id, String name});
+
+/// The list of the workbooks, shared by every tab or window of the application.
+/// The actual implementation is in `bootstrap/workbook_catalog.dart`; tests
+/// replace it with a fake one.
+abstract interface class WorkbookCatalog {
+  /// In no particular order.
+  Future<List<WorkbookEntry>> read();
+
+  /// [change] receives the list as saved now, even if another tab or window
+  /// changed it since [read]; what it returns replaces it.
+  Future<void> update(
+    List<WorkbookEntry> Function(List<WorkbookEntry> workbooks) change,
+  );
+}
+
+/// Provided at startup, like the store.
+final workbookCatalogProvider = Provider<WorkbookCatalog>(
+  (ref) => throw UnimplementedError(
+    'workbookCatalogProvider doit être surchargé au démarrage de '
+    'l\'application.',
+  ),
+);
+
+/// The database of the workbook of the versions that had only one: it keeps
+/// its name, and so its content.
+const firstWorkbook = (id: 'excellium', name: 'Classeur');
+
+/// The name a new empty workbook starts from.
+const newWorkbookName = 'Classeur';
+
+String newWorkbookId() => 'classeur-${newId()}';
+
+List<WorkbookEntry> byMostRecentlyOpened(Iterable<WorkbookEntry> workbooks) =>
+    [...workbooks]..sort((a, b) => b.lastOpenedAt.compareTo(a.lastOpenedAt));
+
+/// [name] if no workbook has it yet, otherwise "[name] 2", "[name] 3"…: the
+/// windows and the list of the workbooks tell them apart.
+String uniqueWorkbookName(Iterable<WorkbookEntry> workbooks, String name) {
+  final taken = {for (final workbook in workbooks) workbook.name};
+  if (!taken.contains(name)) return name;
+  for (var number = 2; ; number++) {
+    final candidate = '$name $number';
+    if (!taken.contains(candidate)) return candidate;
+  }
+}
+
+/// Adds [workbook] if the catalog does not know it yet, under a name no other
+/// workbook has.
+List<WorkbookEntry> withWorkbookOpened(
+  List<WorkbookEntry> workbooks,
+  WorkbookIdentity workbook, {
+  required DateTime at,
+}) {
+  final known = workbooks.any((entry) => entry.id == workbook.id);
+  if (!known) {
+    return [
+      ...workbooks,
+      WorkbookEntry(
+        id: workbook.id,
+        name: uniqueWorkbookName(workbooks, workbook.name),
+        lastOpenedAt: at,
+      ),
+    ];
+  }
+  return [
+    for (final entry in workbooks)
+      entry.id == workbook.id
+          ? WorkbookEntry(id: entry.id, name: entry.name, lastOpenedAt: at)
+          : entry,
+  ];
+}
+
+List<WorkbookEntry> withWorkbookRenamed(
+  List<WorkbookEntry> workbooks,
+  String id,
+  String name,
+) => [
+  for (final entry in workbooks)
+    entry.id == id
+        ? WorkbookEntry(id: id, name: name, lastOpenedAt: entry.lastOpenedAt)
+        : entry,
+];
+
+List<WorkbookEntry> withoutWorkbook(List<WorkbookEntry> workbooks, String id) =>
+    [
+      for (final entry in workbooks)
+        if (entry.id != id) entry,
+    ];
+
+const _catalogVersion = 1;
+
+/// `{"version": 1, "workbooks": [{"id": …, "name": …, "lastOpenedAt": …}]}`,
+/// the date in milliseconds since the Unix epoch.
+String encodeWorkbookCatalog(List<WorkbookEntry> workbooks) => jsonEncode({
+  'version': _catalogVersion,
+  'workbooks': [
+    for (final workbook in workbooks)
+      {
+        'id': workbook.id,
+        'name': workbook.name,
+        'lastOpenedAt': workbook.lastOpenedAt.millisecondsSinceEpoch,
+      },
+  ],
+});
+
+/// Unreadable text gives an empty list, and an unreadable entry is left out:
+/// the databases stay where they are, and the first workbook reappears at the
+/// next opening.
+List<WorkbookEntry> decodeWorkbookCatalog(String text) {
+  final Object? json;
+  try {
+    json = jsonDecode(text);
+  } on FormatException {
+    return [];
+  }
+  if (json case {'workbooks': final List<Object?> workbooks}) {
+    return [
+      for (final workbook in workbooks)
+        if (workbook case {
+          'id': final String id,
+          'name': final String name,
+          'lastOpenedAt': final int lastOpenedAt,
+        })
+          WorkbookEntry(
+            id: id,
+            name: name,
+            lastOpenedAt: DateTime.fromMillisecondsSinceEpoch(lastOpenedAt),
+          ),
+    ];
+  }
+  return [];
+}
