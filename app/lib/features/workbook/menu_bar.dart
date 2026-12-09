@@ -10,6 +10,7 @@ import '../../shared/popover.dart';
 import '../../shared/providers.dart';
 import '../assistant/api_key_dialog.dart';
 import '../assistant/assistant_chat.dart';
+import '../clipboard/cell_clipboard.dart';
 import '../columns/delete_column.dart';
 import '../files/workbook_file_actions.dart';
 import '../grid/cell_range.dart';
@@ -204,6 +205,8 @@ List<Widget> _edit(
   final columnCount = sheetId == null
       ? 0
       : watch.watch(columnsProvider(sheetId)).value?.length ?? 0;
+  final clipboard = act.read(cellClipboardProvider.notifier);
+  final hasSelectedCells = clipboard.hasSelectedCells;
   return [
     _item(
       label: 'Annuler',
@@ -218,6 +221,28 @@ List<Widget> _edit(
       shortcut: 'Ctrl+Y',
       close: close,
       onTap: undo.canRedo ? service.redo : null,
+    ),
+    _divider,
+    _item(
+      label: 'Couper',
+      icon: AppIcons.cut,
+      shortcut: 'Ctrl+X',
+      close: close,
+      onTap: hasSelectedCells ? clipboard.cutToSystemClipboard : null,
+    ),
+    _item(
+      label: 'Copier',
+      icon: AppIcons.copy,
+      shortcut: 'Ctrl+C',
+      close: close,
+      onTap: hasSelectedCells ? clipboard.copyToSystemClipboard : null,
+    ),
+    _item(
+      label: 'Coller',
+      icon: AppIcons.paste,
+      shortcut: 'Ctrl+V',
+      close: close,
+      onTap: hasSelectedCells ? clipboard.pasteFromSystemClipboard : null,
     ),
     _divider,
     if (range != null)

@@ -61,7 +61,7 @@ List<RowWrite> filledCells({
       final value = sameTypes
           ? filledValue(source, offset)
           : source[offset % columns.length];
-      if (_carriedOver(value, from: from, to: target) case (:final value)) {
+      if (valueCarriedOver(value, from: from, to: target) case (:final value)) {
         if (value != row[target.id]) values[target] = value;
       }
     }
@@ -145,7 +145,7 @@ double _roundedTo(double number, int decimals) => number.abs() >= 1e21
 
 /// [value], from a cell of [from], as it lands in a cell of [to]: `null` when
 /// it makes no sense there. An empty cell carries over as empty.
-({CellValue? value})? _carriedOver(
+({CellValue? value})? valueCarriedOver(
   CellValue? value, {
   required ColumnDef from,
   required ColumnDef to,

@@ -14,7 +14,7 @@ Le dépôt est un espace de travail Dart composé de sept paquets. Les dépendan
 | `packages/excellium_store_contract` | Suite de tests que tout moteur de stockage doit réussir | `excellium_core`, `test` |
 | `packages/excellium_assistant` | Assistant en Dart pur : les outils par lesquels un modèle lit et modifie le classeur, et l'interface `AssistantEngine` du moteur qui les lui présente | `excellium_core` |
 | `packages/excellium_assistant_genkit` | Moteur de l'assistant : implémente `AssistantEngine` avec Genkit et les modèles d'Anthropic | `excellium_assistant`, `genkit`, `genkit_anthropic` |
-| `app` | Interface Flutter et état (Riverpod) | `excellium_core`, `excellium_assistant`, et les moteurs concrets (stockage, formules, assistant) **uniquement** dans `lib/bootstrap/` |
+| `app` | Interface Flutter et état (Riverpod) | `excellium_core`, `excellium_assistant`, et les moteurs concrets (stockage, formules, assistant, presse-papiers) **uniquement** dans `lib/bootstrap/` |
 
 ### Le cœur (`excellium_core`)
 
@@ -33,7 +33,7 @@ lib/
   main.dart            racine de composition : ouvre le stockage et l'injecte
   bootstrap/           seul dossier autorisé à connaître Drift, le moteur de
                        formules concret, les boîtes de fichiers du système,
-                       Genkit et le trousseau du système
+                       Genkit, le trousseau et le presse-papiers du système
   app/                 MaterialApp, thème, écran d'erreur de démarrage
   shared/              providers du stockage, pictogrammes, panneau flottant,
                        boutons et cases à cocher, glisser-déposer, calendrier
@@ -44,6 +44,7 @@ lib/
     grid/              grille, rendu des cellules, champ de saisie dans
                        la case, sélection, lignes de groupe, volet des cases
                        de calcul
+    clipboard/         copier, couper et coller les cellules sélectionnées
     columns/           en-tête de colonne, menu, filtre, renommage
     constraints/       panneau des contraintes d'une colonne et son bouton
                        dans la barre d'édition, marque des cellules en
@@ -496,6 +497,21 @@ Une confirmation annonce ce qui sera supprimé ; Ctrl+Z annule la suppression. E
 - supprimer une catégorie (corbeille de sa pastille dans la barre d'édition, ou de son étape dans le kanban) la retire de sa colonne et des cellules qui la portaient, ainsi que des filtres des vues ; la confirmation annonce combien de lignes la portent ;
 - il reste toujours au moins une feuille, et au moins une colonne par feuille.
 
+## Copier, couper, coller
+
+Ctrl+C, Ctrl+X et Ctrl+V (Cmd sous macOS), ou le menu Édition, copient, coupent et collent les cellules sélectionnées de la grille : une case, une plage, ou les cases des lignes ou des colonnes entières sélectionnées. Dans un texte en cours de saisie ou de modification (après F2 ou un clic dans la case), dans la barre d'édition et dans tout autre champ, les mêmes touches agissent sur ce texte.
+
+- **Ce qui est écrit** (`CellClipboard.copy`) : les deux formats que les tableurs partagent. Le texte séparé par des tabulations (`tabSeparatedText`), que toute application lit, et un tableau HTML (`htmlTable`), qui porte en plus l'alignement, le gras, l'italique, le soulignement et les couleurs. Chaque cellule y est telle que la grille l'affiche : « 1 234,50 € », « 60 % », « 6 h 30 min », le libellé des lignes référencées, le résultat d'une formule. Couper vide ensuite les cellules, en une étape de l'historique.
+- **Ce qui est lu** (`CellClipboard.paste`), dans l'ordre : les cellules de la dernière copie faite dans l'application, tant que le presse-papiers contient encore son texte, et leurs valeurs exactes reviennent alors (toutes les décimales d'un nombre, les lignes d'une référence) ; sinon le tableau HTML (`tableOfHtml`), où Excel et Google Sheets rangent le nombre derrière chaque texte (`x:num`, `data-sheets-value`) et dont les cellules fusionnées sont dépliées ; sinon le texte à tabulations (`tableOfTabSeparatedText`).
+- **Où ça va** (`pastedCells`) : à partir du coin haut gauche de la sélection, dans l'ordre d'affichage. Une seule cellule copiée remplit toute la sélection, et un tableau y est répété quand elle en est un multiple entier ; sinon il est collé une fois. Les lignes qui dépassent la dernière ligne affichée sont ajoutées à la fin de la feuille.
+- **Comment chaque valeur est lue** (`pastedValueIn`) : comme une saisie dans sa colonne, en acceptant en plus les symboles monétaires et les séparateurs de milliers dans une colonne Nombre ou Pourcentage. Une cellule vide vide la case où elle arrive.
+- **Ce qui est laissé de côté** : une valeur qui n'a pas de sens dans sa colonne laisse sa case inchangée, les colonnes collées qui dépassent la dernière colonne affichée ne sont pas collées (un message en bas de l'écran dit combien de valeurs et de colonnes sont concernées), et rien n'est écrit dans une colonne Formule.
+- Un collage est une seule étape de l'historique (`WorkbookService.pasteCells`), refusée en entier quand une contrainte bloquante interdit l'une de ses valeurs.
+
+L'application passe par l'interface `SystemClipboard` (`features/clipboard/system_clipboard.dart`) ; seul `bootstrap/clipboard.dart` connaît le paquet `super_clipboard`, qui lit et écrit du texte et du HTML sous macOS, Windows, Linux et dans un navigateur. Sur le bureau, l'écran du classeur lit lui-même les touches. Dans un navigateur, il les laisse passer : le navigateur envoie alors ses événements `copy`, `cut` et `paste`, seul moment où il laisse une page lire et écrire le presse-papiers sans rien demander. Les commandes du menu Édition passent par le presse-papiers asynchrone du navigateur, qui peut demander l'autorisation de lire avant « Coller ».
+
+`super_clipboard` 0.9.1 demande une version de `device_info_plus` incompatible avec `flutter_secure_storage` : le `pubspec.yaml` de la racine en force une plus récente (`dependency_overrides`), ce paquet ne servant à `super_clipboard` que sous Android. Ses bibliothèques natives sont téléchargées déjà compilées à la construction, et il ramène CocoaPods sous macOS (`app/macos/Podfile`). La version 0.10, encore en préversion, compile ces bibliothèques sur place : elle demande Rust (`rustup`) sur chaque machine, même pour `flutter test`.
+
 ## Catégories
 
 Une catégorie est toujours déclarée sur sa colonne (`ColumnDef.options`) : c'est la colonne, et elle seule, qui dit quelles catégories existent et dans quel ordre, pour les pastilles de la barre d'édition, les filtres, les groupes et les étapes du kanban. Une catégorie reste donc disponible même quand plus aucune cellule ne la porte, jusqu'à ce qu'on la supprime.
@@ -619,6 +635,7 @@ Fait :
 - sélection d'une cellule ou d'une colonne entière (clic sur l'en-tête) ;
 - sélection d'une plage de cellules à la souris, comme dans un tableur : en glissant d'une case à l'autre, ou par Maj+clic à partir de la case sélectionnée. Le rectangle suit l'ordre d'affichage (tri, filtres, groupes) ; quand le pointeur dépasse le bord de la grille, elle défile. Comme dans un tableur, la sélection est double : la plage est teintée et entourée d'un trait fin posé sur les lignes de la grille, et la case d'où elle part, la case active, garde le cadre épais d'une case sélectionnée. Entrée, Tab et les flèches quittent la plage pour la case voisine de la case active, prête à la saisie ; au bord de la grille, la case active reste seule sélectionnée. Suppr ou Retour arrière, comme Édition › Vider les cellules, vide toutes ses cases en une étape, que Ctrl+Z annule ; les cases de formule ne sont pas touchées, et si vider l'une des cases enfreint une contrainte en erreur, aucune n'est vidée. Un glisser commencé dans le texte d'une case en cours d'édition (après un second clic ou F2) y sélectionne du texte, comme dans un tableur ;
 - poignée de recopie, comme dans un tableur : le point bleu au coin bas droit de la sélection, une case ou une plage. Tirée vers le bas ou le haut, la droite ou la gauche (le sens où le pointeur s'éloigne le plus de la sélection), elle entoure d'un trait gris le rectangle qu'elle va remplir ; relâchée, elle y recopie les valeurs de la sélection, ou poursuit la suite qu'elles forment : nombres, dates ou durées à pas constant (1, 2 puis 3, 4…), ou une date seule, jour après jour. D'une colonne à l'autre, une valeur prend le type de la colonne où elle arrive (comme lors d'un changement de type), et n'est pas écrite si elle n'y a pas de sens ; une suite ne court que sur des colonnes de même type. Les cases de formule ne sont ni recopiées ni remplies. La recopie est une seule étape, que Ctrl+Z annule ; si une valeur enfreint une contrainte en erreur, rien n'est écrit. Les cases remplies rejoignent ensuite la sélection ;
+- copier, couper et coller des cellules, entre elles et avec les autres tableurs : Ctrl+C, Ctrl+X, Ctrl+V et le menu Édition (voir « Copier, couper, coller ») ;
 - barre de titre avec les menus Fichier, Édition, Affichage, Insertion, Format, Données et Assistant ;
 - annuler et rétablir (boutons, menu, Ctrl+Z / Ctrl+Y) ;
 - zoom de la feuille de 50 à 200 % (menu, Ctrl++ / Ctrl+- / Ctrl+0) ;
@@ -649,7 +666,8 @@ Pas encore fait :
 
 - calendrier : avancer le début d'un événement en tirant son bord (le panneau de la barre d'édition le fait), et créer un événement de plusieurs heures en tirant sur la grille ;
 - l'échelle du calendrier (mois ou semaine) et celle de la chronologie (jours, semaines, mois) ne sont pas enregistrées dans les vues ;
-- copier-coller, sélection d'une plage au clavier (Maj+flèches), saisie directe dans la case active d'une plage, style d'une plage de cellules, fusion de cellules ; la poignée de recopie ne poursuit ni les mois ni les textes numérotés (« Tâche 1 », « Tâche 2 »), qu'elle recopie ;
+- copier-coller : pas de contour autour des cellules copiées ni de collage spécial (valeurs seules, lignes et colonnes inversées), un texte collé dans une colonne Référence n'y est pas cherché parmi les lignes de la feuille liée, les colonnes en trop ne sont pas créées, et la mise en forme d'un tableau collé n'est pas reprise ; vérifié sous macOS et dans Chrome, pas encore sous Linux ni Windows ;
+- sélection d'une plage au clavier (Maj+flèches), saisie directe dans la case active d'une plage, style d'une plage de cellules, fusion de cellules ; la poignée de recopie ne poursuit ni les mois ni les textes numérotés (« Tâche 1 », « Tâche 2 »), qu'elle recopie ;
 - la hauteur d'une ligne ne s'adapte pas à une grande police ou au retour à la ligne : on la règle à la main ;
 - formules : pas de référence d'une case de calcul à une autre, ni de `Recherchex`, `Index` ou `Equiv` ; pas de somme conditionnelle sur une liste de lignes liées (`Somme.Si(Projets.Budget; …)`) ; la hauteur du volet de calcul et les groupes repliés ne sont pas mémorisés d'une session à l'autre ;
 - import et export vers d'autres formats (CSV, tableur) ;

@@ -13,3 +13,9 @@ workspace:
   - packages/excellium_assistant
   - packages/excellium_assistant_genkit
   - app
+
+# super_clipboard 0.9.1 asks for device_info_plus below 12, whose win32 (below
+# 6) cannot live with the win32 6 of flutter_secure_storage 11. super_clipboard
+# only reads device_info_plus on Android, which the application does not target.
+dependency_overrides:
+  device_info_plus: ^13.3.0
