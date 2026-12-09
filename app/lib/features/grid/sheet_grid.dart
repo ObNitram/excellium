@@ -153,6 +153,10 @@ class _SheetGridState extends ConsumerState<SheetGrid> {
     final groups = ref.watch(rowGroupsProvider(sheet.id));
     final collapsed = ref.watch(collapsedGroupsProvider);
     final pane = ref.watch(calcPaneProvider);
+    final cellSources = CellSources.watch(ref, sheet.id, columns);
+    // Watched here rather than by each row number, for the same reason as
+    // the cell sources.
+    final rowsMovedByDrag = ref.watch(rowsMovedByDragProvider);
 
     // Everything the table contains is a whole number of pixels, so that its
     // lines stay sharp (see pixel_lines.dart).
@@ -480,6 +484,7 @@ class _SheetGridState extends ConsumerState<SheetGrid> {
                 draggedRowIds: rowSelected
                     ? selectedRowIdsByGroupKey[group?.key]!
                     : {row.id},
+                movedByDrag: rowsMovedByDrag.contains(row.id),
                 active:
                     rowInRange ||
                     (selection is CellSelected && selection.rowId == row.id),
@@ -521,6 +526,7 @@ class _SheetGridState extends ConsumerState<SheetGrid> {
                     columnIndex,
                     headersFrameIt: true,
                   ),
+                  sources: cellSources,
                 ),
             ],
           );
@@ -707,6 +713,7 @@ class _RowNumber extends ConsumerStatefulWidget {
     required this.sortColumn,
     required this.groupKey,
     required this.draggedRowIds,
+    required this.movedByDrag,
     required this.active,
     required this.selected,
     required this.selectionJoinsRowAbove,
@@ -729,6 +736,9 @@ class _RowNumber extends ConsumerStatefulWidget {
   /// What a drag of the number moves: the selected rows shown in the group of
   /// the row when it is one of them, otherwise the row alone.
   final Set<RowId> draggedRowIds;
+
+  /// The row is among those a drag moves: it shows faded until the drop.
+  final bool movedByDrag;
 
   /// A cell of the row is selected.
   final bool active;
@@ -758,37 +768,31 @@ class _RowNumberState extends ConsumerState<_RowNumber> {
     final selected = widget.selected;
     final row = widget.row;
     final number = row.position + 1;
-    final movedByDrag = ref.watch(
-      rowsMovedByDragProvider.select((ids) => ids.contains(row.id)),
-    );
     Widget selectableNumber = Semantics(
       button: true,
       selected: selected,
       label: 'Sélectionner la ligne $number',
-      // Without this Material, the hover would be painted under the
-      // background of the row.
-      child: Material(
-        type: MaterialType.transparency,
-        child: AppInkWell(
-          onTap: () => ref
-              .read(selectionProvider.notifier)
-              .clickRowNumber(
-                row.id,
-                HeaderClick.fromKeyboard(),
-                shownRowIds: widget.shownRowIds,
-              ),
-          onSecondaryTap: _menu.toggle,
-          hoverColor: AppColors.hoverOnTint,
-          child: Center(
-            child: Text(
-              '$number',
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: active || selected
-                    ? FontWeight.w600
-                    : FontWeight.w500,
-                color: active ? AppColors.accent : AppColors.textMuted,
-              ),
+      // On the background of the row number, in every row: see
+      // InklessTapArea.
+      child: InklessTapArea(
+        onTap: () => ref
+            .read(selectionProvider.notifier)
+            .clickRowNumber(
+              row.id,
+              HeaderClick.fromKeyboard(),
+              shownRowIds: widget.shownRowIds,
+            ),
+        onSecondaryTap: _menu.toggle,
+        hoverColor: AppColors.hoverOnTint,
+        child: Center(
+          child: Text(
+            '$number',
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: active || selected
+                  ? FontWeight.w600
+                  : FontWeight.w500,
+              color: active ? AppColors.accent : AppColors.textMuted,
             ),
           ),
         ),
@@ -824,7 +828,7 @@ class _RowNumberState extends ConsumerState<_RowNumber> {
               ? 'Ligne $number'
               : '${widget.draggedRowIds.length} lignes',
         ),
-        child: movedByDrag
+        child: widget.movedByDrag
             ? const Opacity(opacity: 0.4, child: SizedBox.expand())
             : selectableNumber,
       );

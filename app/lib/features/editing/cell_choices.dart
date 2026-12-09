@@ -455,22 +455,18 @@ class CellChoicesArrow extends StatelessWidget {
     button: true,
     label: 'Ouvrir la liste',
     excludeSemantics: true,
-    // Without this Material, the hover would be painted under the background
-    // of the cell.
-    child: Material(
-      type: MaterialType.transparency,
-      child: AppInkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(4),
-        child: SizedBox(
-          width: 18,
-          height: 20,
-          child: Center(
-            child: AppIcon(
-              AppIcons.chevronDown,
-              size: 10,
-              color: open ? AppColors.accent : AppColors.fieldBorder,
-            ),
+    // On the background of the cell, in every row: see InklessTapArea.
+    child: InklessTapArea(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(4),
+      child: SizedBox(
+        width: 18,
+        height: 20,
+        child: Center(
+          child: AppIcon(
+            AppIcons.chevronDown,
+            size: 10,
+            color: open ? AppColors.accent : AppColors.fieldBorder,
           ),
         ),
       ),

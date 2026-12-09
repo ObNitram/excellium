@@ -18,6 +18,38 @@ import 'cell_range.dart';
 import 'column_type_ui.dart';
 import 'grid_providers.dart';
 
+/// What the cells of a sheet show besides their row and their column.
+///
+/// The grid watches it once for all its cells: a watch in each cell of every
+/// row that scrolls into view, then its removal, made fast scrolling stutter.
+final class CellSources {
+  CellSources.watch(WidgetRef ref, SheetId sheetId, List<ColumnDef> columns)
+    : constraintViolations = ref.watch(constraintViolationsProvider(sheetId)),
+      formulas = columns.any((column) => column.type == ColumnType.formula)
+          ? ref.watch(sheetFormulasProvider(sheetId))
+          : null,
+      displayedTypes = {
+        for (final column in columns)
+          column.id: watchedDisplayedColumnType(ref, column),
+      },
+      referencedRowLabels = {
+        for (final column in columns)
+          if (column.reference?.targetSheetId case final target?
+              when column.type == ColumnType.reference)
+            column.id: ref.watch(rowLabelsProvider(target)),
+      };
+
+  final SheetConstraintViolations constraintViolations;
+
+  /// Only watched when one of the columns is a Formula column.
+  final SheetFormulas? formulas;
+
+  final Map<ColumnId, ColumnType> displayedTypes;
+
+  /// For each Reference column, the labels of the rows it can point to.
+  final Map<ColumnId, Map<RowId, String>> referencedRowLabels;
+}
+
 class CellView extends ConsumerWidget {
   const CellView({
     super.key,
@@ -31,6 +63,7 @@ class CellView extends ConsumerWidget {
     this.activeInRange = false,
     this.rangeLines,
     this.fillPreviewLines,
+    required this.sources,
   });
 
   final SheetRow row;
@@ -56,12 +89,14 @@ class CellView extends ConsumerWidget {
   /// Likewise, around what the fill handle being dragged is about to fill.
   final Edges? fillPreviewLines;
 
+  final CellSources sources;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final style = resolveStyle(
       column,
       row,
-      watchedDisplayedColumnType(ref, column),
+      sources.displayedTypes[column.id] ?? column.type,
     );
     // The selected cell of a type entered with the keyboard turns into an input
     // field.
@@ -71,10 +106,10 @@ class CellView extends ConsumerWidget {
     // The selected cell of a category or reference column is searched in.
     final choosing = selected && hasCellChoices(column.type);
 
-    final brokenConstraints = ref.watch(
-      constraintViolationsProvider(row.sheetId).select(
-        (violations) => brokenConstraintsOfCell(violations, row.id, column.id),
-      ),
+    final brokenConstraints = brokenConstraintsOfCell(
+      sources.constraintViolations,
+      row.id,
+      column.id,
     );
 
     Widget cellBox(Widget content) =>
@@ -101,22 +136,26 @@ class CellView extends ConsumerWidget {
           ],
           child: _withConstraintMark(
             brokenConstraints,
-            Container(
+            SizedBox(
               width: width,
               height: height,
-              padding: editing
-                  ? _padding.copyWith(
-                      right: _padding.right - CellField.caretMargin,
-                    )
-                  : _padding,
-              clipBehavior: Clip.hardEdge,
-              decoration: const BoxDecoration(),
-              alignment: switch (style.align) {
-                TextAlignment.left => Alignment.centerLeft,
-                TextAlignment.center => Alignment.center,
-                TextAlignment.right => Alignment.centerRight,
-              },
-              child: content,
+              child: ClipRect(
+                child: Padding(
+                  padding: editing
+                      ? _padding.copyWith(
+                          right: _padding.right - CellField.caretMargin,
+                        )
+                      : _padding,
+                  child: Align(
+                    alignment: switch (style.align) {
+                      TextAlignment.left => Alignment.centerLeft,
+                      TextAlignment.center => Alignment.center,
+                      TextAlignment.right => Alignment.centerRight,
+                    },
+                    child: content,
+                  ),
+                ),
+              ),
             ),
           ),
         );
@@ -126,9 +165,11 @@ class CellView extends ConsumerWidget {
       child: Semantics(
         label: 'Cellule ${column.letter}${row.position + 1}',
         selected: selected || inSelectedRange,
-        child: AppInkWell(
-          // A cell is not a button.
-          mouseCursor: SystemMouseCursors.basic,
+        // A cell is not a button: a plain gesture detector rather than an ink
+        // well, which costs much more in every cell of the rows that scroll
+        // into view, and whose hover the background of the cell would hide.
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
           // A click selects the cell and opens the input: the user types right
           // away, in the cell.
           onTap: () => ref
@@ -147,7 +188,7 @@ class CellView extends ConsumerWidget {
               ? CellChoiceField(
                   cell: (row: row, column: column),
                   textStyle: _textStyle(style),
-                  value: _pills(_choicePills(ref), style),
+                  value: _pills(_choicePills(), style),
                   cellBuilder: cellBox,
                 )
               : selected
@@ -261,10 +302,11 @@ class CellView extends ConsumerWidget {
       case ColumnType.singleCategory:
       case ColumnType.multiCategory:
       case ColumnType.reference:
-        return _chips(ref, _choicePills(ref), style);
+        return _chips(ref, _choicePills(), style);
 
       case ColumnType.formula:
-        final formulas = ref.watch(sheetFormulasProvider(row.sheetId));
+        // Watched by the grid, which shows this Formula column.
+        final formulas = sources.formulas!;
         if (formulas.column(column.id).hasError) {
           // An empty row has no computed value.
           return row.isEmpty
@@ -376,7 +418,7 @@ class CellView extends ConsumerWidget {
 
   /// The categories of the cell, or the rows it references, with the colors
   /// their column gives them.
-  List<_Pill> _choicePills(WidgetRef ref) {
+  List<_Pill> _choicePills() {
     final value = row[column.id];
     if (column.type.isCategory) {
       return value is CategoryValue
@@ -387,10 +429,8 @@ class CellView extends ConsumerWidget {
           : const [];
     }
     if (value is! ReferenceValue) return const [];
-    final target = column.reference?.targetSheetId;
-    final labels = target == null
-        ? const <RowId, String>{}
-        : ref.watch(rowLabelsProvider(target));
+    final labels =
+        sources.referencedRowLabels[column.id] ?? const <RowId, String>{};
     final ids = column.reference?.cardinality == Cardinality.many
         ? value.rowIds
         : value.rowIds.take(1);
@@ -451,9 +491,12 @@ class CellView extends ConsumerWidget {
               TextAlignment.center => Alignment.center,
               TextAlignment.right => Alignment.centerRight,
             },
-            child: SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              physics: const NeverScrollableScrollPhysics(),
+            // Pills wider than the cell start at its left edge, and what
+            // exceeds it is clipped.
+            child: UnconstrainedBox(
+              constrainedAxis: Axis.vertical,
+              alignment: Alignment.centerLeft,
+              clipBehavior: Clip.hardEdge,
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
