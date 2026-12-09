@@ -10,6 +10,7 @@ import '../../shared/pixel_lines.dart';
 import '../formulas/formula_text.dart';
 import '../views/view_providers.dart';
 import 'calc_cell_view.dart';
+import 'columns_in_view.dart';
 import 'grid_providers.dart';
 
 /// Its category, the label of the referenced row, or "Sans statut" for the rows
@@ -36,6 +37,7 @@ class GroupHeader extends ConsumerWidget {
     required this.column,
     required this.group,
     required this.columns,
+    required this.columnsInView,
     required this.widthOf,
     required this.first,
   });
@@ -48,6 +50,10 @@ class GroupHeader extends ConsumerWidget {
   final ColumnDef column;
   final RowGroup group;
   final List<ColumnDef> columns;
+
+  /// Only these get their calc cell built.
+  final ColumnsInView columnsInView;
+
   final double Function(ColumnDef column) widthOf;
   final bool first;
 
@@ -156,8 +162,12 @@ class GroupHeader extends ConsumerWidget {
                 ),
               ),
             ),
-            for (final other in columns.skip(1))
-              CalcCellView(
+            // The first column lies under the label.
+            ...cellsInView(
+              columns: columns.skip(1).toList(),
+              builds: (index, _) => columnsInView.contains(index + 1),
+              widthOf: widthOf,
+              cellOf: (_, other) => CalcCellView(
                 label: 'Opération du groupe $name, colonne ${other.label}',
                 display: calcDisplay(
                   formulas.calcCell(other.groupCalc, rows: group.rows),
@@ -174,6 +184,7 @@ class GroupHeader extends ConsumerWidget {
                     .read(selectionProvider.notifier)
                     .selectGroupCalc(other.id, group.key, edit: true),
               ),
+            ),
           ],
         ),
       ),

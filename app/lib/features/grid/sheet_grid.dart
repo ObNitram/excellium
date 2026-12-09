@@ -18,6 +18,7 @@ import '../views/view_providers.dart';
 import 'calc_pane.dart';
 import 'cell_range.dart';
 import 'cell_view.dart';
+import 'columns_in_view.dart';
 import 'edge_auto_scroll.dart';
 import 'grid_providers.dart';
 import 'grid_shimmer.dart';
@@ -79,11 +80,26 @@ class _SheetGridState extends ConsumerState<SheetGrid> {
   );
   bool _syncing = false;
 
+  /// From the left of the table, where each column shown starts, then where
+  /// the last one ends, as the last build laid them out.
+  List<double> _columnEdges = const [0];
+
+  /// As the last layout of the table gave it.
+  double _tableViewWidth = double.infinity;
+
+  /// Those the rows and the group headers were last built with.
+  ColumnsInView? _columnsInViewOfRows;
+
+  /// Builds the rows and the group headers again, without the rest of the
+  /// grid, when other columns come into view.
+  final _otherColumnsInView = _Signal();
+
   @override
   void initState() {
     super.initState();
     _gridScroll.addListener(() => _follow(_gridScroll, _calcScroll));
     _calcScroll.addListener(() => _follow(_calcScroll, _gridScroll));
+    _gridScroll.addListener(_rebuildRowsWhenOtherColumnsComeIntoView);
   }
 
   @override
@@ -91,7 +107,22 @@ class _SheetGridState extends ConsumerState<SheetGrid> {
     _gridScroll.dispose();
     _rowsScroll.dispose();
     _calcScroll.dispose();
+    _otherColumnsInView.dispose();
     super.dispose();
+  }
+
+  ColumnsInView _columnsInView() => ColumnsInView.among(
+    _columnEdges,
+    scrollOffset: _gridScroll.hasClients ? _gridScroll.offset : 0,
+    viewportWidth: _tableViewWidth,
+  );
+
+  /// For a row or a group header being built.
+  ColumnsInView _columnsInViewForRows() =>
+      _columnsInViewOfRows = _columnsInView();
+
+  void _rebuildRowsWhenOtherColumnsComeIntoView() {
+    if (_columnsInView() != _columnsInViewOfRows) _otherColumnsInView.send();
   }
 
   /// Scrolls [scroll] just enough for what lies [start] after the beginning of
@@ -175,10 +206,12 @@ class _SheetGridState extends ConsumerState<SheetGrid> {
           : (row.height ?? SheetRow.defaultHeight),
     );
 
-    final width =
-        snap(AppSizes.rowHeaderWidth) +
-        columns.fold<double>(0, (sum, column) => sum + widthOf(column)) +
-        snap(_AddButton.size);
+    var columnEdge = snap(AppSizes.rowHeaderWidth);
+    _columnEdges = [
+      columnEdge,
+      for (final column in columns) columnEdge += widthOf(column),
+    ];
+    final width = _columnEdges.last + snap(_AddButton.size);
 
     final grouped = groupColumn != null && groups != null;
     final items = <_TableListItem>[
@@ -445,14 +478,18 @@ class _SheetGridState extends ConsumerState<SheetGrid> {
       final item = items[index];
       switch (item) {
         case _GroupItem(:final group, :final first):
-          return Align(
-            alignment: Alignment.centerLeft,
-            child: GroupHeader(
-              column: groupColumn!,
-              group: group,
-              columns: columns,
-              widthOf: widthOf,
-              first: first,
+          return ListenableBuilder(
+            listenable: _otherColumnsInView,
+            builder: (context, _) => Align(
+              alignment: Alignment.centerLeft,
+              child: GroupHeader(
+                column: groupColumn!,
+                group: group,
+                columns: columns,
+                columnsInView: _columnsInViewForRows(),
+                widthOf: widthOf,
+                first: first,
+              ),
             ),
           );
 
@@ -474,61 +511,83 @@ class _SheetGridState extends ConsumerState<SheetGrid> {
           final height = heightOf(row);
           final rowSelected = wholeRowIds.contains(row.id);
           final rowInRange = isRowOfRangeAt(index);
-          return Row(
-            children: [
-              _RowNumber(
-                row: row,
-                height: height,
-                sortColumn: sortColumn,
-                groupKey: group?.key,
-                draggedRowIds: rowSelected
-                    ? selectedRowIdsByGroupKey[group?.key]!
-                    : {row.id},
-                movedByDrag: rowsMovedByDrag.contains(row.id),
-                active:
-                    rowInRange ||
-                    (selection is CellSelected && selection.rowId == row.id),
-                selected: rowSelected,
-                selectionJoinsRowAbove:
-                    rowSelected && isWholeRowSelectedAt(index - 1),
-                selectionJoinsRowBelow:
-                    rowSelected && isWholeRowSelectedAt(index + 1),
-                shownRowIds: shownRowIds,
-              ),
-              for (final (columnIndex, column) in columns.indexed)
-                CellView(
-                  row: row,
-                  column: column,
-                  width: widthOf(column),
-                  height: height,
-                  selected:
-                      selection is CellSelected &&
-                      selection.rowId == row.id &&
-                      selection.columnId == column.id,
-                  inSelectedColumnOrRow:
-                      rowSelected || wholeColumnIds.contains(column.id),
-                  inSelectedRange: rowInRange && isColumnOfRangeAt(columnIndex),
-                  activeInRange:
-                      selection is CellRangeSelected &&
-                      selection.anchor == (rowId: row.id, columnId: column.id),
-                  fillPreviewLines: linesAround(
-                    fillRowIds,
-                    fillColumnIds,
-                    const Line(AppColors.textMuted),
-                    index,
-                    columnIndex,
+          // The selected cell holds the keyboard focus: it stays built out of
+          // view.
+          final selectedColumnId =
+              selection is CellSelected && selection.rowId == row.id
+              ? selection.columnId
+              : null;
+          final rowNumber = _RowNumber(
+            row: row,
+            height: height,
+            sortColumn: sortColumn,
+            groupKey: group?.key,
+            draggedRowIds: rowSelected
+                ? selectedRowIdsByGroupKey[group?.key]!
+                : {row.id},
+            movedByDrag: rowsMovedByDrag.contains(row.id),
+            active:
+                rowInRange ||
+                (selection is CellSelected && selection.rowId == row.id),
+            selected: rowSelected,
+            selectionJoinsRowAbove:
+                rowSelected && isWholeRowSelectedAt(index - 1),
+            selectionJoinsRowBelow:
+                rowSelected && isWholeRowSelectedAt(index + 1),
+            shownRowIds: shownRowIds,
+          );
+          return ListenableBuilder(
+            listenable: _otherColumnsInView,
+            builder: (context, _) {
+              final inView = _columnsInViewForRows();
+              return Row(
+                children: [
+                  rowNumber,
+                  ...cellsInView(
+                    columns: columns,
+                    builds: (columnIndex, column) =>
+                        inView.contains(columnIndex) ||
+                        column.id == selectedColumnId,
+                    widthOf: widthOf,
+                    cellOf: (columnIndex, column) => CellView(
+                      key: ValueKey(column.id),
+                      row: row,
+                      column: column,
+                      width: widthOf(column),
+                      height: height,
+                      selected:
+                          selection is CellSelected &&
+                          selection.rowId == row.id &&
+                          selection.columnId == column.id,
+                      inSelectedColumnOrRow:
+                          rowSelected || wholeColumnIds.contains(column.id),
+                      inSelectedRange:
+                          rowInRange && isColumnOfRangeAt(columnIndex),
+                      activeInRange:
+                          selection is CellRangeSelected &&
+                          selection.anchor ==
+                              (rowId: row.id, columnId: column.id),
+                      fillPreviewLines: linesAround(
+                        fillRowIds,
+                        fillColumnIds,
+                        const Line(AppColors.textMuted),
+                        index,
+                        columnIndex,
+                      ),
+                      rangeLines: linesAround(
+                        rangeRowIds,
+                        rangeColumnIds,
+                        const Line(AppColors.accent),
+                        index,
+                        columnIndex,
+                        headersFrameIt: true,
+                      ),
+                      sources: cellSources,
+                    ),
                   ),
-                  rangeLines: linesAround(
-                    rangeRowIds,
-                    rangeColumnIds,
-                    const Line(AppColors.accent),
-                    index,
-                    columnIndex,
-                    headersFrameIt: true,
-                  ),
-                  sources: cellSources,
-                ),
-            ],
+                ],
+              );
+            },
           );
       }
     }
@@ -564,102 +623,116 @@ class _SheetGridState extends ConsumerState<SheetGrid> {
                   verticalScroll: _rowsScroll,
                   rowsTop: snap(AppSizes.rowHeight),
                   child: LayoutBuilder(
-                    builder: (context, constraints) => SingleChildScrollView(
-                      controller: _gridScroll,
-                      scrollDirection: Axis.horizontal,
-                      child: SizedBox(
-                        width: width < constraints.maxWidth
-                            ? constraints.maxWidth
-                            : width,
-                        height: constraints.maxHeight,
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
+                    builder: (context, constraints) {
+                      _tableViewWidth = constraints.maxWidth;
+                      return NotificationListener<ScrollMetricsNotification>(
+                        // Laying out the table may move its scrolling without
+                        // notifying, when it narrows or its view widens.
+                        onNotification: (notification) {
+                          if (notification.depth == 0) {
+                            _rebuildRowsWhenOtherColumnsComeIntoView();
+                          }
+                          return false;
+                        },
+                        child: SingleChildScrollView(
+                          controller: _gridScroll,
+                          scrollDirection: Axis.horizontal,
+                          child: SizedBox(
+                            width: width < constraints.maxWidth
+                                ? constraints.maxWidth
+                                : width,
+                            height: constraints.maxHeight,
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                const _Corner(),
-                                for (final (index, column) in columns.indexed)
-                                  ColumnHeader(
-                                    key: ValueKey(column.id),
-                                    column: column,
-                                    width: widthOf(column),
-                                    allColumns: allColumns,
-                                    shownColumnIds: shownColumnIds,
-                                    selectionJoinsColumnOnLeft:
-                                        isWholeColumnSelectedAt(index) &&
-                                        isWholeColumnSelectedAt(index - 1),
-                                    selectionJoinsColumnOnRight:
-                                        isWholeColumnSelectedAt(index) &&
-                                        isWholeColumnSelectedAt(index + 1),
+                                Row(
+                                  children: [
+                                    const _Corner(),
+                                    for (final (index, column)
+                                        in columns.indexed)
+                                      ColumnHeader(
+                                        key: ValueKey(column.id),
+                                        column: column,
+                                        width: widthOf(column),
+                                        allColumns: allColumns,
+                                        shownColumnIds: shownColumnIds,
+                                        selectionJoinsColumnOnLeft:
+                                            isWholeColumnSelectedAt(index) &&
+                                            isWholeColumnSelectedAt(index - 1),
+                                        selectionJoinsColumnOnRight:
+                                            isWholeColumnSelectedAt(index) &&
+                                            isWholeColumnSelectedAt(index + 1),
+                                      ),
+                                    _AddButton(
+                                      tooltip: 'Ajouter une colonne',
+                                      onPressed: () => ref
+                                          .read(workbookServiceProvider)
+                                          .addColumn(sheet.id),
+                                    ),
+                                  ],
+                                ),
+                                Expanded(
+                                  child: Stack(
+                                    fit: StackFit.expand,
+                                    // The fill handle stays within the rows.
+                                    clipBehavior: Clip.hardEdge,
+                                    children: [
+                                      CustomScrollView(
+                                        controller: _rowsScroll,
+                                        scrollBehavior:
+                                            GridScrollbar.withoutAutomaticScrollbar(
+                                              context,
+                                            ),
+                                        semanticChildCount: items.length,
+                                        slivers: [
+                                          // Given the height of each item, the list jumps
+                                          // straight to any offset: without them, it lays
+                                          // out every row in between to find where it
+                                          // lands, which froze a dragged scrollbar.
+                                          SliverVariedExtentList.builder(
+                                            itemCount: items.length,
+                                            itemExtentBuilder: (index, _) =>
+                                                extentOf(items[index]),
+                                            findChildIndexCallback: (key) =>
+                                                indexOfKey[key],
+                                            itemBuilder: (context, index) =>
+                                                buildItem(index),
+                                          ),
+                                          // The end of the scrolling falls on a whole
+                                          // pixel too.
+                                          SliverToBoxAdapter(
+                                            child: PixelHeight(child: tail()),
+                                          ),
+                                        ],
+                                      ),
+                                      if (fillHandleAt case (
+                                        :final itemIndex,
+                                        :final columnIndex,
+                                      ))
+                                        ListenableBuilder(
+                                          listenable: _rowsScroll,
+                                          builder: (context, _) => Positioned(
+                                            left:
+                                                rightOfColumn(columnIndex) -
+                                                FillHandle.extent / 2,
+                                            top:
+                                                bottomOfItem(itemIndex) -
+                                                (_rowsScroll.hasClients
+                                                    ? _rowsScroll.offset
+                                                    : 0) -
+                                                FillHandle.extent / 2,
+                                            child: const FillHandle(),
+                                          ),
+                                        ),
+                                    ],
                                   ),
-                                _AddButton(
-                                  tooltip: 'Ajouter une colonne',
-                                  onPressed: () => ref
-                                      .read(workbookServiceProvider)
-                                      .addColumn(sheet.id),
                                 ),
                               ],
                             ),
-                            Expanded(
-                              child: Stack(
-                                fit: StackFit.expand,
-                                // The fill handle stays within the rows.
-                                clipBehavior: Clip.hardEdge,
-                                children: [
-                                  CustomScrollView(
-                                    controller: _rowsScroll,
-                                    scrollBehavior:
-                                        GridScrollbar.withoutAutomaticScrollbar(
-                                          context,
-                                        ),
-                                    semanticChildCount: items.length,
-                                    slivers: [
-                                      // Given the height of each item, the list jumps
-                                      // straight to any offset: without them, it lays
-                                      // out every row in between to find where it
-                                      // lands, which froze a dragged scrollbar.
-                                      SliverVariedExtentList.builder(
-                                        itemCount: items.length,
-                                        itemExtentBuilder: (index, _) =>
-                                            extentOf(items[index]),
-                                        findChildIndexCallback: (key) =>
-                                            indexOfKey[key],
-                                        itemBuilder: (context, index) =>
-                                            buildItem(index),
-                                      ),
-                                      // The end of the scrolling falls on a whole
-                                      // pixel too.
-                                      SliverToBoxAdapter(
-                                        child: PixelHeight(child: tail()),
-                                      ),
-                                    ],
-                                  ),
-                                  if (fillHandleAt case (
-                                    :final itemIndex,
-                                    :final columnIndex,
-                                  ))
-                                    ListenableBuilder(
-                                      listenable: _rowsScroll,
-                                      builder: (context, _) => Positioned(
-                                        left:
-                                            rightOfColumn(columnIndex) -
-                                            FillHandle.extent / 2,
-                                        top:
-                                            bottomOfItem(itemIndex) -
-                                            (_rowsScroll.hasClients
-                                                ? _rowsScroll.offset
-                                                : 0) -
-                                            FillHandle.extent / 2,
-                                        child: const FillHandle(),
-                                      ),
-                                    ),
-                                ],
-                              ),
-                            ),
-                          ],
+                          ),
                         ),
-                      ),
-                    ),
+                      );
+                    },
                   ),
                 ),
               ),
@@ -1078,4 +1151,8 @@ Future<void> deleteRows(BuildContext context, List<SheetRow> rows) async {
       false) {
     container.read(selectionProvider.notifier).clear();
   }
+}
+
+final class _Signal extends ChangeNotifier {
+  void send() => notifyListeners();
 }
