@@ -189,23 +189,26 @@ Future<bool> deleteWorkbook(
     );
     return false;
   }
+  Object? deletionError;
   try {
     await storage.delete(workbook.id);
     await catalog.update(
       (workbooks) => withoutWorkbook(workbooks, workbook.id),
     );
   } on Object catch (error) {
-    if (!context.mounted) return false;
-    await showMessage(
-      context,
-      title: 'Le classeur « ${workbook.name} » n\'a pas pu être supprimé',
-      message: 'Détail technique : $error',
-    );
-    return false;
+    deletionError = error;
   } finally {
+    // Before the message: another window may open the workbook meanwhile.
     await lock.release();
   }
-  return true;
+  if (deletionError == null) return true;
+  if (!context.mounted) return false;
+  await showMessage(
+    context,
+    title: 'Le classeur « ${workbook.name} » n\'a pas pu être supprimé',
+    message: 'Détail technique : $deletionError',
+  );
+  return false;
 }
 
 /// A dialog that the user cannot close, while [action] runs.

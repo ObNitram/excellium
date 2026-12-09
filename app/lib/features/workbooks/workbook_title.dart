@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../app/theme.dart';
 import '../../shared/app_ink_well.dart';
+import '../../shared/confirm.dart';
 import '../../shared/name_field.dart';
 import 'current_workbook.dart';
 
@@ -24,6 +25,24 @@ class WorkbookTitle extends ConsumerWidget {
 
   static const double _widestName = 280;
 
+  /// [context] is the title bar, which stays once the field closes.
+  static Future<void> _rename(
+    BuildContext context,
+    WidgetRef ref,
+    String name,
+  ) async {
+    try {
+      await ref.read(workbookNameProvider.notifier).rename(name);
+    } on Object catch (error) {
+      if (!context.mounted) return;
+      await showMessage(
+        context,
+        title: 'Le classeur n\'a pas pu être renommé',
+        message: 'Détail technique : $error',
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     // In a narrow window, the menus need the room more than a long name.
@@ -41,7 +60,7 @@ class WorkbookTitle extends ConsumerWidget {
         height: AppSizes.control,
         maxWidth: maxWidth,
         // An empty name is rejected: the workbook keeps its own.
-        onSave: (name) => ref.read(workbookNameProvider.notifier).rename(name),
+        onSave: (name) => _rename(context, ref, name),
         onDone: renaming.stop,
       );
     }

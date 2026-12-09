@@ -25,27 +25,42 @@ class WorkbookName extends Notifier<String> {
   /// Puts the workbook first in the list of the workbooks, and adds it there
   /// if it is new: the catalog may then give it another name, if another tab
   /// or window took the same one in the meantime.
+  ///
+  /// A list that cannot be read or written is left as it is: the workbook
+  /// works without it, and the recent documents tell what went wrong.
   Future<void> recordOpening() async {
     final at = ref.read(clockProvider)();
     final catalog = ref.read(workbookCatalogProvider);
-    await catalog.update(
-      (workbooks) =>
-          withWorkbookOpened(workbooks, (id: _id, name: state), at: at),
-    );
-    final saved = (await catalog.read())
-        .where((workbook) => workbook.id == _id)
-        .firstOrNull;
+    final WorkbookEntry? saved;
+    try {
+      await catalog.update(
+        (workbooks) =>
+            withWorkbookOpened(workbooks, (id: _id, name: state), at: at),
+      );
+      saved = (await catalog.read())
+          .where((workbook) => workbook.id == _id)
+          .firstOrNull;
+    } on Object {
+      return;
+    }
     if (saved != null && ref.mounted) state = saved.name;
   }
 
-  /// An empty name keeps the previous one.
+  /// An empty name keeps the previous one. If the list of the workbooks
+  /// cannot be written, the workbook keeps its name, and the error is thrown.
   Future<void> rename(String name) async {
     final trimmed = name.trim();
-    if (trimmed.isEmpty || trimmed == state) return;
+    final previous = state;
+    if (trimmed.isEmpty || trimmed == previous) return;
     state = trimmed;
-    await ref
-        .read(workbookCatalogProvider)
-        .update((workbooks) => withWorkbookRenamed(workbooks, _id, trimmed));
+    try {
+      await ref
+          .read(workbookCatalogProvider)
+          .update((workbooks) => withWorkbookRenamed(workbooks, _id, trimmed));
+    } on Object {
+      if (ref.mounted) state = previous;
+      rethrow;
+    }
   }
 }
 
