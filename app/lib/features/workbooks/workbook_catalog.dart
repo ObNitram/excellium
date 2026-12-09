@@ -11,6 +11,7 @@ final class WorkbookEntry {
     required this.name,
     required this.lastOpenedAt,
     this.fileLocation,
+    this.autoSave = false,
   });
 
   /// The name of its database and of its lock; never shown.
@@ -23,15 +24,20 @@ final class WorkbookEntry {
   /// of the file, nor the file those of the workbook.
   final String? fileLocation;
 
+  /// Whether every change is written to [fileLocation] too, a moment later.
+  final bool autoSave;
+
   WorkbookEntry copyWith({
     String? name,
     DateTime? lastOpenedAt,
     String? fileLocation,
+    bool? autoSave,
   }) => WorkbookEntry(
     id: id,
     name: name ?? this.name,
     lastOpenedAt: lastOpenedAt ?? this.lastOpenedAt,
     fileLocation: fileLocation ?? this.fileLocation,
+    autoSave: autoSave ?? this.autoSave,
   );
 
   @override
@@ -40,14 +46,17 @@ final class WorkbookEntry {
       other.id == id &&
       other.name == name &&
       other.lastOpenedAt == lastOpenedAt &&
-      other.fileLocation == fileLocation;
+      other.fileLocation == fileLocation &&
+      other.autoSave == autoSave;
 
   @override
-  int get hashCode => Object.hash(id, name, lastOpenedAt, fileLocation);
+  int get hashCode =>
+      Object.hash(id, name, lastOpenedAt, fileLocation, autoSave);
 
   @override
   String toString() =>
-      'WorkbookEntry($id, $name, $lastOpenedAt, $fileLocation)';
+      'WorkbookEntry($id, $name, $lastOpenedAt, $fileLocation, '
+      'autoSave: $autoSave)';
 }
 
 /// What a tab or a window opens, before the catalog records the opening.
@@ -140,6 +149,15 @@ List<WorkbookEntry> withWorkbookFile(
     entry.id == id ? entry.copyWith(fileLocation: fileLocation) : entry,
 ];
 
+List<WorkbookEntry> withWorkbookAutoSave(
+  List<WorkbookEntry> workbooks,
+  String id, {
+  required bool autoSave,
+}) => [
+  for (final entry in workbooks)
+    entry.id == id ? entry.copyWith(autoSave: autoSave) : entry,
+];
+
 List<WorkbookEntry> withoutWorkbook(List<WorkbookEntry> workbooks, String id) =>
     [
       for (final entry in workbooks)
@@ -149,8 +167,9 @@ List<WorkbookEntry> withoutWorkbook(List<WorkbookEntry> workbooks, String id) =>
 const _catalogVersion = 1;
 
 /// `{"version": 1, "workbooks": [{"id": …, "name": …, "lastOpenedAt": …,
-/// "file": …}]}`, the date in milliseconds since the Unix epoch, "file" only
-/// for a workbook that has one.
+/// "file": …, "autoSave": true}]}`, the date in milliseconds since the Unix
+/// epoch, "file" only for a workbook that has one, "autoSave" only when it is
+/// on.
 String encodeWorkbookCatalog(List<WorkbookEntry> workbooks) => jsonEncode({
   'version': _catalogVersion,
   'workbooks': [
@@ -160,6 +179,7 @@ String encodeWorkbookCatalog(List<WorkbookEntry> workbooks) => jsonEncode({
         'name': workbook.name,
         'lastOpenedAt': workbook.lastOpenedAt.millisecondsSinceEpoch,
         'file': ?workbook.fileLocation,
+        if (workbook.autoSave) 'autoSave': true,
       },
   ],
 });
@@ -189,6 +209,10 @@ List<WorkbookEntry> decodeWorkbookCatalog(String text) {
             fileLocation: switch (workbook) {
               {'file': final String fileLocation} => fileLocation,
               _ => null,
+            },
+            autoSave: switch (workbook) {
+              {'autoSave': true} => true,
+              _ => false,
             },
           ),
     ];

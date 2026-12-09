@@ -13,11 +13,18 @@ class SaveWorkbookButton extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final fileLocation = ref.watch(workbookFileLocationProvider);
+    final autoSave = ref.watch(workbookAutoSaveProvider);
     return IconBtn(
       key: const Key('save-workbook'),
-      tooltip: fileLocation == null
-          ? 'Enregistrer… (Ctrl+S)'
-          : 'Enregistrer (Ctrl+S)\n$fileLocation',
+      tooltip: [
+        if (fileLocation == null)
+          'Enregistrer… (Ctrl+S)'
+        else ...[
+          'Enregistrer (Ctrl+S)',
+          fileLocation,
+        ],
+        if (autoSave) 'Sauvegarde automatique activée',
+      ].join('\n'),
       icon: AppIcons.save,
       onPressed: () => saveWorkbook(context, ref),
     );

@@ -22,6 +22,7 @@ import '../assistant/assistant_panel.dart';
 import '../calendar/calendar_view.dart';
 import '../clipboard/cell_clipboard.dart';
 import '../clipboard/system_clipboard.dart';
+import '../files/auto_saver.dart';
 import '../files/save_workbook_button.dart';
 import '../files/workbook_file_actions.dart';
 import '../constraints/constraint_text.dart';
@@ -139,70 +140,72 @@ class _WorkbookScreenState extends ConsumerState<WorkbookScreen> {
     final zoom = ref.watch(zoomProvider);
     final assistantIsOpen = ref.watch(assistantPanelOpenProvider);
     final schemaIsShown = ref.watch(schemaDiagramOpenProvider);
-    return Scaffold(
-      // A separate focus scope: when the focused field disappears (a whole
-      // column gets selected), the focus comes back here and the shortcuts keep
-      // working.
-      body: FocusScope(
-        autofocus: true,
-        onKeyEvent: _onKey,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            // The bars are a whole number of pixels, so that the sheet starts
-            // on a whole pixel.
-            const PixelHeight(child: _TitleBar()),
-            Expanded(
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        // The diagram covers the whole workbook: the bars of
-                        // the sheet give way to it, and the tabs lead back to
-                        // a sheet.
-                        if (schemaIsShown)
-                          const Expanded(child: SchemaDiagram())
-                        else ...[
-                          const PixelHeight(child: StyleBar()),
-                          const PixelHeight(child: EditBar()),
-                          if (active != null)
-                            PixelHeight(
-                              key: ValueKey(active.id),
-                              child: ViewBar(sheet: active),
-                            ),
-                          Expanded(
-                            child: sheets.when(
-                              loading: () => const GridShimmer(),
-                              error: (error, _) => Center(
-                                child: Text(
-                                  'Le classeur n\'a pas pu être chargé : '
-                                  '$error',
-                                ),
+    return AutoSaver(
+      child: Scaffold(
+        // A separate focus scope: when the focused field disappears (a whole
+        // column gets selected), the focus comes back here and the shortcuts keep
+        // working.
+        body: FocusScope(
+          autofocus: true,
+          onKeyEvent: _onKey,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // The bars are a whole number of pixels, so that the sheet starts
+              // on a whole pixel.
+              const PixelHeight(child: _TitleBar()),
+              Expanded(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          // The diagram covers the whole workbook: the bars of
+                          // the sheet give way to it, and the tabs lead back to
+                          // a sheet.
+                          if (schemaIsShown)
+                            const Expanded(child: SchemaDiagram())
+                          else ...[
+                            const PixelHeight(child: StyleBar()),
+                            const PixelHeight(child: EditBar()),
+                            if (active != null)
+                              PixelHeight(
+                                key: ValueKey(active.id),
+                                child: ViewBar(sheet: active),
                               ),
-                              data: (_) => active == null
-                                  ? const SizedBox.shrink()
-                                  : _Zoomed(
-                                      zoom: zoom,
-                                      child: _SheetBody(
-                                        key: ValueKey(active.id),
-                                        sheet: active,
+                            Expanded(
+                              child: sheets.when(
+                                loading: () => const GridShimmer(),
+                                error: (error, _) => Center(
+                                  child: Text(
+                                    'Le classeur n\'a pas pu être chargé : '
+                                    '$error',
+                                  ),
+                                ),
+                                data: (_) => active == null
+                                    ? const SizedBox.shrink()
+                                    : _Zoomed(
+                                        zoom: zoom,
+                                        child: _SheetBody(
+                                          key: ValueKey(active.id),
+                                          sheet: active,
+                                        ),
                                       ),
-                                    ),
+                              ),
                             ),
-                          ),
+                          ],
+                          const PixelHeight(child: SheetTabs()),
                         ],
-                        const PixelHeight(child: SheetTabs()),
-                      ],
+                      ),
                     ),
-                  ),
-                  if (assistantIsOpen) const AssistantPanel(),
-                ],
+                    if (assistantIsOpen) const AssistantPanel(),
+                  ],
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

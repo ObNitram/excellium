@@ -205,6 +205,13 @@ List<Widget> _file(
       close: close,
       onTap: () => saveWorkbookCopy(screen, act),
     ),
+    if (!kIsWeb)
+      _item(
+        label: 'Sauvegarde automatique',
+        checked: watch.watch(workbookAutoSaveProvider),
+        close: close,
+        onTap: () => toggleAutoSave(screen, act),
+      ),
     _item(
       label: 'Renommer le classeur',
       close: close,

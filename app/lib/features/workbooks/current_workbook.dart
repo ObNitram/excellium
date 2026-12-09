@@ -48,6 +48,7 @@ class WorkbookName extends Notifier<String> {
     ref
         .read(workbookFileLocationProvider.notifier)
         .remember(saved.fileLocation);
+    ref.read(workbookAutoSaveProvider.notifier).remember(saved.autoSave);
   }
 
   /// An empty name keeps the previous one. If the list of the workbooks
@@ -79,6 +80,19 @@ class WorkbookFileLocation extends Notifier<String?> {
   String? build() => null;
 
   void remember(String? fileLocation) => state = fileLocation;
+}
+
+/// Whether every change of the workbook of this tab or window is written to
+/// its file too, as the catalog keeps it. Off until known.
+final workbookAutoSaveProvider = NotifierProvider<WorkbookAutoSave, bool>(
+  WorkbookAutoSave.new,
+);
+
+class WorkbookAutoSave extends Notifier<bool> {
+  @override
+  bool build() => false;
+
+  void remember(bool autoSave) => state = autoSave;
 }
 
 /// Whether the title bar shows an input field in place of the name of the

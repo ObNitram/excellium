@@ -63,11 +63,8 @@ Future<void> saveWorkbookCopy(BuildContext context, WidgetRef ref) async {
 Future<void> saveWorkbook(BuildContext context, WidgetRef ref) async {
   final fileLocation = ref.read(workbookFileLocationProvider);
   if (fileLocation == null) return saveWorkbookCopy(context, ref);
-  final service = ref.read(workbookServiceProvider);
-  final dialogs = ref.read(fileDialogsProvider);
   try {
-    final file = encodeWorkbookFile(await service.exportWorkbook());
-    await dialogs.overwrite(location: fileLocation, bytes: file);
+    await writeWorkbookFile(ref, fileLocation);
   } on Object catch (error) {
     if (!context.mounted) return;
     await showMessage(
@@ -89,6 +86,67 @@ Future<void> saveWorkbook(BuildContext context, WidgetRef ref) async {
         content: Text('Enregistré dans « $fileLocation ».'),
       ),
     );
+}
+
+/// Without a word: the caller tells how it went. The workbook is read when
+/// the previous write ends: two writes at once would share the file written
+/// beside the target.
+Future<void> writeWorkbookFile(WidgetRef ref, String fileLocation) {
+  final service = ref.read(workbookServiceProvider);
+  final dialogs = ref.read(fileDialogsProvider);
+  return ref.read(_fileWritesProvider).afterThePreviousOnes(() async {
+    final file = encodeWorkbookFile(await service.exportWorkbook());
+    await dialogs.overwrite(location: fileLocation, bytes: file);
+  });
+}
+
+final _fileWritesProvider = Provider<_FileWrites>((ref) => _FileWrites());
+
+final class _FileWrites {
+  Future<void> _last = Future.value();
+
+  Future<void> afterThePreviousOnes(Future<void> Function() write) {
+    final next = _last.then((_) => write());
+    _last = next.catchError((Object _) {});
+    return next;
+  }
+}
+
+/// File → Sauvegarde automatique, on a computer. Turned on, it first writes
+/// the workbook to its file; a workbook without one asks where, and stays as
+/// it was if the user gives up. The setting is kept with the workbook, for its
+/// next openings.
+Future<void> toggleAutoSave(BuildContext context, WidgetRef ref) async {
+  final turnOn = !ref.read(workbookAutoSaveProvider);
+  if (turnOn) {
+    if (ref.read(workbookFileLocationProvider) == null) {
+      await saveWorkbookCopy(context, ref);
+    } else {
+      await saveWorkbook(context, ref);
+    }
+    if (ref.read(workbookFileLocationProvider) == null) return;
+  }
+  ref.read(workbookAutoSaveProvider.notifier).remember(turnOn);
+  final workbookId = ref.read(openedWorkbookProvider).id;
+  try {
+    await ref
+        .read(workbookCatalogProvider)
+        .update(
+          (workbooks) =>
+              withWorkbookAutoSave(workbooks, workbookId, autoSave: turnOn),
+        );
+  } on Object catch (error) {
+    if (!context.mounted) return;
+    await showMessage(
+      context,
+      title: turnOn
+          ? 'La sauvegarde automatique est activée pour cette fois seulement'
+          : 'La sauvegarde automatique est arrêtée pour cette fois seulement',
+      message:
+          'Le réglage n\'a pas pu être gardé avec le classeur, pour ses '
+          'prochaines ouvertures.\n\nDétail technique : $error',
+    );
+  }
 }
 
 Future<void> _showFileInRecentDocuments(
