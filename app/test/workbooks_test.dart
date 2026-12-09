@@ -1,4 +1,5 @@
 import 'package:excellium_app/features/files/workbook_file_actions.dart';
+import 'package:excellium_app/features/workbooks/recent_documents_panel.dart';
 import 'package:excellium_app/features/workbooks/workbook_catalog.dart';
 import 'package:excellium_app/features/workbooks/workbook_startup.dart';
 import 'package:excellium_app/shared/name_field.dart';
@@ -454,12 +455,20 @@ void main() {
       windows = FakeWorkbookWindows();
     });
 
-    Finder inDialog(String text) => find.descendant(
-      of: find.byType(AlertDialog),
-      matching: find.text(text),
-    );
+    final recentDocuments = find.byType(RecentDocumentsPanel);
+    final recentDocumentsItem = find.byKey(const Key('recent-documents-item'));
+
+    Finder inList(String text) =>
+        find.descendant(of: recentDocuments, matching: find.text(text));
 
     Future<void> showList(WidgetTester tester) async {
+      await tester.tap(find.text('Fichier'));
+      await tester.pumpAndSettle();
+      await tester.tap(recentDocumentsItem);
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> start(WidgetTester tester) async {
       await pumpApp(
         tester,
         InMemoryStore(),
@@ -467,25 +476,21 @@ void main() {
         workbookStorage: storage,
         workbookWindows: windows,
       );
-      await tester.tap(find.text('Fichier'));
-      await tester.pumpAndSettle();
-      await tester.tap(inPanel('Ouvrir les documents récents…'));
-      await tester.pumpAndSettle();
+      await showList(tester);
     }
 
     testWidgets('liste les classeurs, le dernier ouvert en premier, et dit '
         'lesquels sont ouverts', (tester) async {
-      await showList(tester);
+      await start(tester);
 
-      expect(find.text('Documents récents'), findsOne);
       final names = ['Classeur', 'Budget', 'Archives'];
       final tops = [
-        for (final name in names) tester.getTopLeft(inDialog(name)).dy,
+        for (final name in names) tester.getTopLeft(inList(name)).dy,
       ];
       expect(tops, orderedEquals([...tops]..sort()));
-      expect(inDialog('Dans cette fenêtre'), findsOne);
-      expect(inDialog('Ouvert dans une autre fenêtre'), findsOne);
-      expect(inDialog('2 nov.'), findsOne);
+      expect(inList('Dans cette fenêtre'), findsOne);
+      expect(inList('Ouvert dans une autre fenêtre'), findsOne);
+      expect(inList('2 nov.'), findsOne);
       expect(
         find.byTooltip('Supprimer le classeur'),
         findsOne,
@@ -495,37 +500,36 @@ void main() {
 
     testWidgets('montre le chemin complet du fichier de chaque classeur qui en '
         'a un', (tester) async {
-      await showList(tester);
+      await start(tester);
 
-      expect(inDialog('/home/utilisateur/budget.excellium'), findsOne);
-      expect(inDialog(archivesFile), findsOne);
-      final path = tester.renderObject<RenderParagraph>(inDialog(archivesFile));
+      expect(inList('/home/utilisateur/budget.excellium'), findsOne);
+      expect(inList(archivesFile), findsOne);
+      final path = tester.renderObject<RenderParagraph>(inList(archivesFile));
       expect(path.didExceedMaxLines, isFalse, reason: 'jamais coupé');
       expect(
-        tester.getTopLeft(inDialog(archivesFile)).dy,
-        greaterThan(tester.getTopLeft(inDialog('Archives')).dy),
+        tester.getTopLeft(inList(archivesFile)).dy,
+        greaterThan(tester.getTopLeft(inList('Archives')).dy),
         reason: 'sous le nom',
       );
     });
 
     testWidgets('dans un navigateur, on parle d\'onglets', (tester) async {
       windows = FakeWorkbookWindows(opensTabs: true);
-      await showList(tester);
+      await start(tester);
 
-      expect(inDialog('Dans cet onglet'), findsOne);
-      expect(inDialog('Ouvert dans un autre onglet'), findsOne);
+      expect(inList('Dans cet onglet'), findsOne);
+      expect(inList('Ouvert dans un autre onglet'), findsOne);
     });
 
-    testWidgets('un clic ouvre un classeur fermé dans une nouvelle fenêtre', (
-      tester,
-    ) async {
-      await showList(tester);
+    testWidgets('un clic ouvre un classeur fermé dans une nouvelle fenêtre, et '
+        'ferme le menu', (tester) async {
+      await start(tester);
 
-      await tester.tap(inDialog('Archives'));
+      await tester.tap(inList('Archives'));
       await tester.pumpAndSettle();
 
       expect(windows.opened, ['archives']);
-      expect(find.byType(AlertDialog), findsNothing);
+      expect(find.byKey(const Key('popover-panel')), findsNothing);
       expect(
         find.text('« Archives » s\'ouvre dans une nouvelle fenêtre.'),
         findsOne,
@@ -534,23 +538,24 @@ void main() {
 
     testWidgets('un classeur ouvert ici ou ailleurs ne s\'ouvre pas une '
         'deuxième fois', (tester) async {
-      await showList(tester);
+      await start(tester);
 
-      await tester.tap(inDialog('Budget'));
-      await tester.tap(inDialog('Classeur'));
+      await tester.tap(inList('Budget'));
+      await tester.tap(inList('Classeur'));
       await tester.pumpAndSettle();
 
       expect(windows.opened, isEmpty);
-      expect(find.text('Documents récents'), findsOne);
+      expect(recentDocuments, findsOne);
     });
 
     testWidgets('supprimer un classeur fermé, après confirmation', (
       tester,
     ) async {
-      await showList(tester);
+      await start(tester);
 
       await tester.tap(find.byTooltip('Supprimer le classeur'));
       await tester.pumpAndSettle();
+      expect(find.byKey(const Key('popover-panel')), findsNothing);
       expect(find.text('Supprimer le classeur « Archives » ?'), findsOne);
       expect(find.textContaining('Ctrl+Z ne le fera pas revenir'), findsOne);
       expect(
@@ -566,14 +571,13 @@ void main() {
       expect(storage.stores, isNot(contains('archives')));
       expect(catalog.workbooks.map((w) => w.id), isNot(contains('archives')));
       expect(storage.heldHere, isEmpty);
-      // The list stays open, without it.
-      expect(find.text('Documents récents'), findsOne);
-      expect(inDialog('Archives'), findsNothing);
-      expect(inDialog('Budget'), findsOne);
+      await showList(tester);
+      expect(inList('Archives'), findsNothing);
+      expect(inList('Budget'), findsOne);
     });
 
     testWidgets('« Annuler » garde le classeur', (tester) async {
-      await showList(tester);
+      await start(tester);
 
       await tester.tap(find.byTooltip('Supprimer le classeur'));
       await tester.pumpAndSettle();
@@ -581,13 +585,14 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(storage.stores, contains('archives'));
-      expect(inDialog('Archives'), findsOne);
+      await showList(tester);
+      expect(inList('Archives'), findsOne);
     });
 
     testWidgets('un classeur ouvert ailleurs entre-temps n\'est pas supprimé', (
       tester,
     ) async {
-      await showList(tester);
+      await start(tester);
       storage.heldElsewhere.add('archives');
 
       await tester.tap(find.byTooltip('Supprimer le classeur'));

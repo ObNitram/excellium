@@ -20,8 +20,8 @@ import '../schema/schema_providers.dart';
 import '../styling/style_settings.dart';
 import '../views/view_providers.dart';
 import '../workbooks/current_workbook.dart';
+import '../workbooks/recent_documents_panel.dart';
 import '../workbooks/workbook_actions.dart';
-import '../workbooks/recent_documents_dialog.dart';
 import 'sheet_actions.dart';
 import 'workbook_providers.dart';
 
@@ -132,6 +132,41 @@ Widget _item({
         ),
 );
 
+/// Opens the recent documents beside the menu, as the submenus of the column
+/// menu.
+Widget _recentDocumentsItem(
+  BuildContext screen,
+  WidgetRef act,
+  VoidCallback close,
+) => Popover(
+  width: recentDocumentsPanelWidth,
+  opensBesideEnclosingPanel: true,
+  anchorBuilder: (context, toggle, isOpen) => PanelItem(
+    key: const Key('recent-documents-item'),
+    label: 'Ouvrir les documents récents',
+    trailing: AppIcon(
+      AppIcons.chevronRight,
+      size: 10,
+      color: isOpen ? AppColors.accent : AppColors.textMuted,
+    ),
+    onTap: toggle,
+  ),
+  panelBuilder: (context, _) => RecentDocumentsPanel(
+    onOpen: (workbook) {
+      // Before closing the menu, still during the click: a browser only opens
+      // a tab then.
+      showInNewWindow(screen, act, workbook);
+      close();
+    },
+    // The confirmation would close the menu anyway: a click in it lands
+    // outside.
+    onDelete: (workbook) {
+      close();
+      deleteWorkbook(screen, act, workbook);
+    },
+  ),
+);
+
 const _divider = Padding(
   padding: EdgeInsets.symmetric(vertical: 4),
   child: PanelDivider(),
@@ -151,11 +186,7 @@ List<Widget> _file(
       close: close,
       onTap: () => openNewWorkbook(screen, act),
     ),
-    _item(
-      label: 'Ouvrir les documents récents…',
-      close: close,
-      onTap: () => showRecentDocumentsDialog(screen),
-    ),
+    _recentDocumentsItem(screen, act, close),
     _item(
       label: 'Ouvrir un fichier…',
       close: close,
