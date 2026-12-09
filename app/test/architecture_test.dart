@@ -24,6 +24,10 @@ void main() {
     'package:excellium_assistant_genkit/',
     'package:genkit',
     'package:flutter_secure_storage',
+    // So is the clipboard of the system: screens go through the
+    // `SystemClipboard` interface.
+    'package:super_clipboard',
+    'package:super_native_extensions',
   ];
 
   test('seul lib/bootstrap/ importe les moteurs concrets', () {
@@ -120,5 +124,6 @@ void main() {
     expect(File('lib/bootstrap/file_dialogs.dart').existsSync(), isTrue);
     expect(File('lib/bootstrap/link_opener.dart').existsSync(), isTrue);
     expect(File('lib/bootstrap/assistant.dart').existsSync(), isTrue);
+    expect(File('lib/bootstrap/clipboard.dart').existsSync(), isTrue);
   });
 }

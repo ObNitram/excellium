@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -17,6 +20,8 @@ import 'package:excellium_core/excellium_core.dart';
 import '../assistant/assistant_chat.dart';
 import '../assistant/assistant_panel.dart';
 import '../calendar/calendar_view.dart';
+import '../clipboard/cell_clipboard.dart';
+import '../clipboard/system_clipboard.dart';
 import '../constraints/constraint_text.dart';
 import '../constraints/constraint_violations_button.dart';
 import '../timeline/timeline_view.dart';
@@ -42,6 +47,8 @@ class WorkbookScreen extends ConsumerStatefulWidget {
 }
 
 class _WorkbookScreenState extends ConsumerState<WorkbookScreen> {
+  void Function()? _stopAnsweringBrowserClipboard;
+
   @override
   void initState() {
     super.initState();
@@ -49,6 +56,43 @@ class _WorkbookScreenState extends ConsumerState<WorkbookScreen> {
     Future.microtask(
       () => ref.read(workbookServiceProvider).ensureDefaultSheet(),
     );
+    if (kIsWeb) {
+      CellClipboard clipboard() => ref.read(cellClipboardProvider.notifier);
+      _stopAnsweringBrowserClipboard = ref
+          .read(systemClipboardProvider)
+          .answerBrowser((
+            copy: () => _browserClipboardIsForCells ? clipboard().copy() : null,
+            cut: () => _browserClipboardIsForCells ? clipboard().cut() : null,
+            takesPaste: () => _browserClipboardIsForCells,
+            paste: (content) => unawaited(clipboard().paste(content)),
+          ));
+    }
+  }
+
+  @override
+  void dispose() {
+    _stopAnsweringBrowserClipboard?.call();
+    super.dispose();
+  }
+
+  /// A dialog over the workbook keeps the copy, cut and paste commands of the
+  /// browser, which the keys of the workbook do not reach either.
+  bool get _browserClipboardIsForCells =>
+      mounted &&
+      (ModalRoute.of(context)?.isCurrent ?? true) &&
+      ref.read(cellClipboardProvider.notifier).keysActOnCells;
+
+  void _sayWhatPasteLeftOut(PasteLeftOut? leftOut) {
+    if (leftOut == null) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          behavior: SnackBarBehavior.floating,
+          width: 520,
+          content: Text(pasteLeftOutText(leftOut)),
+        ),
+      );
   }
 
   /// The edit bar explains a refusal of the selected cell; a card dragged in a
@@ -77,6 +121,10 @@ class _WorkbookScreenState extends ConsumerState<WorkbookScreen> {
     ref.listen(
       refusedCellWriteProvider,
       (_, refusal) => _explainRefusal(refusal),
+    );
+    ref.listen(
+      cellClipboardProvider,
+      (_, leftOut) => _sayWhatPasteLeftOut(leftOut),
     );
     final sheets = ref.watch(sheetsProvider);
     final active = ref.watch(activeSheetProvider);
@@ -153,8 +201,9 @@ class _WorkbookScreenState extends ConsumerState<WorkbookScreen> {
     );
   }
 
-  /// Ctrl+Z and Ctrl+Y (or Ctrl+Shift+Z) undo and redo; Ctrl++, Ctrl+- and
-  /// Ctrl+0 set the zoom.
+  /// Ctrl+Z and Ctrl+Y (or Ctrl+Shift+Z) undo and redo; Ctrl+C, Ctrl+X and
+  /// Ctrl+V copy, cut and paste the selected cells; Ctrl++, Ctrl+- and Ctrl+0
+  /// set the zoom.
   KeyEventResult _onKey(FocusNode node, KeyEvent event) {
     if (event is KeyUpEvent) return KeyEventResult.ignored;
     final keyboard = HardwareKeyboard.instance;
@@ -189,6 +238,31 @@ class _WorkbookScreenState extends ConsumerState<WorkbookScreen> {
       }
       return KeyEventResult.handled;
     }
+    final clipboardCommand = keyboard.isShiftPressed || keyboard.isAltPressed
+        ? null
+        : switch (key) {
+            LogicalKeyboardKey.keyC => _ClipboardCommand.copy,
+            LogicalKeyboardKey.keyX => _ClipboardCommand.cut,
+            LogicalKeyboardKey.keyV => _ClipboardCommand.paste,
+            _ => null,
+          };
+    if (clipboardCommand != null) {
+      // A browser must get these keys: it then runs its own copy, cut or
+      // paste command, the only moment when it lets the page read and write
+      // the clipboard without asking the user.
+      if (kIsWeb) return KeyEventResult.ignored;
+      final clipboard = ref.read(cellClipboardProvider.notifier);
+      // In a text, they copy, cut and paste that text.
+      if (!clipboard.keysActOnCells) return KeyEventResult.ignored;
+      if (event is KeyDownEvent) {
+        unawaited(switch (clipboardCommand) {
+          _ClipboardCommand.copy => clipboard.copyToSystemClipboard(),
+          _ClipboardCommand.cut => clipboard.cutToSystemClipboard(),
+          _ClipboardCommand.paste => clipboard.pasteFromSystemClipboard(),
+        });
+      }
+      return KeyEventResult.handled;
+    }
     final undo = key == LogicalKeyboardKey.keyZ && !keyboard.isShiftPressed;
     final redo =
         key == LogicalKeyboardKey.keyY ||
@@ -204,6 +278,8 @@ class _WorkbookScreenState extends ConsumerState<WorkbookScreen> {
     return KeyEventResult.handled;
   }
 }
+
+enum _ClipboardCommand { copy, cut, paste }
 
 class _SheetBody extends ConsumerWidget {
   const _SheetBody({super.key, required this.sheet});

@@ -114,6 +114,24 @@ class PendingSaves extends Notifier<List<PendingSave>> {
   Future<void> fillCells(List<RowWrite> writes) =>
       _writeCells(writes, (service) => service.fillCells(writes));
 
+  /// Like [WorkbookService.pasteCells], shown in the rows at once; the rows it
+  /// adds come with the store. A refusal goes to [refusedCellWriteProvider],
+  /// and nothing is written.
+  Future<void> pasteCells(
+    SheetId sheetId,
+    List<RowWrite> writes, {
+    List<Map<ColumnDef, CellValue>> addedRows = const [],
+  }) => _reportingRefusal(
+    writes,
+    () => _showWhileSaving([
+      for (final (:row, :values) in writes)
+        PendingSave._(row.sheetId, row.id, {
+          for (final MapEntry(key: column, :value) in values.entries)
+            column.id: value,
+        }),
+    ], (service) => service.pasteCells(sheetId, writes, addedRows: addedRows)),
+  );
+
   /// [write] saves [writes], which the rows show in the meantime.
   Future<void> _writeCells(
     List<RowWrite> writes,

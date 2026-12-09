@@ -48,6 +48,15 @@ final selectedCellRangeProvider = Provider<SelectedCellRange?>((ref) {
   );
 });
 
+/// Holds what takes the keys of a selected range (Delete, Enter, Tab, the
+/// arrows): the focus of the [CellRangeSelector] on screen, for whoever
+/// selects a range without the mouse. `null` without a grid.
+final cellRangeKeysProvider = Provider<CellRangeKeys>((ref) => CellRangeKeys());
+
+final class CellRangeKeys {
+  FocusNode? focus;
+}
+
 /// Marks [child] as the grid cell [cell], for [CellRangeSelector] to find it
 /// under the pointer.
 class CellRangeTarget extends StatelessWidget {
@@ -199,10 +208,21 @@ class _CellRangeSelectorState extends ConsumerState<CellRangeSelector>
   /// of the mouse wheel.
   Timer? _autoScroll;
 
+  late final CellRangeKeys _rangeKeys;
+
+  @override
+  void initState() {
+    super.initState();
+    _rangeKeys = ref.read(cellRangeKeysProvider);
+    _rangeKeys.focus = _keys;
+  }
+
   @override
   void dispose() {
     _arenaEntry?.resolve(GestureDisposition.rejected);
     _autoScroll?.cancel();
+    // The grid of the next sheet may have registered its own already.
+    if (identical(_rangeKeys.focus, _keys)) _rangeKeys.focus = null;
     _keys.dispose();
     super.dispose();
   }

@@ -6,6 +6,7 @@ import 'app/excellium_app.dart';
 import 'app/startup_error_app.dart';
 import 'app/workbook_open_elsewhere_app.dart';
 import 'bootstrap/assistant.dart';
+import 'bootstrap/clipboard.dart';
 import 'bootstrap/file_dialogs.dart';
 import 'bootstrap/formulas.dart';
 import 'bootstrap/fractional_scale.dart';
@@ -14,6 +15,7 @@ import 'bootstrap/storage.dart';
 import 'bootstrap/workbook_lock.dart';
 import 'features/assistant/api_key_store.dart';
 import 'features/assistant/assistant_chat.dart';
+import 'features/clipboard/system_clipboard.dart';
 import 'features/files/file_dialogs.dart';
 import 'shared/linked_text.dart';
 import 'shared/providers.dart';
@@ -48,6 +50,9 @@ Future<void> main() async {
         formulaEngineProvider.overrideWithValue(createFormulaEngine()),
         fileDialogsProvider.overrideWithValue(const SystemFileDialogs()),
         linkOpenerProvider.overrideWithValue(const SystemLinkOpener()),
+        systemClipboardProvider.overrideWithValue(
+          const NativeSystemClipboard(),
+        ),
         assistantEngineProvider.overrideWith(
           (ref) => createAssistantEngine(clock: ref.watch(clockProvider)),
         ),

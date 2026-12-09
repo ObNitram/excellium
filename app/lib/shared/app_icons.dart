@@ -152,6 +152,20 @@ abstract final class AppIcons {
   static const redo = AppIconData(
     'M10 3.5l3 3-3 3M13 6.5H6.5a3.5 3.5 0 000 7H9',
   );
+  static const cut = AppIconData(
+    'M2.5 11.5a2 2 0 104 0 2 2 0 10-4 0zM9.5 11.5a2 2 0 104 0 2 2 0 10-4 '
+    '0zM5.7 9.9L11.5 2.5M10.3 9.9L4.5 2.5',
+  );
+  static const copy = AppIconData(
+    'M7 5.5h5a1.5 1.5 0 011.5 1.5v5a1.5 1.5 0 01-1.5 1.5H7A1.5 1.5 0 015.5 '
+    '12V7A1.5 1.5 0 017 5.5zM10.5 5.5V4A1.5 1.5 0 009 2.5H4A1.5 1.5 0 002.5 '
+    '4v5A1.5 1.5 0 004 10.5h1.5',
+  );
+  static const paste = AppIconData(
+    'M6 3.5H5A1.5 1.5 0 003.5 5v7A1.5 1.5 0 005 13.5h6a1.5 1.5 0 001.5-1.5V5A1.5 '
+    '1.5 0 0011 3.5h-1M6.5 2.5h3a.5.5 0 01.5.5v1.5a.5.5 0 01-.5.5h-3a.5.5 0 '
+    '01-.5-.5V3a.5.5 0 01.5-.5z',
+  );
   static const fill = AppIconData(
     'M8 2c2.4 2.8 3.8 4.9 3.8 6.7a3.8 3.8 0 01-7.6 0C4.2 6.9 5.6 4.8 8 2z',
   );

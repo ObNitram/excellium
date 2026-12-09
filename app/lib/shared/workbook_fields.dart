@@ -34,6 +34,10 @@ abstract final class WorkbookFields {
     focus.unfocus(disposition: UnfocusDisposition.previouslyFocusedChild);
   }
 
+  /// Whether [focus] is in a text field, of the workbook or not.
+  static bool isInTextField(FocusNode? focus) =>
+      focus != null && _inField(focus);
+
   static bool _inField(FocusNode focus) {
     final context = focus.context;
     return context != null &&

@@ -6,6 +6,7 @@ import '../logic/constraints.dart';
 import '../logic/fill.dart';
 import '../logic/formula_paths.dart';
 import '../logic/formulas.dart';
+import '../logic/paste.dart';
 import '../model/cell_value.dart';
 import '../model/column.dart';
 import '../model/column_constraints.dart';
@@ -1394,10 +1395,32 @@ final class WorkbookService {
     severalCells: (count) => 'Recopie dans $count cellules',
   );
 
+  /// Writes what a paste gives (see [pastedCells]), undone in one step:
+  /// [writes] in their rows, and the values of each of [addedRows] in a row
+  /// added at the end of [sheetId]. If a value breaks an error-level
+  /// constraint of its column, nothing is written, and no row is added: throws
+  /// a [ConstraintRefusalException].
+  Future<void> pasteCells(
+    SheetId sheetId,
+    List<RowWrite> writes, {
+    List<Map<ColumnDef, CellValue>> addedRows = const [],
+  }) => _writeCells(
+    writes,
+    rowsAddedTo: sheetId,
+    addedRows: addedRows,
+    oneCell: (column, row) => 'Collage dans ${_cellLabel(column, row)}',
+    severalCells: (count) => 'Collage dans $count cellules',
+  );
+
+  /// Each of [addedRows] holds the values of a row to add at the end of
+  /// [rowsAddedTo].
+  ///
   /// The entry of the history is named [oneCell] or [severalCells], after the
   /// number of cells written. Nothing written, no entry.
   Future<void> _writeCells(
     List<RowWrite> writes, {
+    SheetId? rowsAddedTo,
+    List<Map<ColumnDef, CellValue>> addedRows = const [],
     required String Function(ColumnDef column, SheetRow row) oneCell,
     required String Function(int count) severalCells,
   }) {
@@ -1405,7 +1428,11 @@ final class WorkbookService {
       for (final write in writes)
         if (write.values.isNotEmpty) write,
     ];
-    for (final (row: _, :values) in written) {
+    final allValues = <Map<ColumnDef, CellValue?>>[
+      for (final (row: _, :values) in written) values,
+      ...addedRows,
+    ];
+    for (final values in allValues) {
       for (final MapEntry(key: column, :value) in values.entries) {
         if (value != null && !value.fits(column.type)) {
           throw ArgumentError.value(
@@ -1416,17 +1443,13 @@ final class WorkbookService {
         }
       }
     }
-    final count = written.fold(
-      0,
-      (count, write) => count + write.values.length,
-    );
-    if (count == 0) return Future.value();
+    final count = allValues.fold(0, (count, values) => count + values.length);
+    if (count == 0 && addedRows.isEmpty) return Future.value();
     return _change(
       switch (written) {
-        [(:final row, :final values)] when values.length == 1 => oneCell(
-          values.keys.single,
-          row,
-        ),
+        [(:final row, :final values)]
+            when values.length == 1 && addedRows.isEmpty =>
+          oneCell(values.keys.single, row),
         _ => severalCells(count),
       },
       () => _store.transaction(() async {
@@ -1440,10 +1463,35 @@ final class WorkbookService {
           }
         }
         final valuesByColumn = <ColumnId, (ColumnDef, List<CellValue?>)>{};
+        Future<void> setCell(
+          SheetRow row,
+          ColumnDef column,
+          CellValue? value,
+        ) async {
+          (valuesByColumn[column.id] ??= (column, [])).$2.add(value);
+          await _store.rows.setCell(row.id, column.id, value);
+        }
+
         for (final (:row, :values) in written) {
           for (final MapEntry(key: column, :value) in values.entries) {
-            (valuesByColumn[column.id] ??= (column, [])).$2.add(value);
-            await _store.rows.setCell(row.id, column.id, value);
+            await setCell(row, column, value);
+          }
+        }
+        for (final values in addedRows) {
+          final added = await _store.rows.addRow(rowsAddedTo!);
+          final filled = added.copyWith(
+            cells: {
+              for (final MapEntry(key: column, :value) in values.entries)
+                column.id: value,
+            },
+          );
+          // After the rows before it are written: two pasted rows may not
+          // hold the same value of a column without duplicates.
+          for (final MapEntry(key: column, :value) in values.entries) {
+            await _refuseIfConstraintBroken(column, filled, value);
+          }
+          for (final MapEntry(key: column, :value) in values.entries) {
+            await setCell(added, column, value);
           }
         }
         for (final (column, values) in valuesByColumn.values) {
