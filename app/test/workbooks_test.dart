@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:excellium_app/features/files/workbook_file_actions.dart';
 import 'package:excellium_app/features/workbooks/recent_documents_panel.dart';
 import 'package:excellium_app/features/workbooks/workbook_catalog.dart';
@@ -314,6 +316,46 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Classeur'), findsOne);
+      expect(catalog.workbooks.single.name, 'Classeur');
+    });
+
+    testWidgets('une liste illisible n\'empêche pas d\'ouvrir le classeur', (
+      tester,
+    ) async {
+      final catalog = FakeWorkbookCatalog()
+        ..readError = const FileSystemException('accès refusé')
+        ..updateError = const FileSystemException('accès refusé');
+      await pumpApp(tester, InMemoryStore(), workbookCatalog: catalog);
+
+      expect(find.text('Classeur'), findsOne);
+      expect(find.text('Feuille 1'), findsOne);
+    });
+
+    testWidgets('un nom que la liste ne peut pas garder est annoncé, et '
+        'l\'ancien reste', (tester) async {
+      final catalog = FakeWorkbookCatalog();
+      final windows = FakeWorkbookWindows();
+      await pumpApp(
+        tester,
+        InMemoryStore(),
+        workbookCatalog: catalog,
+        workbookWindows: windows,
+      );
+      catalog.updateError = const FileSystemException('disque plein');
+
+      await tester.tap(find.byTooltip('Renommer le classeur'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(NameField), 'Budget');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Le classeur n\'a pas pu être renommé'), findsOne);
+      expect(find.textContaining('disque plein'), findsOne);
+      await tester.tap(find.widgetWithText(FilledButton, 'OK'));
+      await tester.pumpAndSettle();
+      expect(find.text('Classeur'), findsOne);
+      expect(find.text('Budget'), findsNothing);
+      expect(windows.titles.last, 'Classeur — Excellium');
       expect(catalog.workbooks.single.name, 'Classeur');
     });
 
@@ -644,6 +686,77 @@ void main() {
       );
       expect(storage.stores, contains('archives'));
       expect(catalog.workbooks.map((w) => w.id), contains('archives'));
+    });
+
+    testWidgets('une suppression qui échoue est annoncée, et rend le '
+        'classeur aussitôt', (tester) async {
+      storage.deleteError = StateError('fichier occupé');
+      await start(tester);
+
+      await tester.tap(find.byTooltip('Supprimer le classeur'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Supprimer'));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text('Le classeur « Archives » n\'a pas pu être supprimé'),
+        findsOne,
+      );
+      expect(find.textContaining('fichier occupé'), findsOne);
+      expect(
+        storage.heldHere,
+        isEmpty,
+        reason: 'une autre fenêtre peut l\'ouvrir pendant le message',
+      );
+      expect(catalog.workbooks.map((w) => w.id), contains('archives'));
+    });
+
+    testWidgets('un classeur qui ne peut pas s\'ouvrir est annoncé', (
+      tester,
+    ) async {
+      windows.openError = const ProcessException('excellium_app', []);
+      await start(tester);
+
+      await tester.tap(inList('Archives'));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text('Le classeur « Archives » n\'a pas pu être ouvert'),
+        findsOne,
+      );
+      expect(find.textContaining('excellium_app'), findsOne);
+      expect(windows.opened, isEmpty);
+    });
+
+    testWidgets('une liste illisible est annoncée dans le panneau', (
+      tester,
+    ) async {
+      catalog.readError = const FileSystemException('accès refusé');
+      await start(tester);
+
+      expect(
+        find.descendant(
+          of: recentDocuments,
+          matching: find.textContaining(
+            'La liste des documents récents n\'a pas pu être lue.',
+          ),
+        ),
+        findsOne,
+      );
+      expect(find.textContaining('accès refusé'), findsOne);
+    });
+
+    testWidgets('le panneau relit la liste à chaque ouverture', (tester) async {
+      await start(tester);
+      expect(inList('Notes'), findsNothing);
+
+      catalog.workbooks.add(entry('notes', 'Notes', DateTime(2026, 12, 7, 9)));
+      await tester.tap(recentDocumentsItem);
+      await tester.pumpAndSettle();
+      await tester.tap(recentDocumentsItem);
+      await tester.pumpAndSettle();
+
+      expect(inList('Notes'), findsOne);
     });
   });
 }

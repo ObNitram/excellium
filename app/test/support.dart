@@ -221,13 +221,25 @@ class FakeWorkbookCatalog implements WorkbookCatalog {
 
   List<WorkbookEntry> workbooks;
 
+  /// Thrown when the list is read.
+  Object? readError;
+
+  /// Thrown when the list is changed.
+  Object? updateError;
+
   @override
-  Future<List<WorkbookEntry>> read() async => [...workbooks];
+  Future<List<WorkbookEntry>> read() async {
+    if (readError case final error?) throw error;
+    return [...workbooks];
+  }
 
   @override
   Future<void> update(
     List<WorkbookEntry> Function(List<WorkbookEntry> workbooks) change,
-  ) async => workbooks = change([...workbooks]);
+  ) async {
+    if (updateError case final error?) throw error;
+    workbooks = change([...workbooks]);
+  }
 }
 
 /// A database in memory per workbook, created at its first opening.
@@ -242,6 +254,12 @@ class FakeWorkbookStorage implements WorkbookStorage {
 
   /// Thrown when a database is opened.
   Object? openError;
+
+  /// Thrown when a database is deleted.
+  Object? deleteError;
+
+  /// Completes when the databases open: the time a large file takes.
+  Future<void>? openingFinishes;
 
   @override
   Future<WorkbookLock?> tryLock(String workbookId) async {
@@ -264,6 +282,7 @@ class FakeWorkbookStorage implements WorkbookStorage {
     if (!heldHere.contains(workbookId)) {
       throw StateError('$workbookId ouvert sans son verrou');
     }
+    if (openingFinishes case final finishing?) await finishing;
     return stores.putIfAbsent(workbookId, InMemoryStore.new);
   }
 
@@ -272,6 +291,7 @@ class FakeWorkbookStorage implements WorkbookStorage {
     if (!heldHere.contains(workbookId)) {
       throw StateError('$workbookId supprimé sans son verrou');
     }
+    if (deleteError case final error?) throw error;
     stores.remove(workbookId);
   }
 }
@@ -295,11 +315,16 @@ class FakeWorkbookWindows implements WorkbookWindows {
   /// False: the browser blocks the tabs.
   bool allowed = true;
 
+  /// Thrown when a window is opened: the application could not be started
+  /// again.
+  Object? openError;
+
   final List<String> opened = [];
   final List<String> titles = [];
 
   @override
   Future<bool> open(String workbookId) async {
+    if (openError case final error?) throw error;
     if (!allowed) return false;
     opened.add(workbookId);
     return true;

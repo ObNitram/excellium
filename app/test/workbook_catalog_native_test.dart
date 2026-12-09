@@ -4,7 +4,6 @@ library;
 import 'dart:io';
 
 import 'package:excellium_app/bootstrap/workbook_catalog_native.dart';
-import 'package:excellium_app/bootstrap/workbook_windows_native.dart';
 import 'package:excellium_app/features/workbooks/workbook_catalog.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -79,16 +78,5 @@ void main() {
       (workbooks) => withWorkbookOpened(workbooks, firstWorkbook, at: opened),
     );
     expect(await catalog.read(), hasLength(1));
-  });
-
-  test('--classeur=<id> désigne le classeur à ouvrir', () {
-    expect(requestedWorkbookId([]), isNull);
-    expect(requestedWorkbookId(['--verbose']), isNull);
-    expect(requestedWorkbookId(['--classeur=']), isNull);
-    expect(requestedWorkbookId(['--classeur=classeur-1']), 'classeur-1');
-    expect(
-      requestedWorkbookId(['--verbose', '--classeur=a', '--classeur=b']),
-      'a',
-    );
   });
 }

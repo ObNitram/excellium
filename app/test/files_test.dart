@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 // Only for its gzip, a reader independent of the one the format uses.
 import 'dart:io' show gzip;
@@ -8,6 +9,7 @@ import 'package:excellium_app/features/workbooks/workbook_catalog.dart';
 import 'package:excellium_core/excellium_core.dart';
 import 'package:excellium_app/shared/providers.dart';
 import 'package:excellium_core/memory.dart';
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -154,6 +156,25 @@ void main() {
       expect(catalog.workbooks.single.fileLocation, isNull);
     });
 
+    testWidgets('un fichier enregistré que la liste des classeurs ne peut pas '
+        'garder est annoncé', (tester) async {
+      await open(tester);
+      catalog.updateError = StateError('accès refusé');
+
+      await fileMenu(tester, 'Enregistrer une copie…');
+
+      expect(dialogs.saved, isNotNull);
+      expect(
+        find.text(
+          'Le fichier est enregistré, mais n\'apparaîtra pas dans les '
+          'documents récents',
+        ),
+        findsOne,
+      );
+      expect(find.textContaining('accès refusé'), findsOne);
+      expect(catalog.workbooks.single.fileLocation, isNull);
+    });
+
     testWidgets('une erreur du système est annoncée', (tester) async {
       dialogs.saveError = StateError('disque plein');
       await open(tester);
@@ -221,6 +242,47 @@ void main() {
       await fileMenu(tester, 'Ouvrir un fichier…');
 
       expect(await createdSheetNames(), ['Budget 2027']);
+    });
+
+    testWidgets('une attente, qui ne se ferme pas, couvre la création du '
+        'classeur', (tester) async {
+      final opening = Completer<void>();
+      storage.openingFinishes = opening.future;
+      dialogs.toOpen = picked('budget.excellium', await otherWorkbook());
+      await open(tester);
+
+      await tap(tester, find.text('Fichier'));
+      await tester.tap(inPanel('Ouvrir un fichier…'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('Ouverture de « budget »…'), findsOne);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.tapAt(const Offset(20, 900));
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('Ouverture de « budget »…'), findsOne);
+      expect(windows.opened, isEmpty);
+
+      opening.complete();
+      await tester.pumpAndSettle();
+      expect(find.text('Ouverture de « budget »…'), findsNothing);
+      expect(windows.opened, hasLength(1));
+    });
+
+    testWidgets('un classeur qui ne peut pas être créé est annoncé, sans rien '
+        'laisser', (tester) async {
+      storage.openError = StateError('disque plein');
+      dialogs.toOpen = picked('budget.excellium', await otherWorkbook());
+      await open(tester);
+
+      await fileMenu(tester, 'Ouvrir un fichier…');
+
+      expect(find.text('Le fichier n\'a pas pu être ouvert'), findsOne);
+      expect(find.textContaining('disque plein'), findsOne);
+      expect(find.textContaining('Ouverture de'), findsNothing);
+      expect(catalog.workbooks.map((w) => w.id), [firstWorkbook.id]);
+      expect(storage.heldHere, isEmpty);
+      expect(windows.opened, isEmpty);
     });
 
     testWidgets('renoncer à choisir un fichier ne fait rien', (tester) async {
