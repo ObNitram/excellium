@@ -2,6 +2,7 @@ import 'package:excellium_app/features/files/workbook_file_actions.dart';
 import 'package:excellium_app/features/workbooks/recent_documents_panel.dart';
 import 'package:excellium_app/features/workbooks/workbook_catalog.dart';
 import 'package:excellium_app/features/workbooks/workbook_startup.dart';
+import 'package:excellium_app/shared/app_icons.dart';
 import 'package:excellium_app/shared/name_field.dart';
 import 'package:excellium_core/excellium_core.dart';
 import 'package:excellium_core/memory.dart';
@@ -478,6 +479,39 @@ void main() {
       );
       await showList(tester);
     }
+
+    testWidgets('s\'ouvre dans un panneau à côté du menu Fichier, par une '
+        'entrée marquée d\'une flèche', (tester) async {
+      await start(tester);
+
+      expect(
+        find.descendant(
+          of: recentDocumentsItem,
+          matching: find.byWidgetPredicate(
+            (widget) =>
+                widget is AppIcon && widget.icon == AppIcons.chevronRight,
+          ),
+        ),
+        findsOne,
+      );
+      expect(find.text('Ouvrir les documents récents'), findsOne);
+      expect(recentDocuments, findsOne);
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(
+        find.byKey(const Key('popover-panel')),
+        findsNWidgets(2),
+        reason: 'le menu Fichier reste ouvert',
+      );
+      expect(
+        tester.getTopLeft(recentDocuments).dx,
+        greaterThan(tester.getTopRight(recentDocumentsItem).dx),
+        reason: 'à droite du menu',
+      );
+
+      await tester.tap(recentDocumentsItem);
+      await tester.pumpAndSettle();
+      expect(recentDocuments, findsNothing, reason: 'un second clic le ferme');
+    });
 
     testWidgets('liste les classeurs, le dernier ouvert en premier, et dit '
         'lesquels sont ouverts', (tester) async {
