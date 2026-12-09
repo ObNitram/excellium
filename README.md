@@ -636,6 +636,7 @@ Le stockage est le même que sur le bureau : Drift et SQLite, ce dernier compil�
 
 - Chaque navigateur, et chaque adresse de site, a ses propres classeurs.
 - Effacer les données du site efface les classeurs. « Télécharger le classeur » (menu Fichier) en fait une copie à garder ou à ouvrir ailleurs.
+- Sans autre précaution, un navigateur peut aussi effacer de lui-même les données d'un site quand le disque manque de place. Au démarrage, l'application lui demande donc un stockage protégé (`navigator.storage.persist()`, dans `bootstrap/persistent_storage_web.dart`) : Chrome et Edge l'accordent d'eux-mêmes selon l'usage du site, Firefox pose la question. Sans attendre la réponse, l'application s'ouvre ; refusé, les classeurs restent gardés tant que le navigateur le permet. Safari efface en plus les données d'un site qui n'a pas servi pendant 7 jours d'utilisation du navigateur, sauf pour un site ajouté à l'écran d'accueil d'un iPhone ou d'un iPad.
 - Un classeur ne s'ouvre que dans un onglet à la fois (voir « Plusieurs classeurs »). Le verrou est un Web Lock au nom de la base (`bootstrap/workbook_lock.dart`) ; la liste des classeurs ouverts ailleurs vient de `navigator.locks.query()`. Les Web Locks n'existant que sur une connexion sûre (HTTPS, ou la machine elle-même), un site servi autrement ouvre ses classeurs sans verrou, et ne sait pas lesquels sont ouverts ailleurs.
 - Supprimer un classeur supprime sa base là où Drift l'a rangée, dans OPFS ou dans IndexedDB (`WasmDatabase.probe`, puis `deleteDatabase`).
 

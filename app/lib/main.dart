@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:excellium_core/excellium_core.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -11,6 +13,7 @@ import 'bootstrap/file_dialogs.dart';
 import 'bootstrap/formulas.dart';
 import 'bootstrap/fractional_scale.dart';
 import 'bootstrap/link_opener.dart';
+import 'bootstrap/persistent_storage.dart';
 import 'bootstrap/storage.dart';
 import 'bootstrap/workbook_catalog.dart';
 import 'bootstrap/workbook_lock.dart';
@@ -35,6 +38,8 @@ Future<void> main(List<String> arguments) async {
   // Like WidgetsFlutterBinding, plus the actual screen scale on Linux (125 %,
   // 150 %…).
   FractionalScaleBinding.ensureInitialized();
+  // The application does not wait for the answer: Firefox asks the user.
+  unawaited(askBrowserToKeepWorkbooks());
 
   // Composition root: the concrete storage and formula engines are chosen and
   // injected here, and only here.
