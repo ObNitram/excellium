@@ -22,6 +22,7 @@ import '../assistant/assistant_panel.dart';
 import '../calendar/calendar_view.dart';
 import '../clipboard/cell_clipboard.dart';
 import '../clipboard/system_clipboard.dart';
+import '../files/save_workbook_button.dart';
 import '../files/workbook_file_actions.dart';
 import '../constraints/constraint_text.dart';
 import '../constraints/constraint_violations_button.dart';
@@ -386,6 +387,10 @@ class _TitleBar extends StatelessWidget {
           ),
           const SizedBox(width: 12),
           const WorkbookTitle(),
+          if (!kIsWeb) ...[
+            const SizedBox(width: 2),
+            const SaveWorkbookButton(),
+          ],
           const SizedBox(width: 12),
           const VSeparator(),
           const SizedBox(width: 12),
