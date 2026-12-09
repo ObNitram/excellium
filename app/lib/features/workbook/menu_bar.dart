@@ -192,6 +192,13 @@ List<Widget> _file(
       close: close,
       onTap: () => openWorkbookFile(screen, act),
     ),
+    if (!kIsWeb)
+      _item(
+        label: 'Enregistrer',
+        shortcut: 'Ctrl+S',
+        close: close,
+        onTap: () => saveWorkbook(screen, act),
+      ),
     _item(
       // A browser has no "Save" dialog: it downloads.
       label: kIsWeb ? 'Télécharger le classeur' : 'Enregistrer une copie…',

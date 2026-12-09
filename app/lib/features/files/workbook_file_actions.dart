@@ -52,8 +52,43 @@ Future<void> saveWorkbookCopy(BuildContext context, WidgetRef ref) async {
     );
     return;
   }
-  if (fileLocation == null || !context.mounted) return;
+  if (fileLocation == null) return;
+  ref.read(workbookFileLocationProvider.notifier).remember(fileLocation);
+  if (!context.mounted) return;
   await _showFileInRecentDocuments(context, ref, fileLocation);
+}
+
+/// Into the file of the workbook, without asking; without one, asks where, as
+/// [saveWorkbookCopy] does. On a computer only.
+Future<void> saveWorkbook(BuildContext context, WidgetRef ref) async {
+  final fileLocation = ref.read(workbookFileLocationProvider);
+  if (fileLocation == null) return saveWorkbookCopy(context, ref);
+  final service = ref.read(workbookServiceProvider);
+  final dialogs = ref.read(fileDialogsProvider);
+  try {
+    final file = encodeWorkbookFile(await service.exportWorkbook());
+    await dialogs.overwrite(location: fileLocation, bytes: file);
+  } on Object catch (error) {
+    if (!context.mounted) return;
+    await showMessage(
+      context,
+      title: 'Le classeur n\'a pas pu être enregistré',
+      message:
+          'Dans « $fileLocation ». Le fichier garde son contenu précédent.\n\n'
+          'Détail technique : $error',
+    );
+    return;
+  }
+  if (!context.mounted) return;
+  ScaffoldMessenger.of(context)
+    ..hideCurrentSnackBar()
+    ..showSnackBar(
+      SnackBar(
+        behavior: SnackBarBehavior.floating,
+        width: 520,
+        content: Text('Enregistré dans « $fileLocation ».'),
+      ),
+    );
 }
 
 Future<void> _showFileInRecentDocuments(

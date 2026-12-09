@@ -43,7 +43,11 @@ class WorkbookName extends Notifier<String> {
     } on Object {
       return;
     }
-    if (saved != null && ref.mounted) state = saved.name;
+    if (saved == null || !ref.mounted) return;
+    state = saved.name;
+    ref
+        .read(workbookFileLocationProvider.notifier)
+        .remember(saved.fileLocation);
   }
 
   /// An empty name keeps the previous one. If the list of the workbooks
@@ -62,6 +66,19 @@ class WorkbookName extends Notifier<String> {
       rethrow;
     }
   }
+}
+
+/// The file of the workbook of this tab or window, where « Enregistrer »
+/// writes: the one it was opened from or last saved to, as the catalog keeps
+/// it. `null` until known, and for a workbook never tied to a file.
+final workbookFileLocationProvider =
+    NotifierProvider<WorkbookFileLocation, String?>(WorkbookFileLocation.new);
+
+class WorkbookFileLocation extends Notifier<String?> {
+  @override
+  String? build() => null;
+
+  void remember(String? fileLocation) => state = fileLocation;
 }
 
 /// Whether the title bar shows an input field in place of the name of the

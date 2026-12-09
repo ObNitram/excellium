@@ -5,6 +5,7 @@ import 'package:file_selector/file_selector.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 
 import '../features/files/file_dialogs.dart';
+import 'file_replacement.dart';
 
 /// GTK dialogs on Linux, Finder ones on macOS, Explorer ones on Windows; in a
 /// browser, its file picker and a download.
@@ -59,4 +60,10 @@ final class SystemFileDialogs implements FileDialogs {
     await file.saveTo(location.path);
     return location.path;
   }
+
+  @override
+  Future<void> overwrite({
+    required String location,
+    required Uint8List bytes,
+  }) => replaceFileContent(location, bytes);
 }

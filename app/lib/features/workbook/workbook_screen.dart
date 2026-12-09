@@ -22,6 +22,7 @@ import '../assistant/assistant_panel.dart';
 import '../calendar/calendar_view.dart';
 import '../clipboard/cell_clipboard.dart';
 import '../clipboard/system_clipboard.dart';
+import '../files/workbook_file_actions.dart';
 import '../constraints/constraint_text.dart';
 import '../constraints/constraint_violations_button.dart';
 import '../timeline/timeline_view.dart';
@@ -206,9 +207,9 @@ class _WorkbookScreenState extends ConsumerState<WorkbookScreen> {
     );
   }
 
-  /// Ctrl+Z and Ctrl+Y (or Ctrl+Shift+Z) undo and redo; Ctrl+C, Ctrl+X and
-  /// Ctrl+V copy, cut and paste the selected cells; Ctrl++, Ctrl+- and Ctrl+0
-  /// set the zoom.
+  /// Ctrl+S saves, on a computer; Ctrl+Z and Ctrl+Y (or Ctrl+Shift+Z) undo and
+  /// redo; Ctrl+C, Ctrl+X and Ctrl+V copy, cut and paste the selected cells;
+  /// Ctrl++, Ctrl+- and Ctrl+0 set the zoom.
   KeyEventResult _onKey(FocusNode node, KeyEvent event) {
     if (event is KeyUpEvent) return KeyEventResult.ignored;
     final keyboard = HardwareKeyboard.instance;
@@ -241,6 +242,14 @@ class _WorkbookScreenState extends ConsumerState<WorkbookScreen> {
             zoom.reset();
         }
       }
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.keyS &&
+        !keyboard.isShiftPressed &&
+        !keyboard.isAltPressed) {
+      // A browser keeps its own: it saves the page.
+      if (kIsWeb) return KeyEventResult.ignored;
+      if (event is KeyDownEvent) unawaited(saveWorkbook(context, ref));
       return KeyEventResult.handled;
     }
     final clipboardCommand = keyboard.isShiftPressed || keyboard.isAltPressed

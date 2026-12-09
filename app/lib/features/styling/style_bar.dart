@@ -1,4 +1,5 @@
 import 'package:excellium_core/excellium_core.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -11,6 +12,7 @@ import '../../shared/popover.dart';
 import '../../shared/providers.dart';
 import '../../shared/segmented.dart';
 import '../../shared/workbook_fields.dart';
+import '../files/save_workbook_button.dart';
 import '../formulas/formula_text.dart';
 import '../grid/calc_pane.dart' show calcRowCount;
 import '../grid/grid_providers.dart';
@@ -18,9 +20,10 @@ import '../history/undo_history_button.dart';
 import 'colors.dart';
 import 'style_settings.dart';
 
-/// In the order of the mockup: undo and redo, zoom, display of the type, number
-/// format, font and size, bold, italic, underline and text color, fill and
-/// borders, alignment and wrapping, functions.
+/// In the order of the mockup, after the save button of a computer: undo and
+/// redo, zoom, display of the type, number format, font and size, bold, italic,
+/// underline and text color, fill and borders, alignment and wrapping,
+/// functions.
 ///
 /// The settings apply to the selection: the whole column if it is selected,
 /// otherwise the cell. Only those that make sense for the type of the column
@@ -50,6 +53,7 @@ class StyleBar extends ConsumerWidget {
         child: Listener(
           onPointerDown: (_) => WorkbookFields.releaseOthers(),
           child: _Groups([
+            if (!kIsWeb) const SaveWorkbookButton(),
             const _History(),
             const _ZoomButton(),
             if (hasTarget)

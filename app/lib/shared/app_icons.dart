@@ -146,6 +146,11 @@ abstract final class AppIcons {
     'M10 9.5l3.5 4M13.5 9.5l-3.5 4',
   );
 
+  /// A floppy disk.
+  static const save = AppIconData(
+    'M3.5 2.5h7l3 3v7a1 1 0 01-1 1h-9a1 1 0 01-1-1v-9a1 1 0 011-1zM5.5 '
+    '2.5v3H10v-3M5 13.5v-4h6v4',
+  );
   static const undo = AppIconData(
     'M6 3.5L3 6.5l3 3M3 6.5h6.5a3.5 3.5 0 010 7H7',
   );

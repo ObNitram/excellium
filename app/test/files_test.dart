@@ -45,6 +45,12 @@ class FakeFileDialogs implements FileDialogs {
     saved = (name: name, bytes: bytes);
     return '$folder/$name';
   }
+
+  @override
+  Future<void> overwrite({
+    required String location,
+    required Uint8List bytes,
+  }) async {}
 }
 
 PickedFile picked(String name, Uint8List bytes) =>

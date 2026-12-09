@@ -15,6 +15,10 @@ abstract interface class FileDialogs {
   /// In a browser, starts the download. Returns where the file was written,
   /// like the location of a [PickedFile], or `null` if the user gives up.
   Future<String?> save({required String name, required Uint8List bytes});
+
+  /// Replaces the content of the file at [location], without asking. On a
+  /// computer only: a browser cannot write a file of the disk.
+  Future<void> overwrite({required String location, required Uint8List bytes});
 }
 
 /// Provided at startup, like the store.
