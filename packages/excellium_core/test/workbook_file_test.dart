@@ -1,4 +1,6 @@
 import 'dart:convert';
+// Only for its gzip, a reader independent of the one the format uses.
+import 'dart:io' show gzip;
 
 import 'package:excellium_core/excellium_core.dart';
 import 'package:excellium_core/memory.dart';
@@ -514,6 +516,29 @@ void main() {
     });
   });
 
+  group('compression', () {
+    test('le fichier est le JSON compressé en gzip', () async {
+      await seed();
+      final content = await service.exportWorkbook();
+      final json = encodeWorkbookJson(content);
+
+      final file = encodeWorkbookFile(content);
+
+      expect(file.take(2), [0x1f, 0x8b]);
+      expect(utf8.decode(gzip.decode(file)), json);
+      expect(file.length, lessThan(utf8.encode(json).length ~/ 2));
+    });
+
+    test('un fichier non compressé des premières versions se lit', () async {
+      await seed();
+      final content = await service.exportWorkbook();
+      final json = encodeWorkbookJson(content);
+
+      expect(decodeWorkbookFile(utf8.encode(json)), content);
+      expect(decodeWorkbookFile(utf8.encode('﻿$json')), content);
+    });
+  });
+
   group('fichier refusé', () {
     Matcher refused(WorkbookFileProblem problem) => throwsA(
       isA<WorkbookFileException>().having((e) => e.problem, 'problem', problem),
@@ -541,6 +566,55 @@ void main() {
       );
       expect(
         () => decodeWorkbookJson(file({'format': 'autre', 'version': 1})),
+        refused(problem),
+      );
+    });
+
+    test('un fichier qui n\'est pas un classeur, compressé ou non', () {
+      const problem = WorkbookFileProblem.notAWorkbook;
+      expect(() => decodeWorkbookFile(const []), refused(problem));
+      // Only the first byte of the gzip magic number.
+      expect(() => decodeWorkbookFile(const [0x1f]), refused(problem));
+      // Start of a PNG image: not text.
+      expect(
+        () => decodeWorkbookFile(const [0x89, 0x50, 0x4E, 0x47, 0xFF, 0xFE]),
+        refused(problem),
+      );
+      expect(
+        () => decodeWorkbookFile(gzip.encode(utf8.encode('Nom;Budget\nA;12'))),
+        refused(problem),
+      );
+    });
+
+    test('des données compressées coupées ou abîmées', () {
+      const problem = WorkbookFileProblem.damaged;
+      final compressed = gzip.encode(
+        utf8.encode(
+          file({
+            'format': 'excellium',
+            'version': 1,
+            'sheets': [validSheet],
+          }),
+        ),
+      );
+      List<int> withByteFlipped(int index) => [
+        for (final (position, byte) in compressed.indexed)
+          position == index ? byte ^ 0xff : byte,
+      ];
+
+      expect(decodeWorkbookFile(compressed).sheets, hasLength(1));
+      expect(() => decodeWorkbookFile(const [0x1f, 0x8b]), refused(problem));
+      expect(
+        () => decodeWorkbookFile(compressed.sublist(0, compressed.length ~/ 2)),
+        refused(problem),
+      );
+      // The CRC-32 of the content, in the last 8 bytes, no longer matches.
+      expect(
+        () => decodeWorkbookFile(withByteFlipped(compressed.length - 6)),
+        refused(problem),
+      );
+      expect(
+        () => decodeWorkbookFile(withByteFlipped(compressed.length ~/ 2)),
         refused(problem),
       );
     });

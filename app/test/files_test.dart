@@ -1,4 +1,6 @@
 import 'dart:convert';
+// Only for its gzip, a reader independent of the one the format uses.
+import 'dart:io' show gzip;
 import 'dart:typed_data';
 
 import 'package:excellium_app/features/files/file_dialogs.dart';
@@ -102,6 +104,7 @@ void main() {
 
       final saved = dialogs.saved!;
       expect(saved.name, 'classeur.excellium');
+      expect(saved.bytes.take(2), [0x1f, 0x8b], reason: 'compressé en gzip');
       final content = decodeWorkbookFile(saved.bytes);
       expect(content, await book.service.exportWorkbook());
       expect(content.sheets.map((s) => s.sheet.name), ['Équipe', 'Tâches']);
@@ -150,6 +153,22 @@ void main() {
       expect(find.text('Budget 2027'), findsOne);
       expect(find.text('Tâches'), findsNothing);
       expect(find.text('Poste'), findsOne);
+      expect(find.text('Loyer'), findsOne);
+    });
+
+    testWidgets('un fichier non compressé des premières versions s\'ouvre', (
+      tester,
+    ) async {
+      final uncompressed = Uint8List.fromList(
+        gzip.decode(await otherWorkbook()),
+      );
+      dialogs.toOpen = (name: 'budget.excellium', bytes: uncompressed);
+      await open(tester);
+
+      await fileMenu(tester, 'Ouvrir un fichier…');
+      await tap(tester, find.widgetWithText(FilledButton, 'Remplacer'));
+
+      expect(await sheetNames(), ['Budget 2027']);
       expect(find.text('Loyer'), findsOne);
     });
 
@@ -218,6 +237,13 @@ void main() {
             'version': 1,
             'sheets': <Object?>[],
           }),
+        ),
+        'incomplet ou abîmé',
+      ),
+      (
+        'un fichier compressé coupé',
+        Uint8List.fromList(
+          gzip.encode(utf8.encode('{"format": "excellium"}')).sublist(0, 12),
         ),
         'incomplet ou abîmé',
       ),
