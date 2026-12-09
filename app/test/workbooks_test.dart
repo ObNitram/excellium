@@ -4,13 +4,23 @@ import 'package:excellium_app/features/workbooks/workbook_startup.dart';
 import 'package:excellium_app/shared/name_field.dart';
 import 'package:excellium_core/excellium_core.dart';
 import 'package:excellium_core/memory.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'support.dart';
 
-WorkbookEntry entry(String id, String name, DateTime lastOpenedAt) =>
-    WorkbookEntry(id: id, name: name, lastOpenedAt: lastOpenedAt);
+WorkbookEntry entry(
+  String id,
+  String name,
+  DateTime lastOpenedAt, {
+  String? file,
+}) => WorkbookEntry(
+  id: id,
+  name: name,
+  lastOpenedAt: lastOpenedAt,
+  fileLocation: file,
+);
 
 void main() {
   group('liste des classeurs', () {
@@ -57,6 +67,29 @@ void main() {
       expect(withoutWorkbook(workbooks, 'a'), [entry('b', 'Budget', monday)]);
     });
 
+    test('le fichier d\'un classeur reste quand il est rouvert ou renommé, '
+        'et change quand il est enregistré ailleurs', () {
+      final workbooks = [
+        entry('a', 'Budget', sunday, file: '/home/u/budget.excellium'),
+        entry('b', 'Notes', sunday),
+      ];
+      expect(
+        withWorkbookOpened(workbooks, (id: 'a', name: 'Budget'), at: monday),
+        [
+          entry('a', 'Budget', monday, file: '/home/u/budget.excellium'),
+          entry('b', 'Notes', sunday),
+        ],
+      );
+      expect(withWorkbookRenamed(workbooks, 'a', 'Budget 2027'), [
+        entry('a', 'Budget 2027', sunday, file: '/home/u/budget.excellium'),
+        entry('b', 'Notes', sunday),
+      ]);
+      expect(withWorkbookFile(workbooks, 'a', '/media/clé/budget.excellium'), [
+        entry('a', 'Budget', sunday, file: '/media/clé/budget.excellium'),
+        entry('b', 'Notes', sunday),
+      ]);
+    });
+
     test('le dernier ouvert vient en premier', () {
       expect(
         byMostRecentlyOpened([
@@ -71,7 +104,12 @@ void main() {
     test('la liste se relit à l\'identique', () {
       final workbooks = [
         entry('excellium', 'Classeur', sunday),
-        entry('classeur-1', 'Budget « 2027 »', monday),
+        entry(
+          'classeur-1',
+          'Budget « 2027 »',
+          monday,
+          file: r'C:\Users\u\Documents\budget.excellium',
+        ),
       ];
       expect(
         decodeWorkbookCatalog(encodeWorkbookCatalog(workbooks)),
@@ -87,7 +125,7 @@ void main() {
       expect(
         decodeWorkbookCatalog(
           '{"version": 1, "workbooks": ['
-          '{"id": "a", "name": "Budget", "lastOpenedAt": 0},'
+          '{"id": "a", "name": "Budget", "lastOpenedAt": 0, "file": 3},'
           '{"id": "b", "name": 3, "lastOpenedAt": 0},'
           '{"id": "c"}'
           ']}',
@@ -391,11 +429,25 @@ void main() {
     late FakeWorkbookStorage storage;
     late FakeWorkbookWindows windows;
 
+    const archivesFile =
+        '/home/utilisateur/Documents/Comptabilité/Années précédentes/'
+        'Archives de la comptabilité.excellium';
+
     setUp(() {
       catalog = FakeWorkbookCatalog([
         entry(firstWorkbook.id, firstWorkbook.name, DateTime(2026, 12, 1)),
-        entry('budget', 'Budget', DateTime(2026, 12, 6, 18, 30)),
-        entry('archives', 'Archives', DateTime(2026, 11, 2, 9)),
+        entry(
+          'budget',
+          'Budget',
+          DateTime(2026, 12, 6, 18, 30),
+          file: '/home/utilisateur/budget.excellium',
+        ),
+        entry(
+          'archives',
+          'Archives',
+          DateTime(2026, 11, 2, 9),
+          file: archivesFile,
+        ),
       ]);
       storage = FakeWorkbookStorage()..heldElsewhere.add('budget');
       storage.stores['archives'] = InMemoryStore();
@@ -438,6 +490,21 @@ void main() {
         find.byTooltip('Supprimer le classeur'),
         findsOne,
         reason: 'seul un classeur fermé se supprime',
+      );
+    });
+
+    testWidgets('montre le chemin complet du fichier de chaque classeur qui en '
+        'a un', (tester) async {
+      await showList(tester);
+
+      expect(inDialog('/home/utilisateur/budget.excellium'), findsOne);
+      expect(inDialog(archivesFile), findsOne);
+      final path = tester.renderObject<RenderParagraph>(inDialog(archivesFile));
+      expect(path.didExceedMaxLines, isFalse, reason: 'jamais coupé');
+      expect(
+        tester.getTopLeft(inDialog(archivesFile)).dy,
+        greaterThan(tester.getTopLeft(inDialog('Archives')).dy),
+        reason: 'sous le nom',
       );
     });
 
@@ -486,6 +553,12 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Supprimer le classeur « Archives » ?'), findsOne);
       expect(find.textContaining('Ctrl+Z ne le fera pas revenir'), findsOne);
+      expect(
+        find.textContaining(
+          'Le fichier « $archivesFile » n\'est pas supprimé.',
+        ),
+        findsOne,
+      );
       expect(storage.stores, contains('archives'));
       await tester.tap(find.widgetWithText(FilledButton, 'Supprimer'));
       await tester.pumpAndSettle();

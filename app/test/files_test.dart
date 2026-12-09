@@ -136,6 +136,11 @@ void main() {
       final content = decodeWorkbookFile(saved.bytes);
       expect(content, await book.service.exportWorkbook());
       expect(content.sheets.map((s) => s.sheet.name), ['Équipe', 'Tâches']);
+      expect(
+        catalog.workbooks.single.fileLocation,
+        '/home/utilisateur/Documents/Classeur.excellium',
+        reason: 'montré dans les documents récents',
+      );
     });
 
     testWidgets('renoncer ne fait rien', (tester) async {
@@ -146,6 +151,7 @@ void main() {
 
       expect(dialogs.saved, isNull);
       expect(find.byType(AlertDialog), findsNothing);
+      expect(catalog.workbooks.single.fileLocation, isNull);
     });
 
     testWidgets('une erreur du système est annoncée', (tester) async {
@@ -158,6 +164,7 @@ void main() {
       expect(find.textContaining('disque plein'), findsOne);
       await tap(tester, find.widgetWithText(FilledButton, 'OK'));
       expect(find.byType(AlertDialog), findsNothing);
+      expect(catalog.workbooks.single.fileLocation, isNull);
     });
   });
 
