@@ -667,12 +667,12 @@ void main() {
     ]);
 
     Map<String, Object?> writtenColumn(WorkbookContent content) {
-      final file = jsonDecode(encodeWorkbookFile(content)) as Map;
+      final file = jsonDecode(encodeWorkbookJson(content)) as Map;
       final sheet = (file['sheets'] as List).single as Map;
       return ((sheet['columns'] as List).single as Map).cast();
     }
 
-    WorkbookContent read(Object? constraints) => decodeWorkbookFile(
+    WorkbookContent read(Object? constraints) => decodeWorkbookJson(
       jsonEncode({
         'format': 'excellium',
         'version': 1,
@@ -703,7 +703,7 @@ void main() {
         ],
       });
       expect(
-        decodeWorkbookFile(encodeWorkbookFile(content(constraints))),
+        decodeWorkbookJson(encodeWorkbookJson(content(constraints))),
         content(constraints),
       );
     });

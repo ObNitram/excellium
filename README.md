@@ -431,7 +431,7 @@ Le menu Fichier enregistre une copie du classeur dans un fichier `.excellium` (d
 - **Ouvrir un fichier** remplace tout le classeur par le contenu du fichier, après confirmation. Ctrl+Z rend l'ancien classeur.
 - Un fichier qui n'est pas un classeur, qui vient d'une version plus récente ou qui n'a aucune feuille lisible est refusé, et le classeur reste tel quel.
 
-Le format (`excellium_core`, `logic/workbook_file.dart`) est du JSON, écrit par `encodeWorkbookFile` et relu par `decodeWorkbookFile` :
+Le format (`excellium_core`, `logic/workbook_file.dart`) est du JSON compressé en gzip (`zcat classeur.excellium` l'affiche). `encodeWorkbookFile` écrit le fichier et `decodeWorkbookFile` le relit ; `encodeWorkbookJson` et `decodeWorkbookJson` ne s'occupent que du JSON :
 
 ```json
 {
@@ -452,7 +452,9 @@ Le format (`excellium_core`, `logic/workbook_file.dart`) est du JSON, écrit par
 }
 ```
 
-- L'ordre des listes est celui de l'affichage. Le même classeur donne toujours le même fichier.
+- La compression (gzip au niveau 6, par le paquet `archive`, qui fonctionne aussi dans un navigateur) rend le fichier environ quinze fois plus petit : le JSON répète les mêmes identifiants de colonnes et les mêmes clés dans chaque cellule. Le niveau 9 ne gagne que 5 % et prend plus de deux fois plus de temps.
+- Un fichier en JSON non compressé, comme en écrivaient les premières versions, s'ouvre toujours : la lecture reconnaît gzip à ses deux premiers octets (`1F 8B`). Des données compressées coupées ou abîmées sont refusées comme un fichier abîmé.
+- L'ordre des listes est celui de l'affichage. Le même classeur donne toujours le même JSON.
 - Les identifiants ne servent qu'à l'intérieur du fichier (cellules, références entre feuilles, vues). À l'ouverture, le classeur en reçoit de nouveaux.
 - La lecture est tolérante sur les détails : une valeur, un style ou un filtre illisible est laissé de côté, un type de colonne inconnu devient Texte, une unité inconnue est oubliée (les nombres restent). Une valeur qui ne convient pas au type de sa colonne n'est pas reprise.
 - Une colonne qui a une unité l'écrit sous son nom (`"unit": "kilometer"`), même si elle n'est plus de type Quantité : elle la retrouvera si elle le redevient.

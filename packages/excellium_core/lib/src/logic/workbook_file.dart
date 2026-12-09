@@ -1,4 +1,7 @@
 import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:archive/archive.dart' show GZipDecoder, GZipEncoder;
 
 import '../model/cell_value.dart';
 import '../model/column.dart';
@@ -12,7 +15,8 @@ import '../model/view.dart';
 import '../model/workbook_content.dart';
 import 'constraints_json.dart';
 
-/// The Excellium file format: a whole workbook as JSON.
+/// The Excellium file format: a whole workbook as JSON, compressed with gzip
+/// (`zcat classeur.excellium` shows the JSON).
 ///
 /// ```json
 /// {
@@ -61,7 +65,35 @@ final class WorkbookFileException implements Exception {
   String toString() => 'WorkbookFileException(${problem.name})';
 }
 
-String encodeWorkbookFile(WorkbookContent content) =>
+/// The JSON repeats the same column identifiers and keys in every cell: gzip
+/// makes it about fifteen times smaller.
+Uint8List encodeWorkbookFile(WorkbookContent content) =>
+    const GZipEncoder().encodeBytes(utf8.encode(encodeWorkbookJson(content)));
+
+/// Also reads the uncompressed JSON that the first versions of the application
+/// wrote.
+///
+/// Throws a [WorkbookFileException] as [decodeWorkbookJson] does, and with
+/// [WorkbookFileProblem.damaged] when the compressed data is cut or corrupted.
+WorkbookContent decodeWorkbookFile(List<int> bytes) {
+  var json = bytes;
+  if (_startsWithGzipMagicNumber(bytes)) {
+    try {
+      json = const GZipDecoder().decodeBytes(bytes, verify: true);
+    } on FormatException {
+      throw const WorkbookFileException(WorkbookFileProblem.damaged);
+    }
+  }
+  // A file that is not text gives an unreadable text, rejected like anything
+  // that is not a workbook.
+  return decodeWorkbookJson(utf8.decode(json, allowMalformed: true));
+}
+
+bool _startsWithGzipMagicNumber(List<int> bytes) =>
+    bytes.length >= 2 && bytes[0] == 0x1f && bytes[1] == 0x8b;
+
+/// The JSON inside the file, before compression.
+String encodeWorkbookJson(WorkbookContent content) =>
     const JsonEncoder.withIndent(' ').convert({
       'format': _formatName,
       'version': workbookFileVersion,
@@ -72,7 +104,7 @@ String encodeWorkbookFile(WorkbookContent content) =>
 /// comes from a newer version, or does not have at least one sheet with one
 /// column. An unreadable detail (a value, a style, a filter) is left out
 /// without failing the whole reading.
-WorkbookContent decodeWorkbookFile(String source) {
+WorkbookContent decodeWorkbookJson(String source) {
   final Object? root;
   try {
     // Some text editors add a byte order mark at the start of the file.

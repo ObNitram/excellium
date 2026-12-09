@@ -249,7 +249,7 @@ void main() {
         ),
       ]);
 
-      expect(jsonDecode(encodeWorkbookFile(content)), {
+      expect(jsonDecode(encodeWorkbookJson(content)), {
         'format': 'excellium',
         'version': 1,
         'sheets': [
@@ -282,7 +282,7 @@ void main() {
           },
         ],
       });
-      expect(decodeWorkbookFile(encodeWorkbookFile(content)), content);
+      expect(decodeWorkbookJson(encodeWorkbookJson(content)), content);
     });
 
     test('cellules, styles et filtres sont écrits dans l\'ordre des '
@@ -338,9 +338,9 @@ void main() {
         ]);
       }
 
-      final file = encodeWorkbookFile(content(reversed: true));
+      final file = encodeWorkbookJson(content(reversed: true));
 
-      expect(file, encodeWorkbookFile(content(reversed: false)));
+      expect(file, encodeWorkbookJson(content(reversed: false)));
       expect(file.indexOf('"un"'), lessThan(file.indexOf('"deux"')));
     });
 
@@ -370,13 +370,13 @@ void main() {
         ),
       ]);
 
-      final file = jsonDecode(encodeWorkbookFile(content)) as Map;
+      final file = jsonDecode(encodeWorkbookJson(content)) as Map;
       final sheet = (file['sheets'] as List).single as Map;
       final column = (sheet['columns'] as List).single as Map;
 
       expect(column['type'], 'quantity');
       expect(column['unit'], 'kilometer');
-      expect(decodeWorkbookFile(encodeWorkbookFile(content)), content);
+      expect(decodeWorkbookJson(encodeWorkbookJson(content)), content);
     });
 
     test('les couleurs des puces, par catégorie ou par ligne référencée', () {
@@ -410,13 +410,13 @@ void main() {
         ),
       ]);
 
-      final file = jsonDecode(encodeWorkbookFile(content)) as Map;
+      final file = jsonDecode(encodeWorkbookJson(content)) as Map;
       final sheet = (file['sheets'] as List).single as Map;
       final columns = sheet['columns'] as List;
 
       expect((columns[0] as Map)['pillColors'], {'À faire': 0xFFFFD4CF});
       expect((columns[1] as Map)['pillColors'], {'r1': 0xFFC9EACF});
-      expect(decodeWorkbookFile(encodeWorkbookFile(content)), content);
+      expect(decodeWorkbookJson(encodeWorkbookJson(content)), content);
     });
 
     test('l\'affichage d\'une vue, par son nom', () {
@@ -450,11 +450,11 @@ void main() {
         ),
       ]);
 
-      final file = encodeWorkbookFile(content);
+      final file = encodeWorkbookJson(content);
 
       expect(file, contains('"timeline"'));
       expect(
-        decodeWorkbookFile(file).sheets.single.views
+        decodeWorkbookJson(file).sheets.single.views
             .map((view) => view.spec.layout),
         const [ViewLayout.calendar(due), ViewLayout.timeline(due)],
       );
@@ -464,7 +464,7 @@ void main() {
       await seed();
 
       final file = jsonDecode(
-        encodeWorkbookFile(await service.exportWorkbook()),
+        encodeWorkbookJson(await service.exportWorkbook()),
       ) as Map<String, Object?>;
 
       final views = ((file['sheets'] as List)[1] as Map)['views'] as List;
@@ -479,14 +479,14 @@ void main() {
       final content = await service.exportWorkbook();
 
       expect(
-        decodeWorkbookFile('\uFEFF${encodeWorkbookFile(content)}'),
+        decodeWorkbookJson('\uFEFF${encodeWorkbookJson(content)}'),
         content,
       );
     });
 
     test('un nombre que JSON ne sait pas écrire est laissé de côté', () {
       const sheetId = SheetId('s1');
-      final file = encodeWorkbookFile(
+      final file = encodeWorkbookJson(
         WorkbookContent([
           SheetContent(
             sheet: const Sheet(id: sheetId, name: 'A', position: 0),
@@ -510,7 +510,7 @@ void main() {
         ]),
       );
 
-      expect(decodeWorkbookFile(file).sheets.single.rows.single.cells, isEmpty);
+      expect(decodeWorkbookJson(file).sheets.single.rows.single.cells, isEmpty);
     });
   });
 
@@ -532,22 +532,22 @@ void main() {
 
     test('ce qui n\'est pas un classeur Excellium', () {
       const problem = WorkbookFileProblem.notAWorkbook;
-      expect(() => decodeWorkbookFile('Nom;Budget\nA;12'), refused(problem));
-      expect(() => decodeWorkbookFile(''), refused(problem));
-      expect(() => decodeWorkbookFile('[1, 2]'), refused(problem));
+      expect(() => decodeWorkbookJson('Nom;Budget\nA;12'), refused(problem));
+      expect(() => decodeWorkbookJson(''), refused(problem));
+      expect(() => decodeWorkbookJson('[1, 2]'), refused(problem));
       expect(
-        () => decodeWorkbookFile(file({'sheets': <Object?>[]})),
+        () => decodeWorkbookJson(file({'sheets': <Object?>[]})),
         refused(problem),
       );
       expect(
-        () => decodeWorkbookFile(file({'format': 'autre', 'version': 1})),
+        () => decodeWorkbookJson(file({'format': 'autre', 'version': 1})),
         refused(problem),
       );
     });
 
     test('un fichier d\'une version plus récente', () {
       expect(
-        () => decodeWorkbookFile(
+        () => decodeWorkbookJson(
           file({
             'format': 'excellium',
             'version': workbookFileVersion + 1,
@@ -565,14 +565,14 @@ void main() {
         'version': 1,
         'sheets': sheets,
       };
-      expect(() => decodeWorkbookFile(file(book(null))), refused(problem));
+      expect(() => decodeWorkbookJson(file(book(null))), refused(problem));
       expect(
-        () => decodeWorkbookFile(file(book(<Object?>[]))),
+        () => decodeWorkbookJson(file(book(<Object?>[]))),
         refused(problem),
       );
       // A sheet without columns cannot be displayed.
       expect(
-        () => decodeWorkbookFile(
+        () => decodeWorkbookJson(
           file(
             book([
               {'id': 's1', 'name': 'A', 'columns': <Object?>[]},
@@ -582,7 +582,7 @@ void main() {
         refused(problem),
       );
       expect(
-        () => decodeWorkbookFile(
+        () => decodeWorkbookJson(
           file({
             'format': 'excellium',
             'sheets': [validSheet],
@@ -594,7 +594,7 @@ void main() {
   });
 
   group('lecture tolérante', () {
-    WorkbookContent read(Map<String, Object?> sheet) => decodeWorkbookFile(
+    WorkbookContent read(Map<String, Object?> sheet) => decodeWorkbookJson(
       jsonEncode({
         'format': 'excellium',
         'version': 1,
@@ -725,10 +725,10 @@ void main() {
 
     test('le classeur ouvert a le même contenu', () async {
       await seed();
-      final original = encodeWorkbookFile(await service.exportWorkbook());
+      final original = encodeWorkbookJson(await service.exportWorkbook());
 
       final (_, otherService) = await reopen();
-      final reopened = encodeWorkbookFile(await otherService.exportWorkbook());
+      final reopened = encodeWorkbookJson(await otherService.exportWorkbook());
 
       expect(shape(reopened), shape(original));
       expect(reopened, isNot(original));

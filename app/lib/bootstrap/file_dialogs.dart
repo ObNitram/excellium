@@ -37,7 +37,9 @@ final class SystemFileDialogs implements FileDialogs {
     final file = XFile.fromData(
       bytes,
       name: name,
-      mimeType: 'application/json',
+      // Not application/gzip, although it is: a browser may add ".gz" to the
+      // name of the download, or uncompress it.
+      mimeType: 'application/octet-stream',
     );
     if (kIsWeb) {
       // A browser has no "Save" dialog: the file is downloaded under its name.

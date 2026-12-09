@@ -553,7 +553,7 @@ void main() {
         ),
       ]);
 
-      final file = jsonDecode(encodeWorkbookFile(content)) as Map;
+      final file = jsonDecode(encodeWorkbookJson(content)) as Map;
       final sheet = (file['sheets'] as List).single as Map;
       final column = (sheet['columns'] as List).single as Map;
       final cells = [
@@ -569,7 +569,7 @@ void main() {
           'c1': {'type': 'event', 'value': '2026-12-04/2026-12-06'},
         },
       ]);
-      expect(decodeWorkbookFile(encodeWorkbookFile(content)), content);
+      expect(decodeWorkbookJson(encodeWorkbookJson(content)), content);
     });
 
     test('un événement illisible du fichier est laissé de côté', () {
@@ -601,7 +601,7 @@ void main() {
         ],
       });
 
-      final rows = decodeWorkbookFile(file).sheets.single.rows;
+      final rows = decodeWorkbookJson(file).sheets.single.rows;
 
       expect(rows[0].cells, isEmpty);
       expect(rows[1].cells.values.single, isA<EventValue>());

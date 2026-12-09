@@ -1,5 +1,3 @@
-import 'dart:convert';
-
 import 'package:excellium_core/excellium_core.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -19,7 +17,7 @@ Future<void> saveWorkbookCopy(BuildContext context, WidgetRef ref) async {
   final dialogs = ref.read(fileDialogsProvider);
   try {
     final file = encodeWorkbookFile(await service.exportWorkbook());
-    await dialogs.save(name: workbookFileName, bytes: utf8.encode(file));
+    await dialogs.save(name: workbookFileName, bytes: file);
   } on Object catch (error) {
     if (!context.mounted) return;
     await showMessage(
@@ -52,9 +50,7 @@ Future<void> openWorkbookFile(BuildContext context, WidgetRef ref) async {
 
   final WorkbookContent content;
   try {
-    // A file that is not text gives an unreadable text, rejected like anything
-    // that is not a workbook.
-    content = decodeWorkbookFile(utf8.decode(file.bytes, allowMalformed: true));
+    content = decodeWorkbookFile(file.bytes);
   } on WorkbookFileException catch (error) {
     final reason = switch (error.problem) {
       WorkbookFileProblem.notAWorkbook =>

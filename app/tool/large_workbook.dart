@@ -20,7 +20,7 @@ void main(List<String> arguments) {
   }
   final rowCount = int.parse(arguments[0]);
   final file = File(arguments[1]);
-  file.writeAsStringSync(encodeWorkbookFile(largeWorkbook(rowCount)));
+  file.writeAsBytesSync(encodeWorkbookFile(largeWorkbook(rowCount)));
   stdout.writeln(
     '${file.path} : $rowCount lignes, ${file.lengthSync()} octets',
   );

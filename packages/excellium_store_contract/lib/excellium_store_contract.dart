@@ -1590,13 +1590,13 @@ void runStoreContractTests(
           (await store.views.getViews(tasks.id)).single.id,
         );
 
-        final file = encodeWorkbookFile(await service.exportWorkbook());
+        final file = encodeWorkbookJson(await service.exportWorkbook());
         final other = await open();
         addTearDown(other.close);
         final otherService = WorkbookService(other);
         await otherService.createSheet(name: 'À remplacer');
-        await otherService.replaceWorkbook(decodeWorkbookFile(file));
-        final reopened = encodeWorkbookFile(
+        await otherService.replaceWorkbook(decodeWorkbookJson(file));
+        final reopened = encodeWorkbookJson(
           await otherService.exportWorkbook(),
         );
 

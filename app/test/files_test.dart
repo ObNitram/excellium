@@ -91,7 +91,7 @@ void main() {
     );
     final file = encodeWorkbookFile(await service.exportWorkbook());
     await store.close();
-    return utf8.encode(file);
+    return file;
   }
 
   group('enregistrer une copie', () {
@@ -102,7 +102,7 @@ void main() {
 
       final saved = dialogs.saved!;
       expect(saved.name, 'classeur.excellium');
-      final content = decodeWorkbookFile(utf8.decode(saved.bytes));
+      final content = decodeWorkbookFile(saved.bytes);
       expect(content, await book.service.exportWorkbook());
       expect(content.sheets.map((s) => s.sheet.name), ['Équipe', 'Tâches']);
     });
