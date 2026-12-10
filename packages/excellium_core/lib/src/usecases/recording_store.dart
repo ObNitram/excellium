@@ -399,6 +399,10 @@ final class _RecordingRows implements RowRepository {
   Future<SheetRow?> getRow(RowId id) => _inner.getRow(id);
 
   @override
+  Future<List<SheetRow>> getRowsById(Iterable<RowId> ids) =>
+      _inner.getRowsById(ids);
+
+  @override
   Future<SheetRow> addRow(SheetId sheetId) async {
     final row = await _inner.addRow(sheetId);
     if (_journal.isRecording) _journal.keep(_deleteRows([row.id]));
@@ -524,26 +528,13 @@ final class _RecordingRows implements RowRepository {
   }
 
   /// The rows of [ids] that exist, by sheet and by increasing position, as
-  /// [insertRows] puts them back. Each sheet is read once: the rows deleted at
-  /// once usually belong to the same one.
-  Future<List<SheetRow>> _rowsOf(Iterable<RowId> ids) async {
-    final wanted = ids.toSet();
-    final found = <RowId, SheetRow>{};
-    final sheetIdsRead = <SheetId>{};
-    for (final id in wanted) {
-      if (found.containsKey(id)) continue;
-      final row = await _inner.getRow(id);
-      if (row == null || !sheetIdsRead.add(row.sheetId)) continue;
-      for (final other in await _inner.getRows(row.sheetId)) {
-        if (wanted.contains(other.id)) found[other.id] = other;
-      }
-    }
-    return found.values.toList()..sort(
-      (one, other) => one.sheetId == other.sheetId
-          ? one.position.compareTo(other.position)
-          : one.sheetId.value.compareTo(other.sheetId.value),
-    );
-  }
+  /// [insertRows] puts them back.
+  Future<List<SheetRow>> _rowsOf(Iterable<RowId> ids) async =>
+      (await _inner.getRowsById(ids)).toList()..sort(
+        (one, other) => one.sheetId == other.sheetId
+            ? one.position.compareTo(other.position)
+            : one.sheetId.value.compareTo(other.sheetId.value),
+      );
 
   @override
   Future<void> insertRows(List<SheetRow> rows) async {
