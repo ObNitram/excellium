@@ -340,9 +340,8 @@ final class _RecordingColumns implements ColumnRepository {
     if (!_journal.isRecording) return _inner.deleteColumn(id);
     final column = await _inner.getColumn(id);
     if (column == null) return _inner.deleteColumn(id);
-    final rows = await _store._inner.rows.getRows(column.sheetId);
-    final cells = {for (final row in rows) row.id: ?row[id]};
-    final styles = {for (final row in rows) row.id: ?row.styles[id]};
+    final cells = await _store._inner.rows.getCellsOfColumn(id);
+    final styles = await _store._inner.rows.getCellStylesOfColumn(id);
     await _inner.deleteColumn(id);
     _journal.keep((store, {required laterChangesKept}) async {
       if (!laterChangesKept) {
@@ -402,6 +401,10 @@ final class _RecordingRows implements RowRepository {
   @override
   Future<List<SheetRow>> getRowsById(Iterable<RowId> ids) =>
       _inner.getRowsById(ids);
+
+  @override
+  Future<Map<RowId, CellValue>> getCellsOfColumn(ColumnId columnId) =>
+      _inner.getCellsOfColumn(columnId);
 
   @override
   Future<Map<RowId, CellStyle>> getCellStylesOfColumn(ColumnId columnId) =>
