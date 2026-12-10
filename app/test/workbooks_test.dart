@@ -94,6 +94,82 @@ void main() {
       ]);
     });
 
+    test('un classeur a son fichier sur le disque ou sur Google Drive, jamais '
+        'les deux', () {
+      const onDrive = (
+        id: 'fichier-1',
+        name: 'Budget.excellium',
+        revision: 'révision-1',
+      );
+      final workbooks = [
+        entry('a', 'Budget', sunday, file: '/home/u/budget.excellium'),
+        entry('b', 'Notes', sunday),
+      ];
+
+      final savedOnDrive = withWorkbookDriveFile(workbooks, 'a', onDrive);
+      expect(savedOnDrive.first.driveFile, onDrive);
+      expect(savedOnDrive.first.fileLocation, isNull);
+      expect(savedOnDrive.last, entry('b', 'Notes', sunday));
+
+      final savedAgain = withWorkbookDriveFile(savedOnDrive, 'a', (
+        id: onDrive.id,
+        name: onDrive.name,
+        revision: 'révision-2',
+      ));
+      expect(savedAgain.first.driveFile?.revision, 'révision-2');
+
+      final backOnDisk = withWorkbookFile(
+        savedOnDrive,
+        'a',
+        '/home/u/budget.excellium',
+      );
+      expect(backOnDisk, workbooks);
+    });
+
+    test('le fichier de Google Drive reste quand le classeur est rouvert ou '
+        'renommé, et se relit à l\'identique', () {
+      const onDrive = (
+        id: 'fichier-1',
+        name: 'Budget « 2027 ».excellium',
+        revision: 'révision-1',
+      );
+      final workbooks = withWorkbookAutoSave(
+        withWorkbookDriveFile([entry('a', 'Budget', sunday)], 'a', onDrive),
+        'a',
+        autoSave: true,
+      );
+
+      final used = withWorkbookRenamed(
+        withWorkbookOpened(workbooks, (id: 'a', name: 'Budget'), at: monday),
+        'a',
+        'Budget 2027',
+      );
+      expect(used.single.driveFile, onDrive);
+      expect(used.single.autoSave, isTrue);
+      expect(decodeWorkbookCatalog(encodeWorkbookCatalog(used)), used);
+      expect(
+        encodeWorkbookCatalog([entry('a', 'Budget', sunday)]),
+        isNot(contains('driveFile')),
+      );
+    });
+
+    test('un fichier de Google Drive illisible laisse celui du disque', () {
+      final read = decodeWorkbookCatalog(
+        '{"version": 1, "workbooks": ['
+        '{"id": "a", "name": "A", "lastOpenedAt": 0, "file": "/home/u/a", '
+        '"driveFile": {"id": "fichier-1", "name": "A.excellium"}},'
+        '{"id": "b", "name": "B", "lastOpenedAt": 0, "file": "/home/u/b", '
+        '"driveFile": {"id": "fichier-2", "name": "B.excellium", '
+        '"revision": "révision-1"}}'
+        ']}',
+      );
+
+      expect(read.first.driveFile, isNull);
+      expect(read.first.fileLocation, '/home/u/a');
+      expect(read.last.driveFile?.id, 'fichier-2');
+      expect(read.last.fileLocation, isNull);
+    });
+
     test('la sauvegarde automatique ne touche que le classeur visé, et reste '
         'quand il est rouvert, renommé ou enregistré ailleurs', () {
       final workbooks = [

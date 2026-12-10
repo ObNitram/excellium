@@ -28,6 +28,10 @@ void main() {
     // `SystemClipboard` interface.
     'package:super_clipboard',
     'package:super_native_extensions',
+    // So are Google Drive and the connection to Google: screens go through
+    // the `GoogleDrive` interface.
+    'package:googleapis',
+    'package:google_identity_services_web',
   ];
 
   test('seul lib/bootstrap/ importe les moteurs concrets', () {
@@ -125,5 +129,6 @@ void main() {
     expect(File('lib/bootstrap/link_opener.dart').existsSync(), isTrue);
     expect(File('lib/bootstrap/assistant.dart').existsSync(), isTrue);
     expect(File('lib/bootstrap/clipboard.dart').existsSync(), isTrue);
+    expect(File('lib/bootstrap/google_drive.dart').existsSync(), isTrue);
   });
 }
