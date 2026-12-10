@@ -897,13 +897,11 @@ final class WorkbookService {
             column,
             (current) => current.copyWith(style: current.style.merge(patch)),
           );
-          final rows = await _store.rows.getRows(column.sheetId);
-          for (final row in rows) {
-            final own = row.styles[column.id];
-            if (own == null) continue;
+          final ownStyles = await _store.rows.getCellStylesOfColumn(column.id);
+          for (final MapEntry(key: rowId, value: own) in ownStyles.entries) {
             final cleaned = own.without(patch);
             if (cleaned != own) {
-              await _store.rows.setCellStyle(row.id, column.id, cleaned);
+              await _store.rows.setCellStyle(rowId, column.id, cleaned);
             }
           }
         });
