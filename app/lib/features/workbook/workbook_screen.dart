@@ -211,7 +211,8 @@ class _WorkbookScreenState extends ConsumerState<WorkbookScreen> {
     );
   }
 
-  /// Ctrl+S saves, on a computer; Ctrl+Z and Ctrl+Y (or Ctrl+Shift+Z) undo and
+  /// Ctrl+S saves, on a computer and, in a browser, for a workbook whose file
+  /// is on Google Drive; Ctrl+Z and Ctrl+Y (or Ctrl+Shift+Z) undo and
   /// redo; Ctrl+C, Ctrl+X and Ctrl+V copy, cut and paste the selected cells;
   /// Ctrl++, Ctrl+- and Ctrl+0 set the zoom.
   KeyEventResult _onKey(FocusNode node, KeyEvent event) {
@@ -251,8 +252,11 @@ class _WorkbookScreenState extends ConsumerState<WorkbookScreen> {
     if (key == LogicalKeyboardKey.keyS &&
         !keyboard.isShiftPressed &&
         !keyboard.isAltPressed) {
-      // A browser keeps its own: it saves the page.
-      if (kIsWeb) return KeyEventResult.ignored;
+      // A browser keeps its own, which saves the page, unless the workbook
+      // has a file the application can write: one on Google Drive.
+      if (kIsWeb && ref.read(workbookDriveFileProvider) == null) {
+        return KeyEventResult.ignored;
+      }
       if (event is KeyDownEvent) unawaited(saveWorkbook(context, ref));
       return KeyEventResult.handled;
     }
@@ -390,10 +394,8 @@ class _TitleBar extends StatelessWidget {
           ),
           const SizedBox(width: 12),
           const WorkbookTitle(),
-          if (!kIsWeb) ...[
-            const SizedBox(width: 2),
-            const SaveWorkbookButton(),
-          ],
+          const SizedBox(width: 2),
+          const SaveWorkbookButton(),
           const SizedBox(width: 12),
           const VSeparator(),
           const SizedBox(width: 12),

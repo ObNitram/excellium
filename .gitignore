@@ -12,6 +12,10 @@ coverage/
 **/.vscode/*
 !.vscode/launch.json
 
+# The identifiers Google gave the application (see « Google Drive » in the
+# README).
+app/google_drive.json
+
 # System
 .DS_Store
 *.log

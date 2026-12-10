@@ -35,8 +35,9 @@ lib/
   bootstrap/           seul dossier autorisé à connaître Drift, le moteur de
                        formules concret, les boîtes de fichiers du système,
                        Genkit, le trousseau et le presse-papiers du système,
-                       les verrous, la liste des classeurs et l'ouverture
-                       d'une fenêtre ou d'un onglet
+                       les verrous, la liste des classeurs, l'ouverture
+                       d'une fenêtre ou d'un onglet, Google Drive et la
+                       connexion à Google
   app/                 MaterialApp, thème, écran d'erreur de démarrage, écran
                        d'attente d'un classeur ouvert ailleurs
   shared/              providers du stockage, pictogrammes, panneau flottant,
@@ -46,7 +47,8 @@ lib/
     workbook/          écran principal, onglets, feuille active
     workbooks/         plusieurs classeurs : liste, création, suppression,
                        nom, choix du classeur au démarrage
-    files/             ouvrir un fichier de classeur, en enregistrer une copie
+    files/             ouvrir un fichier de classeur, l'enregistrer sur le
+                       disque ou sur Google Drive, sauvegarde automatique
     grid/              grille, rendu des cellules, champ de saisie dans
                        la case, sélection, lignes de groupe, volet des cases
                        de calcul
@@ -365,6 +367,12 @@ cd app && flutter run -d chrome
 cd app && flutter build web
 ```
 
+Google Drive n'apparaît dans l'application que si elle est lancée ou compilée avec les identifiants que Google lui a donnés (voir « Google Drive ») :
+
+```bash
+cd app && flutter run -d chrome --web-port 7357 --dart-define-from-file=google_drive.json
+```
+
 Lancer les tests de chaque paquet :
 
 ```bash
@@ -431,10 +439,10 @@ L'Impeller des tests n'est pas exactement celui de l'application : un trait fin 
 
 ## Fichiers
 
-Le menu Fichier enregistre une copie du classeur dans un fichier `.excellium` (dans un navigateur : le télécharge) et ouvre un tel fichier.
+Le menu Fichier enregistre une copie du classeur dans un fichier `.excellium` (dans un navigateur : le télécharge) et ouvre un tel fichier. Le fichier d'un classeur peut aussi être sur Google Drive (voir « Google Drive ») : ce qui suit décrit un fichier du disque.
 
-- **Enregistrer** (bouton à disquette à droite du nom du classeur, dans la barre de titre ; Ctrl+S ; ou Fichier → Enregistrer), sur le bureau seulement, réécrit le fichier du classeur sans rien demander : celui dont il vient, ou celui où il a été enregistré en dernier. L'infobulle du bouton donne son chemin complet. Le nouveau contenu est écrit à côté, puis renommé par-dessus l'ancien : un échec en cours de route (disque plein, clé retirée) laisse le fichier tel qu'il était. Un classeur sans fichier demande où l'enregistrer, et le fichier choisi devient le sien. Un navigateur ne pouvant pas réécrire un fichier du disque, le bouton n'y apparaît pas.
-- **Fichier → Sauvegarde automatique**, sur le bureau seulement, se coche classeur par classeur, et le classeur garde ce réglage d'une ouverture à l'autre. Cochée, elle enregistre aussitôt le classeur dans son fichier, puis chaque modification (saisie, Ctrl+Z, réponse de l'assistant) deux secondes après la dernière : une rafale de modifications ne fait qu'une écriture, et rien ne s'affiche. Un classeur sans fichier demande d'abord où l'enregistrer ; y renoncer laisse la sauvegarde automatique arrêtée. L'infobulle du bouton Enregistrer dit qu'elle est activée. Un échec (disque plein, clé retirée) est annoncé une fois, jusqu'à la prochaine écriture réussie ; la modification suivante est de nouveau tentée. Une modification faite dans les deux secondes qui précèdent la fermeture de la fenêtre n'est pas écrite dans le fichier (elle reste dans le classeur de l'application). Les écritures dans le fichier se font l'une après l'autre, jamais deux à la fois.
+- **Enregistrer** (bouton à disquette à droite du nom du classeur, dans la barre de titre ; Ctrl+S ; ou Fichier → Enregistrer), sur le bureau seulement, réécrit le fichier du classeur sans rien demander : celui dont il vient, ou celui où il a été enregistré en dernier. L'infobulle du bouton donne son chemin complet. Le nouveau contenu est écrit à côté, puis renommé par-dessus l'ancien : un échec en cours de route (disque plein, clé retirée) laisse le fichier tel qu'il était. Un classeur sans fichier demande où l'enregistrer, et le fichier choisi devient le sien. Un navigateur ne pouvant pas réécrire un fichier du disque, le bouton n'y apparaît que pour un classeur dont le fichier est sur Google Drive.
+- **Fichier → Sauvegarde automatique**, sur le bureau (dans un navigateur : vers Google Drive seulement), se coche classeur par classeur, et le classeur garde ce réglage d'une ouverture à l'autre. Cochée, elle enregistre aussitôt le classeur dans son fichier, puis chaque modification (saisie, Ctrl+Z, réponse de l'assistant) deux secondes après la dernière : une rafale de modifications ne fait qu'une écriture, et rien ne s'affiche. Un classeur sans fichier demande d'abord où l'enregistrer ; y renoncer laisse la sauvegarde automatique arrêtée. L'infobulle du bouton Enregistrer dit qu'elle est activée. Un échec (disque plein, clé retirée) est annoncé une fois, jusqu'à la prochaine écriture réussie ; la modification suivante est de nouveau tentée. Une modification faite dans les deux secondes qui précèdent la fermeture de la fenêtre n'est pas écrite dans le fichier (elle reste dans le classeur de l'application). Les écritures dans le fichier se font l'une après l'autre, jamais deux à la fois.
 - **Enregistrer une copie** écrit tout le classeur : feuilles, colonnes, lignes, cellules, styles, formules, cases de calcul et vues enregistrées, dont la vue par défaut de chaque feuille. Le fichier prend le nom du classeur (`Budget.excellium`) ; son chemin s'affiche ensuite sous le classeur dans les documents récents, et Enregistrer écrit désormais dans ce fichier. Le classeur reste dans l'application ; le fichier n'est pas mis à jour par les modifications suivantes.
 - **Ouvrir un fichier** fait du fichier un nouveau classeur de l'application, à côté des autres, nommé d'après lui (`budget.excellium` donne « budget », puis « budget 2 » si ce nom est pris), et l'ouvre dans un nouvel onglet ou une nouvelle fenêtre (voir « Plusieurs classeurs »). Les documents récents montrent le chemin du fichier sous ce classeur. Le classeur affiché ne change pas, et le fichier n'est pas modifié par la suite.
 - Un fichier qui n'est pas un classeur, qui vient d'une version plus récente ou qui n'a aucune feuille lisible est refusé, et aucun classeur n'est créé.
@@ -472,12 +480,65 @@ Le format (`excellium_core`, `logic/workbook_file.dart`) est du JSON compressé 
 
 Les boîtes « Ouvrir » et « Enregistrer » sont celles du système (paquet `file_selector`), derrière l'interface `FileDialogs` (`app/lib/features/files/`) ; les tests la remplacent par une fausse.
 
+## Google Drive
+
+Le fichier d'un classeur peut être sur Google Drive plutôt que sur le disque, sur le bureau comme dans un navigateur. Le classeur reste dans l'application, qui le modifie sans attendre Drive ; son fichier y est réécrit à chaque enregistrement, et se rouvre sur un autre appareil. Une seule personne y travaille à la fois : ce n'est pas une édition à plusieurs, et deux versions ne se fusionnent pas.
+
+- **Fichier → Enregistrer sur Google Drive…** demande un nom, crée le fichier à la racine de « Mon Drive », et en fait le fichier du classeur : Enregistrer et la sauvegarde automatique y écrivent désormais, et plus dans le fichier du disque que le classeur avait peut-être, qui reste où il est. Le fichier se déplace et se renomme ensuite dans Drive sans qu'Excellium le perde : il le retrouve par son identifiant.
+- **Enregistrer** (Ctrl+S, Fichier → Enregistrer, ou le nuage à droite du nom du classeur, qui remplace la disquette) réécrit ce fichier. Le nuage dit où en est le classeur : enregistré (une coche, et l'heure dans l'infobulle), modifié depuis (un point), en cours d'envoi (une flèche) ; en couleur d'alerte avec un point d'exclamation, il demande quelque chose, que l'infobulle nomme et qu'un clic règle. L'infobulle donne aussi le nom du fichier et le compte Google.
+- **Fichier → Sauvegarde automatique** écrit sur Drive chaque modification deux secondes après la dernière, comme sur le disque, et dans un navigateur aussi. Elle n'écrit rien tant que rien n'a changé depuis le dernier enregistrement. Ce qui l'arrête (connexion à refaire, fichier changé ailleurs ou disparu, panne) est annoncé une fois ; les modifications restent dans le classeur, et partent au prochain enregistrement réussi.
+- **Le fichier a changé ailleurs** : chaque version du fichier porte un numéro que Drive lui donne, et le classeur retient celui qu'il a lu ou écrit en dernier. Avant d'écrire, Excellium le compare à celui de Drive : s'il diffère, il n'écrase rien et demande quelle version garder. « Garder la version de Drive » remplace le contenu du classeur, en une étape que Ctrl+Z annule ; « Garder ma version » réécrit le fichier, dont Drive conserve un temps l'ancienne version dans son historique ; « Plus tard » laisse les deux telles quelles. La même question est posée à l'ouverture du classeur, si Drive est joignable sans rien demander.
+- **Le fichier n'est plus sur Drive** (supprimé, à la corbeille, ou hors de portée du compte connecté) : le classeur garde tout son contenu, et Excellium propose de l'enregistrer dans un nouveau fichier.
+- **Fichier → Ouvrir depuis Google Drive…** liste les classeurs qu'Excellium a enregistrés sur le Drive du compte, le dernier modifié en premier, et ouvre celui choisi comme un nouveau classeur dans un nouvel onglet ou une nouvelle fenêtre. Un fichier dont l'application a déjà fait un classeur rouvre ce classeur, qui dit alors si le fichier a changé.
+- **Enregistrer une copie** (dans un navigateur : Télécharger le classeur) reste une copie : le fichier du classeur est toujours celui de Drive.
+- **Fichier → Se déconnecter de Google Drive** oublie le compte sur cet appareil. Les classeurs gardent leur fichier sur Drive, et Excellium reste autorisé dans le compte Google, où l'on retire cette autorisation (https://myaccount.google.com/connections).
+
+Ce qu'Excellium peut faire du Drive tient à la seule permission qu'il demande, `drive.file` : il ne voit et ne modifie que les fichiers qu'il y a lui-même créés. Un fichier `.excellium` déposé à la main dans Drive, ou partagé par quelqu'un d'autre, n'apparaît donc pas dans la liste ; il s'ouvre en le téléchargeant, par Fichier → Ouvrir un fichier….
+
+La connexion se fait dans une page de Google, jamais dans Excellium, qui ne voit pas le mot de passe :
+
+- **sur le bureau**, le navigateur du système s'ouvre sur la page de Google, puis sur une page qui renvoie dans Excellium. Google donne à l'application de quoi renouveler son accès sans l'utilisateur : la connexion dure jusqu'à ce qu'il se déconnecte ou retire l'autorisation. Elle est gardée dans le trousseau du système, et vaut pour toutes les fenêtres ;
+- **dans un navigateur**, Google ouvre sa propre fenêtre par-dessus l'onglet, et ne donne qu'un accès d'une heure, que rien ne renouvelle sans l'utilisateur. Passé ce délai, le prochain enregistrement rouvre la fenêtre de Google, qui se referme d'elle-même si le compte est toujours connecté ; la sauvegarde automatique, qui ne peut pas ouvrir de fenêtre sans un clic, attend et le dit. L'accès est gardé dans le stockage du site, et vaut pour tous ses onglets. Le script de Google n'est chargé que pour qui se sert de Drive.
+
+### Relier Excellium à Google
+
+Google ne laisse une application atteindre Drive que si elle se présente avec des identifiants créés dans Google Cloud ; ils ne sont pas dans le dépôt, et sans eux rien de Drive n'apparaît dans l'application. Les noms des écrans ci-dessous sont ceux de la console de Google (https://console.cloud.google.com) au moment où ces lignes sont écrites :
+
+1. créer un projet, et y activer « Google Drive API » (API et services → Bibliothèque) ;
+2. remplir l'écran de consentement (Google Auth Platform → Branding, puis Audience → Externe), et y ajouter la permission `https://www.googleapis.com/auth/drive.file` (Accès aux données) ;
+3. tant que l'application est « en test », ajouter à ses utilisateurs de test les comptes Google qui s'en serviront. Dans cet état, Google fait expirer chaque autorisation au bout de 7 jours : le bureau redemande alors de se connecter. Publier l'application (« en production ») lève cette limite ;
+4. créer un client « Application Web » (Clients → Créer un client), avec pour origines JavaScript autorisées l'adresse où l'application est servie : `http://localhost:7357` pour `flutter run`, et celle du site publié (`https://<compte>.github.io`). Aucun URI de redirection n'est nécessaire ;
+5. créer un client « Application de bureau », qui donne un identifiant et un code secret. Google reconnaît qu'une application installée ne peut pas garder ce code secret : il ne fait que dire quelle application demande.
+
+Les identifiants se donnent au lancement et à la compilation, par `--dart-define` ou réunis dans un fichier (`app/google_drive.json`, que git ignore) passé par `--dart-define-from-file=google_drive.json` :
+
+```json
+{
+  "GOOGLE_DRIVE_WEB_CLIENT_ID": "….apps.googleusercontent.com",
+  "GOOGLE_DRIVE_DESKTOP_CLIENT_ID": "….apps.googleusercontent.com",
+  "GOOGLE_DRIVE_DESKTOP_CLIENT_SECRET": "…"
+}
+```
+
+Le navigateur ne lit que le premier, le bureau les deux autres. La publication du site (`.github/workflows/publish-web.yml`) prend le premier dans la variable `GOOGLE_DRIVE_WEB_CLIENT_ID` du dépôt GitHub ; sans elle, le site publié ne propose pas Drive.
+
+### Le code
+
+L'application ne voit Drive que par l'interface `GoogleDrive` (`app/lib/features/files/google_drive.dart`), que les tests remplacent par un faux Drive en mémoire. `DriveSave` (`drive_save.dart`) tient l'état du classeur vis-à-vis de son fichier et décide d'écrire ou non ; `drive_file_actions.dart` porte les dialogues.
+
+- `bootstrap/google_drive.dart` appelle l'API de Drive (paquet `googleapis`). Le numéro de version est `headRevisionId`. Lire un fichier le décrit d'abord, puis lit son contenu : un changement survenu entre les deux sera vu comme fait ailleurs, jamais manqué. Enregistrer fait deux appels, décrire puis écrire : une écriture faite ailleurs entre les deux est écrasée, et reste dans l'historique des versions de Drive.
+- `bootstrap/google_authorizer_native.dart` suit ce que Google documente pour une application installée : la page de Google dans le navigateur du système, la réponse reçue sur une adresse de l'ordinateur même (`http://127.0.0.1:<port>`), avec PKCE. Sous macOS, le bac à sable ne le permet qu'avec le droit `com.apple.security.network.server`.
+- `bootstrap/google_authorizer_web.dart` passe par le script de Google (Google Identity Services, paquet `google_identity_services_web`), qui n'ouvre sa fenêtre que pendant un clic.
+- La connexion (compte, accès, et de quoi le renouveler sur le bureau) est un secret du système (`bootstrap/system_secret.dart`), relu avant chaque appel : se connecter ou se déconnecter dans une fenêtre vaut pour les autres.
+
+Les tests de `app/test/google_drive_test.dart` font répondre un faux serveur comme l'API de Drive, ceux de `google_authorizer_native_test.dart` jouent le navigateur et Google contre la vraie écoute locale, ceux de `drive_test.dart` parcourent l'interface avec le faux Drive.
+
 ## Plusieurs classeurs
 
 L'application garde plusieurs classeurs, chacun dans sa propre base, et en affiche un par onglet du navigateur ou par fenêtre du bureau, chaque fenêtre étant un processus à part. Plusieurs classeurs s'ouvrent donc en même temps, côte à côte.
 
 - **Fichier → Nouveau classeur** crée un classeur vide (« Classeur 2 », « Classeur 3 »…) et l'ouvre dans un nouvel onglet ou une nouvelle fenêtre.
-- **Fichier → Ouvrir les documents récents** (marqué d'une flèche) ouvre à côté du menu un panneau, comme les sous-menus d'une colonne, qui liste les classeurs, le dernier ouvert en premier, avec le jour de leur dernière ouverture et le chemin complet du fichier dont chacun vient, ou de celui où il a été enregistré en dernier (Enregistrer une copie). Un navigateur ne donne jamais le chemin d'un fichier : il n'y montre que son nom. Un classeur jamais lié à un fichier n'a pas de chemin. Un clic ouvre le classeur dans un nouvel onglet ou une nouvelle fenêtre ; il ne relit pas le fichier, que les modifications du classeur ne touchent pas non plus. Le classeur de la fenêtre et ceux qui sont ouverts ailleurs sont indiqués comme tels, et ne s'ouvrent pas une deuxième fois. La corbeille supprime un classeur fermé, après une confirmation qui annonce que c'est définitif et que son fichier reste où il est.
+- **Fichier → Ouvrir les documents récents** (marqué d'une flèche) ouvre à côté du menu un panneau, comme les sous-menus d'une colonne, qui liste les classeurs, le dernier ouvert en premier, avec le jour de leur dernière ouverture et le chemin complet du fichier dont chacun vient, ou de celui où il a été enregistré en dernier (Enregistrer une copie). Un navigateur ne donne jamais le chemin d'un fichier : il n'y montre que son nom. Un classeur dont le fichier est sur Google Drive y montre « Google Drive : » suivi du nom du fichier. Un classeur jamais lié à un fichier n'a pas de chemin. Un clic ouvre le classeur dans un nouvel onglet ou une nouvelle fenêtre ; il ne relit pas le fichier, que les modifications du classeur ne touchent pas non plus. Le classeur de la fenêtre et ceux qui sont ouverts ailleurs sont indiqués comme tels, et ne s'ouvrent pas une deuxième fois. La corbeille supprime un classeur fermé, après une confirmation qui annonce que c'est définitif et que son fichier reste où il est.
 - **Fichier → Ouvrir un fichier…** ouvre de même un fichier `.excellium` dans un nouveau classeur (voir « Fichiers »).
 - **Le nom du classeur** est dans la barre de titre ; un clic, ou Fichier → Renommer le classeur, le change sur place. Il donne aussi son titre à l'onglet ou à la fenêtre (« Budget — Excellium ») et son nom au fichier d'une copie.
 - **Au lancement**, l'application ouvre le classeur demandé : `?classeur=<id>` dans l'adresse de l'onglet, `--classeur=<id>` sur la ligne de commande du bureau. C'est ainsi que l'application ouvre un nouvel onglet ou une nouvelle fenêtre ; dans un navigateur, l'adresse garde le classeur, pour un rechargement ou un favori. Sans classeur demandé, ou si le classeur demandé n'existe plus, l'application ouvre le dernier classeur ouvert qui ne l'est pas déjà ailleurs ; s'ils le sont tous, un nouveau classeur vide.
@@ -628,16 +689,18 @@ Chaque classeur a sa base SQLite, créée dans le dossier de données de l'appli
 À côté :
 
 - le fichier `<base>.lock` de chaque classeur le garde ouvert dans une seule fenêtre. Le système libère ce verrou quand la fenêtre se ferme, même brutalement ;
-- `classeurs.json` liste les classeurs : identifiant (le nom de la base), nom, date de dernière ouverture, chemin du fichier s'il en a un, et si sa sauvegarde automatique est cochée. Chaque fenêtre le modifie sous le verrou de `classeurs.lock`, et l'écrit d'un coup par un fichier renommé, pour qu'aucune ne le lise à moitié écrit.
+- `classeurs.json` liste les classeurs : identifiant (le nom de la base), nom, date de dernière ouverture, chemin du fichier s'il en a un ou, s'il est sur Google Drive, son identifiant, son nom et le numéro de la version lue ou écrite en dernier, et si sa sauvegarde automatique est cochée. Chaque fenêtre le modifie sous le verrou de `classeurs.lock`, et l'écrit d'un coup par un fichier renommé, pour qu'aucune ne le lise à moitié écrit.
 
 Dans un navigateur, les bases sont rangées dans le stockage que le navigateur réserve au site, la liste des classeurs dans son `localStorage`.
 
+La connexion à Google Drive et la clé de l'assistant sont dans le trousseau du système ; dans un navigateur, qui n'en a pas, elles sont chiffrées dans le `localStorage`, à côté de ce qui les déchiffre.
+
 ## Dans un navigateur
 
-Le stockage est le même que sur le bureau : Drift et SQLite, ce dernier compilé en WebAssembly. Rien n'est envoyé à un serveur.
+Le stockage est le même que sur le bureau : Drift et SQLite, ce dernier compilé en WebAssembly. Rien n'est envoyé à un serveur, sauf ce que l'utilisateur demande lui-même : les messages à l'assistant, et les classeurs qu'il enregistre sur Google Drive.
 
 - Chaque navigateur, et chaque adresse de site, a ses propres classeurs.
-- Effacer les données du site efface les classeurs. « Télécharger le classeur » (menu Fichier) en fait une copie à garder ou à ouvrir ailleurs.
+- Effacer les données du site efface les classeurs. « Télécharger le classeur » (menu Fichier) en fait une copie à garder ou à ouvrir ailleurs ; un classeur enregistré sur Google Drive s'y retrouve par Fichier → Ouvrir depuis Google Drive….
 - Sans autre précaution, un navigateur peut aussi effacer de lui-même les données d'un site quand le disque manque de place. Au démarrage, l'application lui demande donc un stockage protégé (`navigator.storage.persist()`, dans `bootstrap/persistent_storage_web.dart`) : Chrome et Edge l'accordent d'eux-mêmes selon l'usage du site, Firefox pose la question. Sans attendre la réponse, l'application s'ouvre ; refusé, les classeurs restent gardés tant que le navigateur le permet. Safari efface en plus les données d'un site qui n'a pas servi pendant 7 jours d'utilisation du navigateur, sauf pour un site ajouté à l'écran d'accueil d'un iPhone ou d'un iPad.
 - Un classeur ne s'ouvre que dans un onglet à la fois (voir « Plusieurs classeurs »). Le verrou est un Web Lock au nom de la base (`bootstrap/workbook_lock.dart`) ; la liste des classeurs ouverts ailleurs vient de `navigator.locks.query()`. Les Web Locks n'existant que sur une connexion sûre (HTTPS, ou la machine elle-même), un site servi autrement ouvre ses classeurs sans verrou, et ne sait pas lesquels sont ouverts ailleurs.
 - Supprimer un classeur supprime sa base là où Drift l'a rangée, dans OPFS ou dans IndexedDB (`WasmDatabase.probe`, puis `deleteDatabase`).
@@ -688,6 +751,7 @@ Fait :
 - dans le kanban, création d'une carte (une ligne) dans une étape, création et suppression d'une étape (une catégorie de la colonne) ;
 - un clic droit sur une carte du kanban ouvre son menu, sous le pointeur : afficher sa ligne dans la grille, qui défile jusqu'à elle et déplie son groupe au besoin, ou supprimer la carte, c'est-à-dire la ligne, avec la même confirmation que dans la grille ;
 - enregistrer une copie du classeur dans un fichier `.excellium` et ouvrir un tel fichier (menu Fichier) ;
+- enregistrer un classeur sur Google Drive, l'y réécrire à la main ou automatiquement, le rouvrir depuis un autre appareil, et choisir quelle version garder quand le fichier a changé ailleurs (voir « Google Drive ») ;
 - persistance SQLite, avec migration du schéma, sur le bureau comme dans un navigateur ;
 - schéma du classeur : diagramme UML des feuilles, de leurs colonnes et des liens entre feuilles, dont on déplace les tables, que l'on zoome, et où l'on renomme une table ou une colonne et change le type d'une colonne (voir « Schéma du classeur ») ;
 - assistant : conversation avec un modèle d'Anthropic qui décrit le classeur, crée, renomme et supprime feuilles, colonnes et lignes, lie une colonne à une autre feuille et remplit ses cellules, modifie et met en forme des cellules, écrit des formules et des cases de calcul, trie, filtre et regroupe la vue ; il tient compte de la sélection et demande confirmation avant de supprimer ; les conversations sont gardées, se reprennent et se suppriment (voir « Assistant »).
@@ -701,5 +765,6 @@ Pas encore fait :
 - la hauteur d'une ligne ne s'adapte pas à une grande police ou au retour à la ligne : on la règle à la main ;
 - formules : pas de référence d'une case de calcul à une autre, ni de `Recherchex`, `Index` ou `Equiv` ; pas de somme conditionnelle sur une liste de lignes liées (`Somme.Si(Projets.Budget; …)`) ; la hauteur du volet de calcul et les groupes repliés ne sont pas mémorisés d'une session à l'autre ;
 - import et export vers d'autres formats (CSV, tableur) ;
+- Google Drive : vérifié contre un faux Drive et un faux serveur de Google, pas encore avec un vrai compte, faute d'identifiants (voir « Relier Excellium à Google ») ; pas de choix du dossier (le fichier est créé à la racine de « Mon Drive »), pas d'ouverture d'un fichier déposé à la main ou partagé, pas d'édition à plusieurs ni de fusion de deux versions ; dans un navigateur, la connexion est à refaire toutes les heures ;
 - assistant : pas d'outil pour déplacer ou masquer des colonnes, changer d'affichage (kanban, calendrier, chronologie) ni écrire le calcul des lignes de regroupement ; les réponses s'affichent en texte brut ;
 - schéma du classeur : on n'y ajoute ni ne supprime de table ou de colonne ; la disposition des tables n'est pas enregistrée d'une session à l'autre, et le diagramme ne s'exporte pas en image.

@@ -1,37 +1,22 @@
 import 'package:excellium_core/excellium_core.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../shared/confirm.dart';
 import '../../shared/providers.dart';
 import '../workbooks/current_workbook.dart';
-import '../workbooks/workbook_actions.dart';
 import '../workbooks/workbook_catalog.dart';
+import 'drive_file_actions.dart';
 import 'file_dialogs.dart';
-
-/// "Budget" gives "Budget.excellium". The characters that a file system refuses
-/// become "-".
-String workbookFileNameFor(String workbookName) {
-  final safe = workbookName
-      .replaceAll(RegExp(r'[\\/:*?"<>|\x00-\x1F]'), '-')
-      .trim();
-  return '${safe.isEmpty ? 'classeur' : safe}.$workbookFileExtension';
-}
-
-/// "budget.excellium" gives "budget": the name of the workbook opened from it.
-String workbookNameFromFileName(String fileName) {
-  final extension = '.$workbookFileExtension';
-  final name = fileName.toLowerCase().endsWith(extension)
-      ? fileName.substring(0, fileName.length - extension.length)
-      : fileName;
-  return name.trim().isEmpty ? newWorkbookName : name.trim();
-}
+import 'new_workbook_from_file.dart';
 
 /// In a browser, downloads it. The recent documents show the file under the
 /// workbook.
 ///
 /// The workbook stays in the application; the file is not updated by later
-/// changes.
+/// changes. A workbook whose file is on Google Drive keeps it: the copy is
+/// only a copy.
 Future<void> saveWorkbookCopy(BuildContext context, WidgetRef ref) async {
   final service = ref.read(workbookServiceProvider);
   final dialogs = ref.read(fileDialogsProvider);
@@ -53,15 +38,21 @@ Future<void> saveWorkbookCopy(BuildContext context, WidgetRef ref) async {
     return;
   }
   if (fileLocation == null) return;
-  ref.read(workbookFileLocationProvider.notifier).remember(fileLocation);
+  if (ref.read(workbookDriveFileProvider) != null) return;
+  ref.read(workbookFileProvider.notifier).rememberFileOnDisk(fileLocation);
   if (!context.mounted) return;
   await _showFileInRecentDocuments(context, ref, fileLocation);
 }
 
-/// Into the file of the workbook, without asking; without one, asks where, as
-/// [saveWorkbookCopy] does. On a computer only.
+/// Into the file of the workbook, without asking: on Google Drive, or on the
+/// disk of a computer. Without one, asks where, as [saveWorkbookCopy] does.
+///
+/// A browser cannot rewrite a file of the disk: there, only for a workbook
+/// whose file is on Google Drive.
 Future<void> saveWorkbook(BuildContext context, WidgetRef ref) async {
-  final fileLocation = ref.read(workbookFileLocationProvider);
+  final file = ref.read(workbookFileProvider);
+  if (file.driveFile != null) return saveWorkbookToItsDriveFile(context, ref);
+  final fileLocation = file.fileLocation;
   if (fileLocation == null) return saveWorkbookCopy(context, ref);
   try {
     await writeWorkbookFile(ref, fileLocation);
@@ -112,19 +103,28 @@ final class _FileWrites {
   }
 }
 
-/// File → Sauvegarde automatique, on a computer. Turned on, it first writes
-/// the workbook to its file; a workbook without one asks where, and stays as
-/// it was if the user gives up. The setting is kept with the workbook, for its
-/// next openings.
+/// Whether « Enregistrer » has a file to write: on Google Drive or, on a
+/// computer, on the disk.
+bool _hasFileToSaveTo(WidgetRef ref) {
+  final file = ref.read(workbookFileProvider);
+  return file.driveFile != null || (!kIsWeb && file.fileLocation != null);
+}
+
+/// File → Sauvegarde automatique. Turned on, it first writes the workbook to
+/// its file; a workbook without one asks where (in a browser, on Google
+/// Drive, the only place it can write again), and stays as it was if the user
+/// gives up. The setting is kept with the workbook, for its next openings.
 Future<void> toggleAutoSave(BuildContext context, WidgetRef ref) async {
   final turnOn = !ref.read(workbookAutoSaveProvider);
   if (turnOn) {
-    if (ref.read(workbookFileLocationProvider) == null) {
-      await saveWorkbookCopy(context, ref);
-    } else {
+    if (_hasFileToSaveTo(ref)) {
       await saveWorkbook(context, ref);
+    } else if (kIsWeb) {
+      await saveWorkbookToDrive(context, ref);
+    } else {
+      await saveWorkbookCopy(context, ref);
     }
-    if (ref.read(workbookFileLocationProvider) == null) return;
+    if (!_hasFileToSaveTo(ref)) return;
   }
   ref.read(workbookAutoSaveProvider.notifier).remember(turnOn);
   final workbookId = ref.read(openedWorkbookProvider).id;
@@ -191,53 +191,11 @@ Future<void> openWorkbookFile(BuildContext context, WidgetRef ref) async {
     return;
   }
   if (file == null || !context.mounted) return;
-
-  final WorkbookContent content;
-  try {
-    content = decodeWorkbookFile(file.bytes);
-  } on WorkbookFileException catch (error) {
-    final reason = switch (error.problem) {
-      WorkbookFileProblem.notAWorkbook =>
-        '« ${file.name} » n\'est pas un classeur Excellium.',
-      WorkbookFileProblem.newerVersion =>
-        '« ${file.name} » a été enregistré par une version plus récente '
-            'd\'Excellium. Mettez l\'application à jour pour l\'ouvrir.',
-      WorkbookFileProblem.damaged =>
-        '« ${file.name} » est incomplet ou abîmé : aucune feuille n\'a pu y '
-            'être lue.',
-    };
-    await showMessage(
-      context,
-      title: 'Ce fichier ne peut pas être ouvert',
-      message: reason,
-    );
-    return;
-  }
-  if (!context.mounted) return;
-
-  final name = workbookNameFromFileName(file.name);
-  final fileLocation = file.location;
-  final WorkbookEntry created;
-  try {
-    created = await whileShowing(
-      context,
-      'Ouverture de « $name »…',
-      () => createWorkbook(
-        ref,
-        name: name,
-        content: content,
-        fileLocation: fileLocation,
-      ),
-    );
-  } on Object catch (error) {
-    if (!context.mounted) return;
-    await showMessage(
-      context,
-      title: 'Le fichier n\'a pas pu être ouvert',
-      message: 'Détail technique : $error',
-    );
-    return;
-  }
-  if (!context.mounted) return;
-  await showInNewWindow(context, ref, created);
+  await openFileInNewWorkbook(
+    context,
+    ref,
+    fileName: file.name,
+    bytes: file.bytes,
+    fileLocation: file.location,
+  );
 }

@@ -55,9 +55,13 @@ jobs:
         run: flutter test --enable-impeller test/pixel_lines_test.dart
 
       # A project site is served under /<repository name>/, not at the root.
+      # Without the repository variable, the site does not offer Google Drive.
       - name: Build the web app
         working-directory: app
-        run: flutter build web --release --base-href "/${{ github.event.repository.name }}/"
+        run: >-
+          flutter build web --release
+          --base-href "/${{ github.event.repository.name }}/"
+          --dart-define=GOOGLE_DRIVE_WEB_CLIENT_ID=${{ vars.GOOGLE_DRIVE_WEB_CLIENT_ID }}
 
       - uses: actions/upload-pages-artifact@v5
         with:

@@ -74,12 +74,16 @@ String shortDate(DateTime day, {required int year}) =>
     '${day.day} ${shortMonthNames[day.month - 1]}'
     '${day.year == year ? '' : ' ${day.year}'}';
 
+/// "14:05", "9:30"
+String shortTime(DateTime at) =>
+    '${at.hour}:${at.minute.toString().padLeft(2, '0')}';
+
 /// "Aujourd'hui, 14:05", "Hier, 9:30", "28 nov.", "3 déc. 2025": when a
 /// conversation or a workbook was last used.
 String recentDateLabel(DateTime at, {required DateTime now}) {
   final day = DateTime(at.year, at.month, at.day);
   final today = DateTime(now.year, now.month, now.day);
-  final time = '${at.hour}:${at.minute.toString().padLeft(2, '0')}';
+  final time = shortTime(at);
   if (day == today) return 'Aujourd\'hui, $time';
   if (day == DateTime(now.year, now.month, now.day - 1)) return 'Hier, $time';
   final dayAndMonth = '${at.day} ${shortMonthNames[at.month - 1]}';

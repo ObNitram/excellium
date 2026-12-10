@@ -3,6 +3,13 @@ import 'dart:convert';
 import 'package:excellium_core/excellium_core.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+/// The file of a workbook on Google Drive. Drive finds it by [id], wherever
+/// the user moves it and whatever they rename it; [name] is the one it had
+/// when the application last read or wrote it. [revision] names the content
+/// the application last read or wrote: another one on Drive means that the
+/// file was changed elsewhere.
+typedef WorkbookDriveFile = ({String id, String name, String revision});
+
 /// A workbook of the application: a database of its own, open in one tab or
 /// window at a time.
 final class WorkbookEntry {
@@ -11,8 +18,12 @@ final class WorkbookEntry {
     required this.name,
     required this.lastOpenedAt,
     this.fileLocation,
+    this.driveFile,
     this.autoSave = false,
-  });
+  }) : assert(
+         fileLocation == null || driveFile == null,
+         'a workbook has one file: on the disk or on Google Drive',
+       );
 
   /// The name of its database and of its lock; never shown.
   final String id;
@@ -24,20 +35,38 @@ final class WorkbookEntry {
   /// of the file, nor the file those of the workbook.
   final String? fileLocation;
 
-  /// Whether every change is written to [fileLocation] too, a moment later.
+  /// Its file on Google Drive, when it was opened from there or last saved
+  /// there; it then has no [fileLocation].
+  final WorkbookDriveFile? driveFile;
+
+  /// Whether every change is written to its file too, a moment later.
   final bool autoSave;
 
   WorkbookEntry copyWith({
     String? name,
     DateTime? lastOpenedAt,
-    String? fileLocation,
     bool? autoSave,
   }) => WorkbookEntry(
     id: id,
     name: name ?? this.name,
     lastOpenedAt: lastOpenedAt ?? this.lastOpenedAt,
-    fileLocation: fileLocation ?? this.fileLocation,
+    fileLocation: fileLocation,
+    driveFile: driveFile,
     autoSave: autoSave ?? this.autoSave,
+  );
+
+  /// The file given replaces the one the workbook had, on the disk or on
+  /// Google Drive.
+  WorkbookEntry withFile({
+    String? fileLocation,
+    WorkbookDriveFile? driveFile,
+  }) => WorkbookEntry(
+    id: id,
+    name: name,
+    lastOpenedAt: lastOpenedAt,
+    fileLocation: fileLocation,
+    driveFile: driveFile,
+    autoSave: autoSave,
   );
 
   @override
@@ -47,15 +76,16 @@ final class WorkbookEntry {
       other.name == name &&
       other.lastOpenedAt == lastOpenedAt &&
       other.fileLocation == fileLocation &&
+      other.driveFile == driveFile &&
       other.autoSave == autoSave;
 
   @override
   int get hashCode =>
-      Object.hash(id, name, lastOpenedAt, fileLocation, autoSave);
+      Object.hash(id, name, lastOpenedAt, fileLocation, driveFile, autoSave);
 
   @override
   String toString() =>
-      'WorkbookEntry($id, $name, $lastOpenedAt, $fileLocation, '
+      'WorkbookEntry($id, $name, $lastOpenedAt, $fileLocation, $driveFile, '
       'autoSave: $autoSave)';
 }
 
@@ -140,13 +170,26 @@ List<WorkbookEntry> withWorkbookRenamed(
     entry.id == id ? entry.copyWith(name: name) : entry,
 ];
 
+/// The file on the disk becomes the file of the workbook, in place of the one
+/// it had on Google Drive.
 List<WorkbookEntry> withWorkbookFile(
   List<WorkbookEntry> workbooks,
   String id,
   String fileLocation,
 ) => [
   for (final entry in workbooks)
-    entry.id == id ? entry.copyWith(fileLocation: fileLocation) : entry,
+    entry.id == id ? entry.withFile(fileLocation: fileLocation) : entry,
+];
+
+/// The file on Google Drive becomes the file of the workbook, in place of the
+/// one it had on the disk. Also records the revision of a file it already had.
+List<WorkbookEntry> withWorkbookDriveFile(
+  List<WorkbookEntry> workbooks,
+  String id,
+  WorkbookDriveFile driveFile,
+) => [
+  for (final entry in workbooks)
+    entry.id == id ? entry.withFile(driveFile: driveFile) : entry,
 ];
 
 List<WorkbookEntry> withWorkbookAutoSave(
@@ -167,8 +210,9 @@ List<WorkbookEntry> withoutWorkbook(List<WorkbookEntry> workbooks, String id) =>
 const _catalogVersion = 1;
 
 /// `{"version": 1, "workbooks": [{"id": …, "name": …, "lastOpenedAt": …,
-/// "file": …, "autoSave": true}]}`, the date in milliseconds since the Unix
-/// epoch, "file" only for a workbook that has one, "autoSave" only when it is
+/// "file": …, "driveFile": {"id": …, "name": …, "revision": …},
+/// "autoSave": true}]}`, the date in milliseconds since the Unix epoch, "file"
+/// or "driveFile" only for a workbook that has one, "autoSave" only when it is
 /// on.
 String encodeWorkbookCatalog(List<WorkbookEntry> workbooks) => jsonEncode({
   'version': _catalogVersion,
@@ -179,6 +223,12 @@ String encodeWorkbookCatalog(List<WorkbookEntry> workbooks) => jsonEncode({
         'name': workbook.name,
         'lastOpenedAt': workbook.lastOpenedAt.millisecondsSinceEpoch,
         'file': ?workbook.fileLocation,
+        if (workbook.driveFile case final driveFile?)
+          'driveFile': {
+            'id': driveFile.id,
+            'name': driveFile.name,
+            'revision': driveFile.revision,
+          },
         if (workbook.autoSave) 'autoSave': true,
       },
   ],
@@ -195,27 +245,43 @@ List<WorkbookEntry> decodeWorkbookCatalog(String text) {
     return [];
   }
   if (json case {'workbooks': final List<Object?> workbooks}) {
-    return [
-      for (final workbook in workbooks)
-        if (workbook case {
-          'id': final String id,
-          'name': final String name,
-          'lastOpenedAt': final int lastOpenedAt,
-        })
-          WorkbookEntry(
-            id: id,
-            name: name,
-            lastOpenedAt: DateTime.fromMillisecondsSinceEpoch(lastOpenedAt),
-            fileLocation: switch (workbook) {
-              {'file': final String fileLocation} => fileLocation,
-              _ => null,
-            },
-            autoSave: switch (workbook) {
-              {'autoSave': true} => true,
-              _ => false,
-            },
-          ),
-    ];
+    return [for (final workbook in workbooks) ?_decodeWorkbookEntry(workbook)];
   }
   return [];
+}
+
+WorkbookEntry? _decodeWorkbookEntry(Object? workbook) {
+  if (workbook case {
+    'id': final String id,
+    'name': final String name,
+    'lastOpenedAt': final int lastOpenedAt,
+  }) {
+    final WorkbookDriveFile? driveFile = switch (workbook) {
+      {
+        'driveFile': {
+          'id': final String id,
+          'name': final String name,
+          'revision': final String revision,
+        },
+      } =>
+        (id: id, name: name, revision: revision),
+      _ => null,
+    };
+    return WorkbookEntry(
+      id: id,
+      name: name,
+      lastOpenedAt: DateTime.fromMillisecondsSinceEpoch(lastOpenedAt),
+      fileLocation: switch (workbook) {
+        {'file': final String fileLocation} when driveFile == null =>
+          fileLocation,
+        _ => null,
+      },
+      driveFile: driveFile,
+      autoSave: switch (workbook) {
+        {'autoSave': true} => true,
+        _ => false,
+      },
+    );
+  }
+  return null;
 }

@@ -151,6 +151,20 @@ abstract final class AppIcons {
     'M3.5 2.5h7l3 3v7a1 1 0 01-1 1h-9a1 1 0 01-1-1v-9a1 1 0 011-1zM5.5 '
     '2.5v3H10v-3M5 13.5v-4h6v4',
   );
+
+  // The file of a workbook on Google Drive: nothing to tell, saved, changes
+  // not saved yet, being saved, and something the user has to deal with.
+  static const _cloudPath =
+      'M11.6 6.6h-.76A4.8 4.8 0 106.2 12.6h5.4a3 3 0 000-6z';
+  static const cloud = AppIconData(_cloudPath);
+  static const cloudSaved = AppIconData('${_cloudPath}M5.9 9.2l1.6 1.6 3-3.2');
+  static const cloudUnsaved = AppIconData('${_cloudPath}M8.2 9.4h.01');
+  static const cloudSaving = AppIconData(
+    '${_cloudPath}M8.2 11V7.6M6.6 9.1l1.6-1.6 1.6 1.6',
+  );
+  static const cloudWarning = AppIconData(
+    '${_cloudPath}M8.2 6.7v2.3M8.2 10.7h.01',
+  );
   static const undo = AppIconData(
     'M6 3.5L3 6.5l3 3M3 6.5h6.5a3.5 3.5 0 010 7H7',
   );

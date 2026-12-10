@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:excellium_app/app/excellium_app.dart';
@@ -5,6 +6,7 @@ import 'package:excellium_app/features/assistant/api_key_store.dart';
 import 'package:excellium_app/features/assistant/assistant_chat.dart';
 import 'package:excellium_app/features/editing/edit_bar.dart';
 import 'package:excellium_app/features/files/file_dialogs.dart';
+import 'package:excellium_app/features/files/google_drive.dart';
 import 'package:excellium_app/features/grid/grid_providers.dart';
 import 'package:excellium_app/features/workbooks/current_workbook.dart';
 import 'package:excellium_app/features/workbooks/workbook_catalog.dart';
@@ -334,6 +336,147 @@ class FakeWorkbookWindows implements WorkbookWindows {
   void setTitle(String title) => titles.add(title);
 }
 
+/// A Google Drive in memory, with the account that connects to it. Not
+/// offered unless a test says so: the File menu then shows nothing about
+/// Drive.
+class FakeGoogleDrive implements GoogleDrive {
+  FakeGoogleDrive({this.isConfigured = true, this.account});
+
+  @override
+  final bool isConfigured;
+
+  /// The connected account; `null` while the user has to connect.
+  String? account;
+
+  /// The account the user picks in the page of Google; `null` if they close
+  /// the page.
+  String? accountToConnect = 'camille@example.org';
+
+  /// Completed by the test when the user is done with the page of Google;
+  /// without one, they are at once.
+  Completer<void>? pageOfGoogle;
+
+  /// Thrown by whatever reaches Drive.
+  Object? error;
+
+  /// Completed by the test when Drive answers; without one, it does at once.
+  Completer<void>? answer;
+
+  /// The modification time of the next write.
+  DateTime now = testNow;
+
+  final Map<String, ({DriveFile file, Uint8List bytes})> files = {};
+
+  /// One per call that wrote a file, in order: "create Budget.excellium",
+  /// "overwrite Budget.excellium".
+  final List<String> writes = [];
+
+  int connections = 0;
+  int _lastFileNumber = 0;
+  int _lastRevisionNumber = 0;
+  Completer<String?>? _connecting;
+
+  DriveFile _write(String id, String name, Uint8List bytes) {
+    final file = (
+      id: id,
+      name: name,
+      revision: 'revision-${++_lastRevisionNumber}',
+      modifiedAt: now,
+    );
+    files[id] = (file: file, bytes: bytes);
+    return file;
+  }
+
+  /// As another device does.
+  DriveFile writeElsewhere(String fileId, Uint8List bytes, {DateTime? at}) {
+    if (at != null) now = at;
+    return _write(fileId, files[fileId]!.file.name, bytes);
+  }
+
+  /// A file Excellium saved from another device.
+  DriveFile addFile(String name, Uint8List bytes, {DateTime? at}) {
+    if (at != null) now = at;
+    return _write('file-${++_lastFileNumber}', name, bytes);
+  }
+
+  Future<void> _reach() async {
+    if (account == null) throw const DriveConnectionRequired();
+    if (answer case final answer?) await answer.future;
+    if (error case final error?) throw error;
+  }
+
+  @override
+  Future<String?> connectedAccount() async => account;
+
+  @override
+  Future<String?> connect() async {
+    connections++;
+    final connecting = _connecting = Completer<String?>();
+    final page = pageOfGoogle;
+    if (page == null) {
+      connecting.complete(accountToConnect);
+    } else {
+      unawaited(
+        page.future.then((_) {
+          if (!connecting.isCompleted) connecting.complete(accountToConnect);
+        }),
+      );
+    }
+    return account = await connecting.future;
+  }
+
+  @override
+  void cancelConnecting() {
+    final connecting = _connecting;
+    if (connecting != null && !connecting.isCompleted) {
+      connecting.complete(null);
+    }
+  }
+
+  @override
+  Future<void> disconnect() async => account = null;
+
+  @override
+  Future<List<DriveFile>> listFiles() async {
+    await _reach();
+    return [for (final stored in files.values) stored.file]
+      ..sort((a, b) => b.modifiedAt.compareTo(a.modifiedAt));
+  }
+
+  @override
+  Future<DriveFile?> describe(String fileId) async {
+    await _reach();
+    return files[fileId]?.file;
+  }
+
+  @override
+  Future<({DriveFile file, Uint8List bytes})> read(String fileId) async {
+    await _reach();
+    return files[fileId] ?? (throw const DriveFileMissing());
+  }
+
+  @override
+  Future<DriveFile> create({
+    required String name,
+    required Uint8List bytes,
+  }) async {
+    await _reach();
+    writes.add('create $name');
+    return _write('file-${++_lastFileNumber}', name, bytes);
+  }
+
+  @override
+  Future<DriveFile> overwrite({
+    required String fileId,
+    required Uint8List bytes,
+  }) async {
+    await _reach();
+    final stored = files[fileId] ?? (throw const DriveFileMissing());
+    writes.add('overwrite ${stored.file.name}');
+    return _write(fileId, stored.file.name, bytes);
+  }
+}
+
 /// Today in every test, whatever the day it runs: a test never depends on the
 /// date of the machine. A Monday.
 final DateTime testNow = DateTime(2026, 12, 7, 10);
@@ -348,6 +491,7 @@ List<Override> workbookFakes() => [
   workbookCatalogProvider.overrideWithValue(FakeWorkbookCatalog()),
   workbookStorageProvider.overrideWithValue(FakeWorkbookStorage()),
   workbookWindowsProvider.overrideWithValue(FakeWorkbookWindows()),
+  googleDriveProvider.overrideWithValue(FakeGoogleDrive(isConfigured: false)),
 ];
 
 /// In a desktop window. [clock] defaults to [testNow].
@@ -363,6 +507,7 @@ Future<ProviderContainer> pumpApp(
   WorkbookCatalog? workbookCatalog,
   WorkbookStorage? workbookStorage,
   WorkbookWindows? workbookWindows,
+  GoogleDrive? googleDrive,
   List<Override> overrides = const [],
 }) async {
   await tester.runAsync(loadAppFonts);
@@ -390,6 +535,9 @@ Future<ProviderContainer> pumpApp(
         ),
         workbookWindowsProvider.overrideWithValue(
           workbookWindows ?? FakeWorkbookWindows(),
+        ),
+        googleDriveProvider.overrideWithValue(
+          googleDrive ?? FakeGoogleDrive(isConfigured: false),
         ),
         if (assistantEngine != null)
           assistantEngineProvider.overrideWithValue(assistantEngine),

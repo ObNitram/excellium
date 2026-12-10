@@ -12,6 +12,8 @@ import '../assistant/api_key_dialog.dart';
 import '../assistant/assistant_chat.dart';
 import '../clipboard/cell_clipboard.dart';
 import '../columns/delete_column.dart';
+import '../files/drive_file_actions.dart';
+import '../files/google_drive.dart';
 import '../files/workbook_file_actions.dart';
 import '../grid/cell_range.dart';
 import '../grid/grid_providers.dart';
@@ -180,6 +182,9 @@ List<Widget> _file(
 ) {
   final sheet = watch.watch(activeSheetProvider);
   final sheets = watch.watch(sheetsProvider).value ?? const <Sheet>[];
+  final driveIsOffered = act.read(googleDriveProvider).isConfigured;
+  final isSavedOnDrive = watch.watch(workbookDriveFileProvider) != null;
+  final driveAccount = watch.watch(driveAccountProvider).value;
   return [
     _item(
       label: 'Nouveau classeur',
@@ -192,7 +197,14 @@ List<Widget> _file(
       close: close,
       onTap: () => openWorkbookFile(screen, act),
     ),
-    if (!kIsWeb)
+    if (driveIsOffered)
+      _item(
+        label: 'Ouvrir depuis Google Drive…',
+        close: close,
+        onTap: () => openWorkbookFromDrive(screen, act),
+      ),
+    // A browser only rewrites a file of Google Drive.
+    if (!kIsWeb || isSavedOnDrive)
       _item(
         label: 'Enregistrer',
         shortcut: 'Ctrl+S',
@@ -205,7 +217,13 @@ List<Widget> _file(
       close: close,
       onTap: () => saveWorkbookCopy(screen, act),
     ),
-    if (!kIsWeb)
+    if (driveIsOffered)
+      _item(
+        label: 'Enregistrer sur Google Drive…',
+        close: close,
+        onTap: () => saveWorkbookToDrive(screen, act),
+      ),
+    if (!kIsWeb || driveIsOffered)
       _item(
         label: 'Sauvegarde automatique',
         checked: watch.watch(workbookAutoSaveProvider),
@@ -217,6 +235,12 @@ List<Widget> _file(
       close: close,
       onTap: () => act.read(renamingWorkbookProvider.notifier).start(),
     ),
+    if (driveAccount != null)
+      _item(
+        label: 'Se déconnecter de Google Drive',
+        close: close,
+        onTap: () => disconnectFromDrive(screen, act),
+      ),
     _divider,
     _item(
       label: 'Nouvelle feuille',

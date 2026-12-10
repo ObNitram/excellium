@@ -17,6 +17,7 @@ Future<WorkbookEntry> createWorkbook(
   required String name,
   WorkbookContent? content,
   String? fileLocation,
+  WorkbookDriveFile? driveFile,
 }) async {
   final storage = ref.read(workbookStorageProvider);
   final catalog = ref.read(workbookCatalogProvider);
@@ -59,6 +60,7 @@ Future<WorkbookEntry> createWorkbook(
         name: uniqueWorkbookName(workbooks, name),
         lastOpenedAt: clock(),
         fileLocation: fileLocation,
+        driveFile: driveFile,
       );
       return [...workbooks, created];
     });
@@ -173,6 +175,8 @@ Future<bool> deleteWorkbook(
           'dans un classeur s\'annule.',
       if (workbook.fileLocation case final fileLocation?)
         'Le fichier « $fileLocation » n\'est pas supprimé.',
+      if (workbook.driveFile case final driveFile?)
+        'Le fichier « ${driveFile.name} » reste sur Google Drive.',
     ].join('\n\n'),
   );
   if (!confirmed) return false;

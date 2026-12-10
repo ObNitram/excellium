@@ -92,14 +92,14 @@ class _RecentDocumentsPanelState extends ConsumerState<RecentDocumentsPanel> {
               if (workbook.id == current)
                 _WorkbookRow(
                   name: currentName,
-                  fileLocation: workbook.fileLocation,
+                  fileLocation: shownFileLocation(workbook),
                   detail: opensTabs ? 'Dans cet onglet' : 'Dans cette fenêtre',
                   isCurrent: true,
                 )
               else if (listing.openElsewhere.contains(workbook.id))
                 _WorkbookRow(
                   name: workbook.name,
-                  fileLocation: workbook.fileLocation,
+                  fileLocation: shownFileLocation(workbook),
                   detail: opensTabs
                       ? 'Ouvert dans un autre onglet'
                       : 'Ouvert dans une autre fenêtre',
@@ -107,7 +107,7 @@ class _RecentDocumentsPanelState extends ConsumerState<RecentDocumentsPanel> {
               else
                 _WorkbookRow(
                   name: workbook.name,
-                  fileLocation: workbook.fileLocation,
+                  fileLocation: shownFileLocation(workbook),
                   detail: recentDateLabel(workbook.lastOpenedAt, now: now),
                   onOpen: () => widget.onOpen(workbook),
                   onDelete: () => widget.onDelete(workbook),
@@ -118,6 +118,14 @@ class _RecentDocumentsPanelState extends ConsumerState<RecentDocumentsPanel> {
     );
   }
 }
+
+/// The full path of its file on a computer, its name in a browser, or
+/// "Google Drive : Budget.excellium".
+String? shownFileLocation(WorkbookEntry workbook) =>
+    switch (workbook.driveFile) {
+      final driveFile? => 'Google Drive : ${driveFile.name}',
+      null => workbook.fileLocation,
+    };
 
 /// Without [onOpen], the workbook cannot be opened from here: it is the one of
 /// this window, or it is open elsewhere.

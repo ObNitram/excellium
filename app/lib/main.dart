@@ -12,6 +12,7 @@ import 'bootstrap/clipboard.dart';
 import 'bootstrap/file_dialogs.dart';
 import 'bootstrap/formulas.dart';
 import 'bootstrap/fractional_scale.dart';
+import 'bootstrap/google_drive.dart';
 import 'bootstrap/link_opener.dart';
 import 'bootstrap/persistent_storage.dart';
 import 'bootstrap/storage.dart';
@@ -23,6 +24,7 @@ import 'features/assistant/api_key_store.dart';
 import 'features/assistant/assistant_chat.dart';
 import 'features/clipboard/system_clipboard.dart';
 import 'features/files/file_dialogs.dart';
+import 'features/files/google_drive.dart';
 import 'features/workbooks/current_workbook.dart';
 import 'features/workbooks/workbook_catalog.dart';
 import 'features/workbooks/workbook_startup.dart';
@@ -82,6 +84,9 @@ Future<void> main(List<String> arguments) async {
         workbookWindowsProvider.overrideWithValue(windows),
         formulaEngineProvider.overrideWithValue(createFormulaEngine()),
         fileDialogsProvider.overrideWithValue(const SystemFileDialogs()),
+        googleDriveProvider.overrideWith(
+          (ref) => createSystemGoogleDrive(clock: ref.watch(clockProvider)),
+        ),
         linkOpenerProvider.overrideWithValue(const SystemLinkOpener()),
         systemClipboardProvider.overrideWithValue(
           const NativeSystemClipboard(),

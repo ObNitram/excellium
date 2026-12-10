@@ -31,6 +31,10 @@ dependencies:
   url_launcher: ^6.3.3
   web: ^1.1.1
   super_clipboard: ^0.9.1
+  googleapis: ^14.0.0
+  google_identity_services_web: ^0.3.3
+  http: ^1.6.0
+  crypto: ^3.0.7
 dev_dependencies:
   flutter_test:
     sdk: flutter

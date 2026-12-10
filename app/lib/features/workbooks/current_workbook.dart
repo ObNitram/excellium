@@ -45,9 +45,7 @@ class WorkbookName extends Notifier<String> {
     }
     if (saved == null || !ref.mounted) return;
     state = saved.name;
-    ref
-        .read(workbookFileLocationProvider.notifier)
-        .remember(saved.fileLocation);
+    ref.read(workbookFileProvider.notifier).rememberFileOf(saved);
     ref.read(workbookAutoSaveProvider.notifier).remember(saved.autoSave);
   }
 
@@ -69,18 +67,42 @@ class WorkbookName extends Notifier<String> {
   }
 }
 
+/// On the disk or on Google Drive, never both.
+typedef WorkbookFile = ({String? fileLocation, WorkbookDriveFile? driveFile});
+
 /// The file of the workbook of this tab or window, where « Enregistrer »
 /// writes: the one it was opened from or last saved to, as the catalog keeps
-/// it. `null` until known, and for a workbook never tied to a file.
-final workbookFileLocationProvider =
-    NotifierProvider<WorkbookFileLocation, String?>(WorkbookFileLocation.new);
+/// it. Neither until known, and for a workbook never tied to a file.
+final workbookFileProvider =
+    NotifierProvider<WorkbookFileOfThisWindow, WorkbookFile>(
+      WorkbookFileOfThisWindow.new,
+    );
 
-class WorkbookFileLocation extends Notifier<String?> {
+class WorkbookFileOfThisWindow extends Notifier<WorkbookFile> {
   @override
-  String? build() => null;
+  WorkbookFile build() => (fileLocation: null, driveFile: null);
 
-  void remember(String? fileLocation) => state = fileLocation;
+  void rememberFileOf(WorkbookEntry workbook) => state = (
+    fileLocation: workbook.fileLocation,
+    driveFile: workbook.driveFile,
+  );
+
+  void rememberFileOnDisk(String fileLocation) =>
+      state = (fileLocation: fileLocation, driveFile: null);
+
+  void rememberFileOnDrive(WorkbookDriveFile driveFile) =>
+      state = (fileLocation: null, driveFile: driveFile);
 }
+
+/// The full path of the file of the workbook on a computer, its name in a
+/// browser; `null` for a workbook whose file is on Google Drive.
+final workbookFileLocationProvider = Provider<String?>(
+  (ref) => ref.watch(workbookFileProvider).fileLocation,
+);
+
+final workbookDriveFileProvider = Provider<WorkbookDriveFile?>(
+  (ref) => ref.watch(workbookFileProvider).driveFile,
+);
 
 /// Whether every change of the workbook of this tab or window is written to
 /// its file too, as the catalog keeps it. Off until known.
