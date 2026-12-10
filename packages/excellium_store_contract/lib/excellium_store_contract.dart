@@ -397,7 +397,7 @@ void runStoreContractTests(
       test('une colonne neuve n\'a ni style ni catégories', () async {
         final saved = (await store.columns.getColumns(sheet.id)).single;
         expect(saved.style, CellStyle.none);
-        expect(saved.options, isEmpty);
+        expect(saved.categories, isEmpty);
         expect(saved.pillColors, isEmpty);
       });
 
@@ -405,7 +405,10 @@ void runStoreContractTests(
           'retirent', () async {
         await store.columns.updateColumn(
           column.copyWith(
-            options: ['À faire', 'Terminé'],
+            categories: const [
+              Category.identifiedByItsName('À faire'),
+              Category.identifiedByItsName('Terminé'),
+            ],
             pillColors: {'À faire': 0xFFFFD4CF, 'Terminé': 0xFF2E7D32},
           ),
         );
@@ -429,13 +432,17 @@ void runStoreContractTests(
           boolDisplay: BoolDisplay.toggle,
           percentDisplay: PercentDisplay.bar,
         );
+        const categories = [
+          Category(id: 'to-do', name: 'À faire'),
+          Category(id: 'done', name: 'Terminé'),
+        ];
         await store.columns.updateColumn(
-          column.copyWith(style: style, options: ['À faire', 'Terminé']),
+          column.copyWith(style: style, categories: categories),
         );
 
         final saved = (await store.columns.getColumns(sheet.id)).single;
         expect(saved.style, style);
-        expect(saved.options, ['À faire', 'Terminé']);
+        expect(saved.categories, categories);
       });
 
       test('toutes les propriétés du style sont relues', () async {

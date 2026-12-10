@@ -101,8 +101,11 @@ class TestWorkbook {
   /// The values of [columnName], from the first row down, as the user would
   /// type them.
   Future<List<String>> columnTexts(String columnName, [Sheet? sheet]) async {
-    final id = (await column(columnName, sheet)).id;
-    return [for (final row in await rows(sheet)) cellInputText(row[id])];
+    final shown = await column(columnName, sheet);
+    return [
+      for (final row in await rows(sheet))
+        cellInputText(row[shown.id], categories: shown.categories),
+    ];
   }
 
   AssistantTool tool(String name) =>
@@ -195,17 +198,27 @@ class TestWorkbook {
       await column('Responsable'),
       ReferenceConfig(targetSheetId: team.id),
     );
-    await service.reorderCategories(await column('Statut'), [
-      'À faire',
-      'En cours',
-      'Terminé',
-    ]);
-    await service.reorderCategories(await column('Étiquettes'), [
-      'Design',
-      'Urgent',
-      'Technique',
-      'Client',
-    ]);
+    // Known by their name, as the categories of a workbook made before they
+    // had an identifier: the tests cite them by it.
+    await store.columns.updateColumn(
+      (await column('Statut')).copyWith(
+        categories: const [
+          Category.identifiedByItsName('À faire'),
+          Category.identifiedByItsName('En cours'),
+          Category.identifiedByItsName('Terminé'),
+        ],
+      ),
+    );
+    await store.columns.updateColumn(
+      (await column('Étiquettes')).copyWith(
+        categories: const [
+          Category.identifiedByItsName('Design'),
+          Category.identifiedByItsName('Urgent'),
+          Category.identifiedByItsName('Technique'),
+          Category.identifiedByItsName('Client'),
+        ],
+      ),
+    );
     await service.setFormula(await column('Double'), 'Budget × 2');
 
     final taskColumns = await columns();

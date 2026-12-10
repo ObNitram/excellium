@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:drift/drift.dart';
 import 'package:excellium_core/excellium_core.dart';
 
@@ -40,10 +42,12 @@ class ColumnRecords extends Table {
   /// In JSON; `null` without a style.
   TextColumn get style => text().nullable()();
 
-  /// Defined categories, in JSON; `null` without any.
+  /// Defined categories (identifier and name of each), in JSON; `null` without
+  /// any.
   TextColumn get options => text().nullable()();
 
-  /// In JSON (category or row id → 32-bit ARGB); `null` without any.
+  /// In JSON (category identifier or row id → 32-bit ARGB); `null` without
+  /// any.
   TextColumn get pillColors => text().nullable()();
 
   /// `null` without a formula, or if it is not a Formula column.
@@ -219,8 +223,11 @@ class ExcelliumDatabase extends _$ExcelliumDatabase {
   /// Version 10: colors of the pills of the columns.
   ///
   /// Version 11: the default view of each sheet.
+  ///
+  /// Version 12: a category has an identifier, which cells, filters and pill
+  /// colors cite instead of its name.
   @override
-  int get schemaVersion => 11;
+  int get schemaVersion => 12;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -279,6 +286,9 @@ class ExcelliumDatabase extends _$ExcelliumDatabase {
       if (from >= 2 && from < 11) {
         await m.addColumn(viewRecords, viewRecords.isDefault);
       }
+      if (from < 12) {
+        await _giveCategoriesTheirNameAsIdentifier();
+      }
     },
     beforeOpen: (details) async {
       // Without this line, SQLite ignores cascading deletions.
@@ -304,15 +314,61 @@ class ExcelliumDatabase extends _$ExcelliumDatabase {
         'WHERE cells.column_id = ? ORDER BY "rows".position',
         variables: [Variable.withString(id)],
       ).get();
-      final known = decodeOptions(column.readNullable<String>('options'));
-      final categories = withCategoriesOf(known, [
-        for (final cell in cells) decodeCellValue(cell.read<String>('value')),
-      ]);
-      if (categories.length == known.length) continue;
+      final known = _categoryNamesUntilVersion11(
+        column.readNullable<String>('options'),
+      );
+      if (known == null) continue;
+      final names = {...known};
+      for (final cell in cells) {
+        // Cells held the names of their categories then.
+        if (decodeCellValue(cell.read<String>('value')) case CategoryValue(
+          categoryIds: final held,
+        )) {
+          names.addAll([
+            for (final name in held)
+              if (name.trim().isNotEmpty) name.trim(),
+          ]);
+        }
+      }
+      if (names.length == known.length) continue;
       await customStatement('UPDATE "columns" SET options = ? WHERE id = ?', [
-        encodeOptions(categories),
+        jsonEncode(names.toList()),
         id,
       ]);
+    }
+  }
+
+  /// Until version 12, a column listed the names of its categories, and
+  /// cells, filters and pill colors cited a category by its name. Each
+  /// category takes its name as its identifier: what cites it stays as it is.
+  Future<void> _giveCategoriesTheirNameAsIdentifier() async {
+    final columns = await customSelect(
+      'SELECT id, options FROM "columns" WHERE options IS NOT NULL',
+    ).get();
+    for (final column in columns) {
+      final names = _categoryNamesUntilVersion11(
+        column.read<String>('options'),
+      );
+      if (names == null) continue;
+      await customStatement('UPDATE "columns" SET options = ? WHERE id = ?', [
+        jsonEncode([
+          for (final name in names) {'id': name, 'name': name},
+        ]),
+        column.read<String>('id'),
+      ]);
+    }
+  }
+
+  /// `null` when [options] are not a list of names: nothing to migrate from.
+  static List<String>? _categoryNamesUntilVersion11(String? options) {
+    if (options == null) return const [];
+    try {
+      final decoded = jsonDecode(options);
+      return decoded is List<Object?> && decoded.every((name) => name is String)
+          ? decoded.cast<String>()
+          : null;
+    } on FormatException {
+      return null;
     }
   }
 }

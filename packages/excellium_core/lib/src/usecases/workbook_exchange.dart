@@ -96,9 +96,7 @@ Future<void> writeWorkbook(
                 ),
           quantityUnit: column.quantityUnit,
           style: column.style,
-          // A file may hold categories that only its cells mention: they
-          // become categories of the column like the others.
-          options: withCategoriesOf(column.options, [
+          categories: withCategoriesOnlyValuesHold(column.categories, [
             for (final row in source.rows)
               if (row.cells[column.id] case final value?
                   when value.fits(column.type))

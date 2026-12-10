@@ -302,13 +302,44 @@ final class _RecordingColumns implements ColumnRepository {
       reference: restored((column) => column.reference),
       quantityUnit: restored((column) => column.quantityUnit),
       style: restored((column) => column.style),
-      options: restored((column) => column.options),
+      categories: _categoriesWithChangeUndone(
+        current.categories,
+        before: before.categories,
+        after: after.categories,
+      ),
       pillColors: restored((column) => column.pillColors),
       formula: restored((column) => column.formula),
       groupCalc: restored((column) => column.groupCalc),
       calcCells: restored((column) => column.calcCells),
       constraints: restored((column) => column.constraints),
     );
+  }
+
+  /// The categories of [before], in their order, then those defined since
+  /// [after]: a category defined later than the change that is undone has
+  /// cells that hold it, and must not go away with it. What happened since to
+  /// a category that the change left alone stays: deleted, it is not back;
+  /// renamed, it keeps its name.
+  static List<Category> _categoriesWithChangeUndone(
+    List<Category> current, {
+    required List<Category> before,
+    required List<Category> after,
+  }) {
+    if (_same(before, after)) return current;
+    final idsBefore = {for (final category in before) category.id};
+    final afterById = {for (final category in after) category.id: category};
+    final currentById = {for (final category in current) category.id: category};
+    return [
+      for (final category in before)
+        if (afterById[category.id] != category)
+          category
+        else
+          ?currentById[category.id],
+      for (final category in current)
+        if (!idsBefore.contains(category.id) &&
+            !afterById.containsKey(category.id))
+          category,
+    ];
   }
 
   @override

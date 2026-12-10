@@ -249,30 +249,54 @@ final class DurationValue extends CellValue {
 
 /// A single-category column holds exactly one.
 final class CategoryValue extends CellValue {
-  CategoryValue(Iterable<String> categories)
-    : categories = List.unmodifiable(categories);
+  CategoryValue(
+    Iterable<String> categoryIds, {
+    Iterable<String> namesOfNewCategories = const [],
+  }) : categoryIds = List.unmodifiable(categoryIds),
+       namesOfNewCategories = List.unmodifiable(namesOfNewCategories);
 
-  CategoryValue.single(String category)
-    : categories = List.unmodifiable([category]);
+  CategoryValue.single(String categoryId) : this([categoryId]);
 
-  final List<String> categories;
+  /// What an entry gives when it names categories its column does not define
+  /// yet.
+  CategoryValue.ofNewCategories(Iterable<String> names)
+    : this(const [], namesOfNewCategories: names);
+
+  /// See [Category.id]. One that its column does not define is that of a
+  /// deleted category, left in the cell: it counts for nothing.
+  final List<String> categoryIds;
+
+  /// The categories an entry names and its column does not define yet. Only a
+  /// value on its way to `WorkbookService` has some: writing it defines them,
+  /// and the stored value holds their identifiers, after [categoryIds].
+  final List<String> namesOfNewCategories;
 
   @override
   bool fits(ColumnType type) =>
       type == ColumnType.multiCategory ||
-      (type == ColumnType.singleCategory && categories.length == 1);
+      (type == ColumnType.singleCategory &&
+          categoryIds.length + namesOfNewCategories.length == 1);
 
   @override
   bool operator ==(Object other) =>
       other is CategoryValue &&
-      const ListEquality<String>().equals(other.categories, categories);
+      const ListEquality<String>().equals(other.categoryIds, categoryIds) &&
+      const ListEquality<String>().equals(
+        other.namesOfNewCategories,
+        namesOfNewCategories,
+      );
 
   @override
-  int get hashCode =>
-      Object.hash(CategoryValue, const ListEquality<String>().hash(categories));
+  int get hashCode => Object.hash(
+    CategoryValue,
+    const ListEquality<String>().hash(categoryIds),
+    const ListEquality<String>().hash(namesOfNewCategories),
+  );
 
   @override
-  String toString() => 'CategoryValue($categories)';
+  String toString() => namesOfNewCategories.isEmpty
+      ? 'CategoryValue($categoryIds)'
+      : 'CategoryValue($categoryIds, new: $namesOfNewCategories)';
 }
 
 final class BoolValue extends CellValue {

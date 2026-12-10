@@ -521,24 +521,25 @@ class _EditBarState extends ConsumerState<EditBar> {
   Widget _categories(SelectedCell cell, CellValue? value) {
     final service = ref.read(workbookServiceProvider);
     final column = cell.column;
-    final all = column.options;
-    final current = value is CategoryValue
-        ? value.categories
+    final all = column.categories;
+    final currentIds = value is CategoryValue
+        ? value.categoryIds
         : const <String>[];
 
     Future<void> add() async {
       final name = _categoryController.text.trim();
       if (name.isEmpty) return;
       _categoryController.clear();
-      if (current.contains(name)) return;
+      if (column.categoryNamesOf(value).contains(name)) return;
       await ref
           .read(pendingSavesProvider.notifier)
           .toggleCellCategory(cell.row, column, name);
     }
 
-    void move(String category, int index) {
-      final ordered = List<String>.of(all)..remove(category);
-      ordered.insert(index, category);
+    void move(String categoryId, int index) {
+      final ordered = [for (final category in all) category.id]
+        ..remove(categoryId);
+      ordered.insert(index, categoryId);
       service.reorderCategories(column, ordered);
     }
 
@@ -554,15 +555,16 @@ class _EditBarState extends ConsumerState<EditBar> {
           ),
         for (final category in all)
           _CategoryToggle(
-            key: Key('category-$category'),
+            key: Key('category-${category.name}'),
             column: column,
-            label: category,
+            category: category,
             categories: all,
-            selected: current.contains(category),
+            selected: currentIds.contains(category.id),
             onTap: () => ref
                 .read(pendingSavesProvider.notifier)
-                .toggleCellCategory(cell.row, column, category),
-            onRename: (name) => renameCategory(context, column, category, name),
+                .toggleCellCategory(cell.row, column, category.name),
+            onRename: (name) =>
+                renameCategory(context, column, category.id, name),
             onMove: move,
             onDelete: () => deleteCategory(context, column, category),
           ),
@@ -797,7 +799,7 @@ class _CategoryToggle extends StatefulWidget {
   const _CategoryToggle({
     super.key,
     required this.column,
-    required this.label,
+    required this.category,
     required this.categories,
     required this.selected,
     required this.onTap,
@@ -807,10 +809,10 @@ class _CategoryToggle extends StatefulWidget {
   });
 
   final ColumnDef column;
-  final String label;
+  final Category category;
 
   /// Every category of the column, in their order.
-  final List<String> categories;
+  final List<Category> categories;
   final bool selected;
   final VoidCallback onTap;
 
@@ -819,7 +821,7 @@ class _CategoryToggle extends StatefulWidget {
 
   /// Moves a category of the column to [index], where it takes the place of
   /// the category found there.
-  final void Function(String category, int index) onMove;
+  final void Function(String categoryId, int index) onMove;
 
   /// Removes the category from the column, not only from the cell.
   final VoidCallback onDelete;
@@ -838,11 +840,11 @@ class _CategoryToggleState extends State<_CategoryToggle> {
   /// shown.
   static const double _gap = 6;
 
-  int get _index => widget.categories.indexOf(widget.label);
+  int get _index => widget.categories.indexOf(widget.category);
 
   @override
   Widget build(BuildContext context) {
-    final label = widget.label;
+    final label = widget.category.name;
     if (_renaming) {
       return NameBox(
         name: label,
@@ -863,16 +865,19 @@ class _CategoryToggleState extends State<_CategoryToggle> {
     return DragTarget<CategoryDrag>(
       onWillAcceptWithDetails: (details) =>
           details.data.columnId == widget.column.id &&
-          details.data.category != label,
+          details.data.categoryId != widget.category.id,
       onAcceptWithDetails: (details) =>
-          widget.onMove(details.data.category, index),
+          widget.onMove(details.data.categoryId, index),
       builder: (context, candidates, _) {
         final dropped = candidates.firstOrNull;
         // The dropped pill takes the place of this one: it lands after it when
         // it comes from before it.
         final landsAfter =
             dropped != null &&
-            widget.categories.indexOf(dropped.category) < index;
+            widget.categories.indexWhere(
+                  (category) => category.id == dropped.categoryId,
+                ) <
+                index;
         return Stack(
           clipBehavior: Clip.none,
           children: [
@@ -889,7 +894,7 @@ class _CategoryToggleState extends State<_CategoryToggle> {
               ),
             ),
             Draggable<CategoryDrag>(
-              data: CategoryDrag(widget.column.id, label),
+              data: CategoryDrag(widget.column.id, widget.category.id),
               feedback: Material(
                 elevation: 4,
                 borderRadius: BorderRadius.circular(_radius),
@@ -919,7 +924,7 @@ class _CategoryToggleState extends State<_CategoryToggle> {
   /// The [floating] pill follows the pointer during a drag.
   Widget _pill({required bool floating}) {
     final selected = widget.selected;
-    final pillColor = widget.column.pillColors[widget.label];
+    final pillColor = widget.column.pillColors[widget.category.id];
     final background = pillColor != null
         ? Color(pillColor)
         : (selected ? AppColors.accentTint : AppColors.surface);
@@ -937,7 +942,7 @@ class _CategoryToggleState extends State<_CategoryToggle> {
             const SizedBox(width: 6),
           ],
           Text(
-            widget.label,
+            widget.category.name,
             style: TextStyle(
               fontSize: 13,
               color: color,
@@ -971,7 +976,7 @@ class _CategoryToggleState extends State<_CategoryToggle> {
   }
 
   Widget _menuPanel(BuildContext context, VoidCallback close) {
-    final label = widget.label;
+    final id = widget.category.id;
     final index = _index;
     final lastIndex = widget.categories.length - 1;
     VoidCallback closingFirst(VoidCallback action) => () {
@@ -987,19 +992,19 @@ class _CategoryToggleState extends State<_CategoryToggle> {
           label: 'Renommer',
           onTap: closingFirst(() => setState(() => _renaming = true)),
         ),
-        PillColorItem(column: widget.column, pillKey: label, closeMenu: close),
+        PillColorItem(column: widget.column, pillKey: id, closeMenu: close),
         PanelItem(
           icon: AppIcons.moveLeft,
           label: 'Déplacer vers la gauche',
           onTap: index > 0
-              ? closingFirst(() => widget.onMove(label, index - 1))
+              ? closingFirst(() => widget.onMove(id, index - 1))
               : null,
         ),
         PanelItem(
           icon: AppIcons.moveRight,
           label: 'Déplacer vers la droite',
           onTap: index < lastIndex
-              ? closingFirst(() => widget.onMove(label, index + 1))
+              ? closingFirst(() => widget.onMove(id, index + 1))
               : null,
         ),
         const PanelDivider(),

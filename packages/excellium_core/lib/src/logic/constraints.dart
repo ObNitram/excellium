@@ -7,6 +7,7 @@ import '../model/column_constraints.dart';
 import '../model/ids.dart';
 import '../model/row.dart';
 import '../ports/formula.dart';
+import 'categories.dart';
 import 'cell_input.dart';
 import 'formulas.dart';
 
@@ -312,7 +313,11 @@ List<ConstraintViolation> _violationsOfCell(
 }) {
   final constraints = column.constraints;
   final violations = <ConstraintViolation>[];
-  if (value == null) {
+  // A cell that only holds what a deleted category left shows nothing.
+  final holdsNothing =
+      value == null ||
+      value is CategoryValue && column.categoryNamesOf(value).isEmpty;
+  if (holdsNothing) {
     // A row without any value is not filled in yet.
     if (constraints.notEmpty case final severity? when !row.isEmpty) {
       violations.add(

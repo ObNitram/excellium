@@ -67,6 +67,11 @@ class Workbook {
   Future<CellValue?> cell(int rowIndex, String columnName) async =>
       (await rows())[rowIndex][(await column(columnName)).id];
 
+  /// The categories of a cell, as its column names them.
+  Future<List<String>> categoryNamesAt(int rowIndex, String columnName) async =>
+      (await column(columnName))
+          .categoryNamesOf(await cell(rowIndex, columnName));
+
   Future<void> _seed() async {
     team = await service.createSheet(
       name: 'Équipe',
@@ -121,17 +126,27 @@ class Workbook {
       await column('Responsable'),
       ReferenceConfig(targetSheetId: team.id),
     );
-    await service.reorderCategories(await column('Statut'), [
-      'À faire',
-      'En cours',
-      'Terminé',
-    ]);
-    await service.reorderCategories(await column('Étiquettes'), [
-      'Design',
-      'Urgent',
-      'Technique',
-      'Client',
-    ]);
+    // Known by their name, as the categories of a workbook made before they
+    // had an identifier: the tests cite them by it.
+    await store.columns.updateColumn(
+      (await column('Statut')).copyWith(
+        categories: const [
+          Category.identifiedByItsName('À faire'),
+          Category.identifiedByItsName('En cours'),
+          Category.identifiedByItsName('Terminé'),
+        ],
+      ),
+    );
+    await store.columns.updateColumn(
+      (await column('Étiquettes')).copyWith(
+        categories: const [
+          Category.identifiedByItsName('Design'),
+          Category.identifiedByItsName('Urgent'),
+          Category.identifiedByItsName('Technique'),
+          Category.identifiedByItsName('Client'),
+        ],
+      ),
+    );
 
     final cols = await columns();
     final taskRows = await rows();

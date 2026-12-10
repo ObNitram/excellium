@@ -273,8 +273,8 @@ void main() {
       expect(shownChoices(tester), ['Ajouter « Bloqué »']);
       await pressEnter(tester);
 
-      expect(await book.cell(1, 'Statut'), CategoryValue.single('Bloqué'));
-      expect((await book.column('Statut')).options, contains('Bloqué'));
+      expect(await book.categoryNamesAt(1, 'Statut'), ['Bloqué']);
+      expect((await book.column('Statut')).categoryNames, contains('Bloqué'));
       expect(inCell('C2', 'Bloqué'), findsOne);
     }, variant: desktop);
 

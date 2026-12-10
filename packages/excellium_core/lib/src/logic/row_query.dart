@@ -5,6 +5,7 @@ import '../model/column.dart';
 import '../model/ids.dart';
 import '../model/query.dart';
 import '../model/row.dart';
+import 'categories.dart';
 
 typedef ReferenceLabel = String Function(RowId rowId);
 
@@ -53,12 +54,14 @@ List<SheetRow> applyRowQuery(
 
   final withKey = <(SheetRow, Comparable<Object>)>[];
   final withoutKey = <SheetRow>[];
+  final categoriesById = sortColumn.categoriesById;
   for (final row in result) {
     final key = _sortKey(
       valueOf(row, sortColumn),
       sortColumn,
       row,
       referenceLabel,
+      categoriesById,
     );
     if (key == null) {
       withoutKey.add(row);
@@ -101,9 +104,9 @@ bool _matches(CellValue? value, ColumnDef column, FilterSpec filter) {
       return (min == null || value.duration >= min) &&
           (max == null || value.duration <= max);
 
-    case CategoryAnyOf(:final categories):
+    case CategoryAnyOf(:final categoryIds):
       return value is CategoryValue &&
-          value.categories.any(categories.contains);
+          value.categoryIds.any(categoryIds.contains);
 
     case BoolIs(value: final expected):
       final actual = value is BoolValue && value.value;
@@ -121,6 +124,7 @@ Comparable<Object>? _sortKey(
   ColumnDef column,
   SheetRow row,
   ReferenceLabel? referenceLabel,
+  Map<String, Category> categoriesById,
 ) {
   // An unchecked box is a real value on a row that has data: it must not be
   // sent to the end with the empty cells.
@@ -135,7 +139,11 @@ Comparable<Object>? _sortKey(
     DateValue(:final date) => date.millisecondsSinceEpoch,
     EventValue(:final start) => start.millisecondsSinceEpoch,
     DurationValue(:final duration) => duration.inMicroseconds,
-    CategoryValue(:final categories) => categories.join(', ').toLowerCase(),
+    // Only what a deleted category left: like an empty cell.
+    CategoryValue() => switch (categoryNamesAmong(categoriesById, value)) {
+      [] => null,
+      final names => names.join(', ').toLowerCase(),
+    },
     BoolValue(:final value) => value ? 1 : 0,
     ReferenceValue(:final rowIds) =>
       rowIds

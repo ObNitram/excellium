@@ -75,8 +75,8 @@ final class CalendarDrag {
 
 /// Dragged from a category of the edit bar.
 final class CategoryDrag {
-  const CategoryDrag(this.columnId, this.category);
+  const CategoryDrag(this.columnId, this.categoryId);
 
   final ColumnId columnId;
-  final String category;
+  final String categoryId;
 }

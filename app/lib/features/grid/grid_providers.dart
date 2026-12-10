@@ -165,6 +165,7 @@ class PendingSaves extends Notifier<List<PendingSave>> {
       column.type,
       text,
       quantityUnit: column.quantityUnit,
+      categories: column.categories,
     );
     if (input is! CellInputOk) {
       return ref.read(workbookServiceProvider).enterText(row, column, text);
@@ -189,13 +190,14 @@ class PendingSaves extends Notifier<List<PendingSave>> {
   Future<void> toggleCellCategory(
     SheetRow row,
     ColumnDef column,
-    String category,
+    String categoryName,
   ) {
-    final name = category.trim();
+    final name = categoryName.trim();
     if (name.isEmpty) return Future.value();
     final value = toggleCategory(
       row[column.id],
       name,
+      categories: column.categories,
       multiple: column.type == ColumnType.multiCategory,
     );
     return _reportingRefusal(

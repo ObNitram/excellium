@@ -191,7 +191,7 @@ void main() {
       ),
       hasLength(1),
     );
-    expect(raw.select('PRAGMA user_version').single.values.single, 11);
+    expect(raw.select('PRAGMA user_version').single.values.single, 12);
   });
 
   test('une base ouverte en dernier par une version plus récente de '
@@ -202,7 +202,7 @@ void main() {
     final file = File('${directory.path}/excellium.sqlite');
     sqlite3.open(file.path)
       ..execute(_schemaV8LoweredTo7)
-      ..execute('PRAGMA user_version = 12')
+      ..execute('PRAGMA user_version = 13')
       ..close();
 
     // Like the application, which opens its database in a background isolate.
@@ -211,15 +211,15 @@ void main() {
       store.open(),
       throwsA(
         isA<StoreFromNewerVersionException>()
-            .having((error) => error.storedVersion, 'storedVersion', 12)
-            .having((error) => error.supportedVersion, 'supportedVersion', 11),
+            .having((error) => error.storedVersion, 'storedVersion', 13)
+            .having((error) => error.supportedVersion, 'supportedVersion', 12),
       ),
     );
     await store.close();
 
     final raw = sqlite3.open(file.path);
     addTearDown(raw.close);
-    expect(raw.select('PRAGMA user_version').single.values.single, 12);
+    expect(raw.select('PRAGMA user_version').single.values.single, 13);
     expect(raw.select('SELECT id FROM "rows"'), hasLength(2));
   });
 
@@ -244,7 +244,7 @@ void main() {
       ),
       hasLength(1),
     );
-    expect(raw.select('PRAGMA user_version').single.values.single, 11);
+    expect(raw.select('PRAGMA user_version').single.values.single, 12);
   });
 
   test('une base en version 10 reçoit de quoi garder la vue par défaut de '
@@ -263,7 +263,7 @@ void main() {
     await store.views.setDefaultView(sheet.id, views.last.id);
     views = await store.views.getViews(sheet.id);
     expect(views.map((view) => view.isDefault), [false, true]);
-    expect(raw.select('PRAGMA user_version').single.values.single, 11);
+    expect(raw.select('PRAGMA user_version').single.values.single, 12);
   });
 
   test('une base en version 9 reçoit de quoi garder les couleurs des puces, '
@@ -274,7 +274,7 @@ void main() {
 
     final sheet = (await store.sheets.getSheets()).single;
     final column = (await store.columns.getColumns(sheet.id)).single;
-    expect(column.options, ['À faire']);
+    expect(column.categoryNames, ['À faire']);
     expect(column.pillColors, isEmpty);
     expect(
       (await store.rows.getRows(sheet.id)).single[column.id],
@@ -287,7 +287,7 @@ void main() {
     expect((await store.columns.getColumns(sheet.id)).single.pillColors, {
       'À faire': 0xFFFFD4CF,
     });
-    expect(raw.select('PRAGMA user_version').single.values.single, 11);
+    expect(raw.select('PRAGMA user_version').single.values.single, 12);
   });
 
   test('une base en version 6 reçoit de quoi garder l\'unité des colonnes '
@@ -317,7 +317,7 @@ void main() {
     final quantity = (await store.columns.getColumns(sheet.id)).single;
     expect(quantity.type, ColumnType.quantity);
     expect(quantity.quantityUnit, QuantityUnit.kilometer);
-    expect(raw.select('PRAGMA user_version').single.values.single, 11);
+    expect(raw.select('PRAGMA user_version').single.values.single, 12);
   });
 
   test('une base en version 5 reçoit de quoi garder le choix de '
@@ -339,7 +339,7 @@ void main() {
     const choice = AssistantChoice(modelId: 'claude-opus-5-5', effort: 'high');
     await store.assistantChoice.saveChoice(choice);
     expect(await store.assistantChoice.getChoice(), choice);
-    expect(raw.select('PRAGMA user_version').single.values.single, 11);
+    expect(raw.select('PRAGMA user_version').single.values.single, 12);
   });
 
   test('une base en version 4 déclare sur chaque colonne les catégories que '
@@ -350,9 +350,9 @@ void main() {
 
     final sheet = (await store.sheets.getSheets()).single;
     final columns = await store.columns.getColumns(sheet.id);
-    expect(columns[0].options, ['À faire', 'Bloqué', 'Terminé']);
-    expect(columns[1].options, ['Design', 'Urgent', 'Client']);
-    expect(columns[2].options, isEmpty);
+    expect(columns[0].categoryNames, ['À faire', 'Bloqué', 'Terminé']);
+    expect(columns[1].categoryNames, ['Design', 'Urgent', 'Client']);
+    expect(columns[2].categoryNames, isEmpty);
 
     // Nothing else moved.
     final rows = await store.rows.getRows(sheet.id);
@@ -364,7 +364,7 @@ void main() {
       (await store.assistantConversations.getConversations()).single.title,
       'Titre',
     );
-    expect(raw.select('PRAGMA user_version').single.values.single, 11);
+    expect(raw.select('PRAGMA user_version').single.values.single, 12);
   });
 
   test('une base en version 3 reçoit de quoi garder les conversations, sans '
@@ -415,7 +415,7 @@ void main() {
 
       expect(column.name, 'Statut');
       expect(column.style, const CellStyle(bold: true));
-      expect(column.options, ['À faire', 'Terminé']);
+      expect(column.categoryNames, ['À faire', 'Terminé']);
       expect(row.height, 44);
       expect(row[column.id], CategoryValue.single('Terminé'));
       expect(view.spec.layout, ViewLayout.kanban(column.id));
@@ -471,7 +471,7 @@ void main() {
       expect(row[column.id], const NumberValue(1234.5));
 
       expect(column.style, CellStyle.none);
-      expect(column.options, isEmpty);
+      expect(column.categoryNames, isEmpty);
       expect(row.height, isNull);
       expect(row.styles, isEmpty);
       expect(await store.views.getViews(sheet.id), isEmpty);

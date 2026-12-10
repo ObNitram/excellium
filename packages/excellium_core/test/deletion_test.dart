@@ -54,7 +54,14 @@ void main() {
         searchColumnIds: [teamColumns[0].id, teamColumns[1].id],
       ),
     );
-    await service.reorderCategories(cols[1], ['À faire', 'Terminé']);
+    await store.columns.updateColumn(
+      (await columns(tasks))[1].copyWith(
+        categories: const [
+          Category.identifiedByItsName('À faire'),
+          Category.identifiedByItsName('Terminé'),
+        ],
+      ),
+    );
     final taskRows = await rows(tasks);
     await store.rows.setCell(
       taskRows[0].id,
@@ -391,7 +398,7 @@ void main() {
         expect(await service.addCategory(status, ' En recette '), isTrue);
 
         final after = (await columns(tasks))[1];
-        expect(after.options, ['À faire', 'Terminé', 'En recette']);
+        expect(after.categoryNames, ['À faire', 'Terminé', 'En recette']);
       },
     );
 
@@ -400,7 +407,7 @@ void main() {
 
       expect(await service.addCategory(status, '  '), isFalse);
       expect(await service.addCategory(status, 'Terminé'), isFalse);
-      expect((await columns(tasks))[1].options, ['À faire', 'Terminé']);
+      expect((await columns(tasks))[1].categoryNames, ['À faire', 'Terminé']);
     });
   });
 }

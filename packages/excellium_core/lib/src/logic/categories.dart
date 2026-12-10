@@ -1,49 +1,132 @@
-import '../model/cell_value.dart';
+import 'package:collection/collection.dart';
 
-/// [categories] followed by those of [values] that are not among them yet, in
-/// the order they come.
-///
-/// A category is always one of those of its column
-/// ([ColumnDef.options]): this is the list a column must hold once it is given
-/// these values.
-List<String> withCategoriesOf(
-  List<String> categories,
+import '../model/cell_value.dart';
+import '../model/column.dart';
+
+extension CategoriesOfACell on ColumnDef {
+  /// The categories [value] holds among those of this column, in the order of
+  /// the value. The identifier a deleted category left in the cell is passed
+  /// over.
+  List<Category> categoriesOf(CellValue? value) => value is! CategoryValue
+      ? const []
+      : [for (final id in value.categoryIds) ?categoryOfId(id)];
+
+  /// The names of [categoriesOf], then of the categories [value] names without
+  /// this column defining them yet.
+  List<String> categoryNamesOf(CellValue? value) => value is! CategoryValue
+      ? const []
+      : [
+          for (final id in value.categoryIds) ?categoryOfId(id)?.name,
+          ...value.namesOfNewCategories,
+        ];
+}
+
+/// [CategoriesOfACell.categoryNamesOf] for the cells of a whole column:
+/// [categoriesById] is [ColumnDef.categoriesById], built once.
+List<String> categoryNamesAmong(
+  Map<String, Category> categoriesById,
+  CellValue? value,
+) => value is! CategoryValue
+    ? const []
+    : [
+        for (final id in value.categoryIds) ?categoriesById[id]?.name,
+        ...value.namesOfNewCategories,
+      ];
+
+/// Holds the categories of [names] that [categories] define, and names the
+/// others as new ones. `null` without any name.
+CategoryValue? categoryValueNaming(
+  Iterable<String> names,
+  List<Category> categories,
+) {
+  final idsByName = {
+    for (final category in categories) category.name: category.id,
+  };
+  final ids = <String>{};
+  final newNames = <String>{};
+  for (final name in names) {
+    final trimmed = name.trim();
+    if (trimmed.isEmpty) continue;
+    final id = idsByName[trimmed];
+    id == null ? newNames.add(trimmed) : ids.add(id);
+  }
+  return ids.isEmpty && newNames.isEmpty
+      ? null
+      : CategoryValue(ids, namesOfNewCategories: newNames);
+}
+
+/// [value] once its column defines the categories it names: it holds them by
+/// the identifier [idsByName] gives them, after those it already held. `null`
+/// when it is left with none.
+CellValue? withNewCategoriesHeldByIdentifier(
+  CellValue? value,
+  Map<String, String> idsByName,
+) {
+  if (value is! CategoryValue || value.namesOfNewCategories.isEmpty) {
+    return value;
+  }
+  final ids = {
+    ...value.categoryIds,
+    for (final name in value.namesOfNewCategories) ?idsByName[name.trim()],
+  };
+  return ids.isEmpty ? null : CategoryValue(ids);
+}
+
+/// [categories] followed by one for each identifier that only [values] hold,
+/// named after it, in the order they come: a file written by hand, or before
+/// categories had an identifier, may cite categories its column does not list.
+List<Category> withCategoriesOnlyValuesHold(
+  List<Category> categories,
   Iterable<CellValue?> values,
 ) {
-  final result = <String>[];
-  final seen = <String>{};
-  void add(String category) {
-    final trimmed = category.trim();
-    if (trimmed.isNotEmpty && seen.add(trimmed)) result.add(trimmed);
-  }
-
-  categories.forEach(add);
+  final result = [...categories];
+  final known = {for (final category in categories) category.id};
   for (final value in values) {
-    if (value is CategoryValue) value.categories.forEach(add);
+    if (value is! CategoryValue) continue;
+    for (final id in value.categoryIds) {
+      if (id.trim().isNotEmpty && known.add(id)) {
+        result.add(Category.identifiedByItsName(id));
+      }
+    }
   }
   return result;
 }
 
+/// [current] with the category named [name] picked, or no longer if it was.
 /// In a single-category column, picking another category replaces the previous
-/// one, and picking the same one again empties the cell.
+/// one. A category [categories] do not define is named as a new one. What a
+/// deleted category left in [current] goes away.
 CellValue? toggleCategory(
   CellValue? current,
-  String category, {
+  String name, {
+  required List<Category> categories,
   required bool multiple,
 }) {
-  final existing = current is CategoryValue
-      ? current.categories
-      : const <String>[];
+  final id = categories
+      .firstWhereOrNull((category) => category.name == name)
+      ?.id;
+  final definedIds = {for (final category in categories) category.id};
+  final ids = [
+    if (current is CategoryValue)
+      for (final held in current.categoryIds)
+        if (definedIds.contains(held)) held,
+  ];
+  final newNames = [
+    if (current is CategoryValue) ...current.namesOfNewCategories,
+  ];
+  final wasPicked = id == null ? newNames.contains(name) : ids.contains(id);
   if (!multiple) {
-    return existing.length == 1 && existing.single == category
-        ? null
-        : CategoryValue.single(category);
+    if (wasPicked) return null;
+    return id == null
+        ? CategoryValue.ofNewCategories([name])
+        : CategoryValue.single(id);
   }
-  final next = existing.contains(category)
-      ? [
-          for (final c in existing)
-            if (c != category) c,
-        ]
-      : [...existing, category];
-  return next.isEmpty ? null : CategoryValue(next);
+  if (id == null) {
+    wasPicked ? newNames.remove(name) : newNames.add(name);
+  } else {
+    wasPicked ? ids.remove(id) : ids.add(id);
+  }
+  return ids.isEmpty && newNames.isEmpty
+      ? null
+      : CategoryValue(ids, namesOfNewCategories: newNames);
 }

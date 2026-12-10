@@ -2,6 +2,7 @@ import 'package:excellium_core/excellium_core.dart';
 
 import '../assistant_tool.dart';
 import '../workbook_tool_context.dart';
+import 'category_columns.dart';
 import 'column_types.dart';
 import 'sheet_reading.dart';
 
@@ -27,7 +28,10 @@ Map<String, Object?> viewToJson(ViewSpec view, SheetReading sheet) {
     'filters': [
       for (final MapEntry(key: columnId, value: filter)
           in view.query.activeFilters.entries)
-        {'column_id': columnId.value, ..._criterionToJson(filter, sheet)},
+        {
+          'column_id': columnId.value,
+          ..._criterionToJson(filter, sheet, columnId),
+        },
     ],
     'group_by_column_id': view.groupBy?.value,
     'hidden_column_ids': [
@@ -53,23 +57,33 @@ Future<Map<String, Object?>> describeViewOf(
   };
 }
 
-Map<String, Object?> _criterionToJson(FilterSpec filter, SheetReading sheet) =>
-    switch (filter) {
-      TextContains(:final query) => {'contains': query},
-      NumberRange(:final min, :final max) => {'min': ?min, 'max': ?max},
-      DateRange(:final from, :final to) => {'min': ?from?.iso, 'max': ?to?.iso},
-      DurationRange(:final min, :final max) => {
-        'min': ?_durationText(min),
-        'max': ?_durationText(max),
-      },
-      CategoryAnyOf(:final categories) => {'any_of': categories.toList()},
-      BoolIs(:final value) => {'checked': value},
-      ReferenceAnyOf(:final rowIds) => {
-        'linked_rows': [
-          for (final rowId in rowIds) ?sheet.linkedRows[rowId]?.rowNumber,
-        ],
-      },
-    };
+Map<String, Object?> _criterionToJson(
+  FilterSpec filter,
+  SheetReading sheet,
+  ColumnId columnId,
+) => switch (filter) {
+  TextContains(:final query) => {'contains': query},
+  NumberRange(:final min, :final max) => {'min': ?min, 'max': ?max},
+  DateRange(:final from, :final to) => {'min': ?from?.iso, 'max': ?to?.iso},
+  DurationRange(:final min, :final max) => {
+    'min': ?_durationText(min),
+    'max': ?_durationText(max),
+  },
+  CategoryAnyOf(:final categoryIds) => {
+    'any_of': [
+      for (final column in sheet.columns)
+        if (column.id == columnId)
+          for (final category in column.categories)
+            if (categoryIds.contains(category.id)) category.name,
+    ],
+  },
+  BoolIs(:final value) => {'checked': value},
+  ReferenceAnyOf(:final rowIds) => {
+    'linked_rows': [
+      for (final rowId in rowIds) ?sheet.linkedRows[rowId]?.rowNumber,
+    ],
+  },
+};
 
 String? _durationText(Duration? duration) =>
     duration == null ? null : cellInputText(DurationValue(duration));
@@ -159,7 +173,10 @@ FilterSpec? filterFromInput(
     case ColumnType.singleCategory:
     case ColumnType.multiCategory:
       accept({'any_of'}, '"any_of"');
-      return CategoryAnyOf(input.strings('any_of'));
+      return CategoryAnyOf([
+        for (final name in input.strings('any_of'))
+          existingCategoryOf(column, name).id,
+      ]);
 
     case ColumnType.boolean:
       accept({'checked'}, '"checked"');

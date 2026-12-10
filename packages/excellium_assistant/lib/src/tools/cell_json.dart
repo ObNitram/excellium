@@ -35,9 +35,14 @@ const String cellValuesWrittenFormat =
     'cell), and null to leave a cell empty. Formula cells are computed and '
     'cannot be set.';
 
-/// [type] tells a single category from a list of one. A reference has no JSON
-/// form of its own: see `read_rows`.
-Object? cellValueToJson(CellValue? value, ColumnType type) => switch (value) {
+/// [type] tells a single category from a list of one, and [categories], those
+/// of the column, name the ones a cell holds. A reference has no JSON form of
+/// its own: see `read_rows`.
+Object? cellValueToJson(
+  CellValue? value,
+  ColumnType type, {
+  List<Category> categories = const [],
+}) => switch (value) {
   null => null,
   TextValue(:final text) => text,
   NumberValue(:final number) =>
@@ -47,8 +52,12 @@ Object? cellValueToJson(CellValue? value, ColumnType type) => switch (value) {
   DateValue() => value.iso,
   EventValue() => value.iso,
   DurationValue() => cellInputText(value),
-  CategoryValue(:final categories) =>
-    type == ColumnType.multiCategory ? categories : categories.first,
+  CategoryValue() => switch (categoryNamesAmong({
+    for (final category in categories) category.id: category,
+  }, value)) {
+    final names when type == ColumnType.multiCategory => names,
+    final names => names.firstOrNull,
+  },
   BoolValue(:final value) => value,
   ReferenceValue() => null,
 };
@@ -83,24 +92,18 @@ CellValue? cellValueFromJson(
     case final bool checked when type == ColumnType.boolean:
       return BoolValue(checked);
     case final List<Object?> names when type == ColumnType.multiCategory:
-      final categories = <String>[];
-      for (final name in names) {
-        if (name is! String) {
-          throw ToolRejection(
-            'Column "${column.label}" takes a list of category names.',
-          );
-        }
-        final trimmed = name.trim();
-        if (trimmed.isNotEmpty && !categories.contains(trimmed)) {
-          categories.add(trimmed);
-        }
+      if (names.any((name) => name is! String)) {
+        throw ToolRejection(
+          'Column "${column.label}" takes a list of category names.',
+        );
       }
-      return categories.isEmpty ? null : CategoryValue(categories);
+      return categoryValueNaming(names.cast<String>(), column.categories);
     case String() || num() || bool():
       return switch (parseCellInput(
         type,
         json.toString(),
         quantityUnit: column.quantityUnit,
+        categories: column.categories,
       )) {
         CellInputOk(:final value) => value,
         CellInputRejected(:final error) => throw ToolRejection(
