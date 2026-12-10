@@ -577,15 +577,19 @@ final class _Rows implements RowRepository {
           )..where((t) => t.sheetId.equals(sheetId.value))).get())
             record.id: record.position,
         };
-        // Only the rows that change places are written: moving a row in a
-        // large sheet moves few others.
-        for (final (index, id) in orderedIds.indexed) {
-          final position = currentPositions[id.value];
-          if (position == null || position == index) continue;
-          await (_db.update(_db.rowRecords)
-                ..where((t) => t.id.equals(id.value)))
-              .write(RowRecordsCompanion(position: Value(index)));
-        }
+        // Only the rows that change places are written, and all at once: a
+        // row moved far in a large sheet moves every row in between.
+        await _db.batch((batch) {
+          for (final (index, id) in orderedIds.indexed) {
+            final position = currentPositions[id.value];
+            if (position == null || position == index) continue;
+            batch.update(
+              _db.rowRecords,
+              RowRecordsCompanion(position: Value(index)),
+              where: (t) => t.id.equals(id.value),
+            );
+          }
+        });
       });
     });
   }
