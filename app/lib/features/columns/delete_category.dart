@@ -11,7 +11,7 @@ import '../views/view_providers.dart';
 Future<void> deleteCategory(
   BuildContext context,
   ColumnDef column,
-  String category,
+  Category category,
 ) async {
   final container = ProviderScope.containerOf(context, listen: false);
   final service = container.read(workbookServiceProvider);
@@ -21,7 +21,9 @@ Future<void> deleteCategory(
   final holderCount = rows
       .where(
         (row) => switch (row[column.id]) {
-          CategoryValue(:final categories) => categories.contains(category),
+          CategoryValue(:final categoryIds) => categoryIds.contains(
+            category.id,
+          ),
           _ => false,
         },
       )
@@ -43,13 +45,13 @@ Future<void> deleteCategory(
   };
   final confirmed = await confirmDelete(
     context,
-    title: 'Supprimer la catégorie « $category » ?',
+    title: 'Supprimer la catégorie « ${category.name} » ?',
     message: '$whatBecomesOfTheRows Ctrl+Z annule la suppression.',
   );
   if (!confirmed) return;
-  if (await service.deleteCategory(column, category)) {
+  if (await service.deleteCategory(column, category.id)) {
     container
         .read(viewSpecProvider(column.sheetId).notifier)
-        .forgetCategory(column.id, category);
+        .forgetCategory(column.id, category.id);
   }
 }

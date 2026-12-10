@@ -119,7 +119,21 @@ void main() {
       ),
     );
 
-    final cols = await columns();
+    var cols = await columns();
+    await store.columns.updateColumn(
+      cols[5].copyWith(
+        categories: const [Category.identifiedByItsName('À faire')],
+      ),
+    );
+    await store.columns.updateColumn(
+      cols[6].copyWith(
+        categories: const [
+          Category(id: 'design', name: 'Design'),
+          Category(id: 'urgent', name: 'Urgent'),
+        ],
+      ),
+    );
+    cols = await columns();
     final rows = await store.rows.getRows(tasks.id);
     final values = <CellValue>[
       const TextValue('Maquette « v2 »\nà revoir'),
@@ -128,7 +142,7 @@ void main() {
       DateValue(2026, 12, 4),
       const DurationValue(Duration(hours: 6, minutes: 30)),
       CategoryValue.single('À faire'),
-      CategoryValue(['Design', 'Urgent']),
+      CategoryValue(['design', 'urgent']),
       const BoolValue(true),
       ReferenceValue([people[1].id, people[0].id]),
     ];
@@ -253,7 +267,7 @@ void main() {
 
       expect(jsonDecode(encodeWorkbookJson(content)), {
         'format': 'excellium',
-        'version': 1,
+        'version': 2,
         'sheets': [
           {
             'id': 's1',
@@ -393,7 +407,10 @@ void main() {
               position: 0,
               name: 'Statut',
               type: ColumnType.singleCategory,
-              options: ['À faire', 'Terminé'],
+              categories: [
+                Category.identifiedByItsName('À faire'),
+                Category.identifiedByItsName('Terminé'),
+              ],
               pillColors: {'À faire': 0xFFFFD4CF},
             ),
             ColumnDef(
@@ -1024,7 +1041,7 @@ void main() {
       expect(row.height, SheetRow.minHeight);
       expect((await store.views.getViews(sheet.id)).single.spec, ViewSpec.full);
       // A value that is not carried over brings no category either.
-      expect(columns[2].options, isEmpty);
+      expect(columns[2].categoryNames, isEmpty);
     });
 
     test('les catégories que seules des cellules citent deviennent des '
@@ -1041,7 +1058,7 @@ void main() {
                 sheetId: s1,
                 position: 0,
                 type: ColumnType.singleCategory,
-                options: ['Terminé'],
+                categories: [Category.identifiedByItsName('Terminé')],
               ),
               ColumnDef(
                 id: ColumnId('tags'),
@@ -1077,8 +1094,8 @@ void main() {
 
       final sheet = (await store.sheets.getSheets()).single;
       final columns = await store.columns.getColumns(sheet.id);
-      expect(columns[0].options, ['Terminé', 'Bloqué']);
-      expect(columns[1].options, ['Design', 'Urgent', 'Client']);
+      expect(columns[0].categoryNames, ['Terminé', 'Bloqué']);
+      expect(columns[1].categoryNames, ['Design', 'Urgent', 'Client']);
     });
 
     test('un classeur sans feuille est refusé, rien ne change', () async {

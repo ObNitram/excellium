@@ -408,7 +408,7 @@ void main() {
       tester.testTextInput.enterText('Bloqué');
       await tester.testTextInput.receiveAction(TextInputAction.done);
       await tester.pumpAndSettle();
-      expect(await book.cell(1, 'Statut'), CategoryValue.single('Bloqué'));
+      expect(await book.categoryNamesAt(1, 'Statut'), ['Bloqué']);
 
       await click(tester, cell('I2'));
       expect(editReference('Responsable:2'), findsOneWidget);
@@ -648,7 +648,7 @@ void main() {
         await tester.tap(find.widgetWithText(TextButton, 'Annuler'));
         await tester.pumpAndSettle();
 
-        expect((await book.column('Statut')).options, [
+        expect((await book.column('Statut')).categoryNames, [
           'À faire',
           'En cours',
           'Terminé',
@@ -681,10 +681,13 @@ void main() {
 
       expect(find.byKey(const Key('category-À faire')), findsNothing);
       expect(find.byKey(const Key('category-Terminé')), findsOneWidget);
-      expect((await book.column('Statut')).options, ['En cours', 'Terminé']);
-      expect(await book.cell(0, 'Statut'), CategoryValue.single('En cours'));
-      expect(await book.cell(1, 'Statut'), isNull);
-      expect(await book.cell(2, 'Statut'), isNull);
+      expect((await book.column('Statut')).categoryNames, [
+        'En cours',
+        'Terminé',
+      ]);
+      expect(await book.categoryNamesAt(0, 'Statut'), ['En cours']);
+      expect(await book.categoryNamesAt(1, 'Statut'), isEmpty);
+      expect(await book.categoryNamesAt(2, 'Statut'), isEmpty);
     });
 
     testWidgets('dans une colonne à catégories multiples, elle est retirée '
@@ -702,8 +705,8 @@ void main() {
       await confirm(tester);
 
       expect(find.byKey(const Key('category-Urgent')), findsNothing);
-      expect(await book.cell(0, 'Étiquettes'), CategoryValue(['Design']));
-      expect(await book.cell(1, 'Étiquettes'), CategoryValue(['Technique']));
+      expect(await book.categoryNamesAt(0, 'Étiquettes'), ['Design']);
+      expect(await book.categoryNamesAt(1, 'Étiquettes'), ['Technique']);
     });
 
     testWidgets('elle sort aussi du filtre de la vue en cours', (tester) async {
@@ -737,7 +740,7 @@ void main() {
     );
 
     Future<List<String>> statusCategories() async =>
-        (await book.column('Statut')).options;
+        (await book.column('Statut')).categoryNames;
 
     /// By a right click on the pill.
     Future<void> openMenuOf(WidgetTester tester, String category) async {
@@ -835,8 +838,8 @@ void main() {
       expect(pill('À faire'), findsNothing);
       expectPillsInOrder(tester, ['À trier', 'En cours', 'Terminé']);
       expect(await statusCategories(), ['À trier', 'En cours', 'Terminé']);
-      expect(await book.cell(1, 'Statut'), CategoryValue.single('À trier'));
-      expect(await book.cell(0, 'Statut'), CategoryValue.single('En cours'));
+      expect(await book.categoryNamesAt(1, 'Statut'), ['À trier']);
+      expect(await book.categoryNamesAt(0, 'Statut'), ['En cours']);
     });
 
     testWidgets('Échap abandonne : la catégorie garde son nom', (tester) async {
@@ -867,7 +870,7 @@ void main() {
       expect(await book.cell(2, 'Statut'), CategoryValue.single('Terminé'));
     });
 
-    testWidgets('le filtre de la vue en cours suit le nouveau nom', (
+    testWidgets('le filtre de la vue en cours la cite toujours', (
       tester,
     ) async {
       final container = await pumpApp(tester, book.store);
@@ -885,7 +888,7 @@ void main() {
 
       expect(
         container.read(viewSpecProvider(book.tasks.id)).query.filters[statusId],
-        CategoryAnyOf(['À trier', 'Terminé']),
+        CategoryAnyOf(['À faire', 'Terminé']),
       );
       // The row that held it is still shown.
       expect(cell('A2'), findsOneWidget);
@@ -902,12 +905,13 @@ void main() {
           .read(viewSpecProvider(book.tasks.id).notifier)
           .setGroupBy(status.id);
       await tester.pumpAndSettle();
-      RowGroup groupOf(String category) => container
+      // The categories of the test workbook are known by their first name.
+      RowGroup toDoGroup() => container
           .read(rowGroupsProvider(book.tasks.id))!
-          .firstWhere((group) => group.category == category);
+          .firstWhere((group) => group.categoryId == 'À faire');
       container
           .read(collapsedGroupsProvider.notifier)
-          .toggle(status, groupOf('À faire'));
+          .toggle(status, toDoGroup());
       await tester.pumpAndSettle();
       expect(cell('A2'), findsNothing);
       await tester.tap(cell('C1'));
@@ -915,8 +919,9 @@ void main() {
 
       await rename(tester, 'À faire', 'À trier');
 
+      expect(find.text('À trier'), findsWidgets);
       expect(container.read(collapsedGroupsProvider), {
-        CollapsedGroups.idOf(status, groupOf('À trier')),
+        CollapsedGroups.idOf(status, toDoGroup()),
       });
       expect(cell('A2'), findsNothing);
     });
@@ -1002,8 +1007,8 @@ void main() {
       await tester.tap(find.text('Ajouter'));
       await tester.pumpAndSettle();
 
-      expect(await book.cell(0, 'Statut'), CategoryValue.single('Bloqué'));
-      expect((await book.column('Statut')).options, contains('Bloqué'));
+      expect(await book.categoryNamesAt(0, 'Statut'), ['Bloqué']);
+      expect((await book.column('Statut')).categoryNames, contains('Bloqué'));
       expect(find.byKey(const Key('category-Bloqué')), findsOneWidget);
     },
   );

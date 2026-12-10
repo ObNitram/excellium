@@ -7,16 +7,17 @@ import 'cell_input.dart';
 /// The content of the first column, or "Ligne N" when it is empty.
 String rowLabel(SheetRow row, List<ColumnDef> columns) {
   final first = columns.isEmpty ? null : columns.first;
-  final text = first == null ? '' : plainText(row[first.id]);
+  final text = first == null ? '' : plainText(row[first.id], first);
   return text.isEmpty ? 'Ligne ${row.position + 1}' : text;
 }
 
-/// A reference has no text of its own: its label lives in the linked sheet.
-String plainText(CellValue? value) => switch (value) {
+/// [value] is a cell of [column], which names the categories it holds. A
+/// reference has no text of its own: its label lives in the linked sheet.
+String plainText(CellValue? value, ColumnDef column) => switch (value) {
   null => '',
   ReferenceValue() => '',
   BoolValue(:final value) => value ? 'Vrai' : 'Faux',
-  _ => cellInputText(value),
+  _ => cellInputText(value, categories: column.categories),
 };
 
 /// When [searchColumnIds] is empty or names no existing column, the search uses
@@ -29,17 +30,16 @@ List<SheetRow> searchRows(
   required String query,
   int limit = 8,
 }) {
-  final known = {for (final column in columns) column.id};
-  var searched = [
-    for (final id in searchColumnIds)
-      if (known.contains(id)) id,
-  ];
-  if (searched.isEmpty && columns.isNotEmpty) searched = [columns.first.id];
+  final known = {for (final column in columns) column.id: column};
+  var searched = [for (final id in searchColumnIds) ?known[id]];
+  if (searched.isEmpty && columns.isNotEmpty) searched = [columns.first];
 
   final needle = query.trim().toLowerCase();
   final result = <SheetRow>[];
   for (final row in rows) {
-    final texts = [for (final id in searched) plainText(row[id])];
+    final texts = [
+      for (final column in searched) plainText(row[column.id], column),
+    ];
     if (texts.every((text) => text.isEmpty)) continue;
     if (needle.isNotEmpty &&
         !texts.any((text) => text.toLowerCase().contains(needle))) {

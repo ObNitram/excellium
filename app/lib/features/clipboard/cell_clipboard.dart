@@ -334,6 +334,7 @@ class CellClipboard extends Notifier<PasteLeftOut?> {
           style.numberFormat == NumberDisplay.currency,
       quantityUnit: column.quantityUnit,
       durationDisplay: style.durationDisplay,
+      categories: column.categories,
       // The grid keeps a duration on one line with non-breaking spaces.
     ).replaceAll(' ', ' ');
   }

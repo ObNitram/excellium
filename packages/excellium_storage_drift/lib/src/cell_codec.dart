@@ -13,7 +13,7 @@ String encodeCellValue(CellValue value) => jsonEncode(switch (value) {
     't': 'duration',
     'v': duration.inMicroseconds,
   },
-  CategoryValue(:final categories) => {'t': 'category', 'v': categories},
+  CategoryValue(:final categoryIds) => {'t': 'category', 'v': categoryIds},
   BoolValue(:final value) => {'t': 'bool', 'v': value},
   ReferenceValue(:final rowIds) => {
     't': 'reference',
@@ -124,22 +124,29 @@ CellStyle decodeCellStyle(String? source) {
   );
 }
 
-String? encodeOptions(List<String> options) =>
-    options.isEmpty ? null : jsonEncode(options);
+String? encodeCategories(List<Category> categories) => categories.isEmpty
+    ? null
+    : jsonEncode([
+        for (final category in categories)
+          {'id': category.id, 'name': category.name},
+      ]);
 
-List<String> decodeOptions(String? source) {
+List<Category> decodeCategories(String? source) {
   if (source == null) return const [];
   try {
     final decoded = jsonDecode(source);
-    return decoded is List<Object?>
-        ? decoded.whereType<String>().toList()
-        : const [];
+    return [
+      if (decoded is List<Object?>)
+        for (final category in decoded)
+          if (category case {'id': final String id, 'name': final String name})
+            Category(id: id, name: name),
+    ];
   } on FormatException {
     return const [];
   }
 }
 
-/// Category or row id → 32-bit ARGB.
+/// Category identifier or row id → 32-bit ARGB.
 String? encodePillColors(Map<String, int> colors) =>
     colors.isEmpty ? null : jsonEncode(colors);
 
@@ -253,9 +260,9 @@ Map<String, Object?> _encodeFilter(FilterSpec filter) => switch (filter) {
     'min': min?.inMicroseconds,
     'max': max?.inMicroseconds,
   },
-  CategoryAnyOf(:final categories) => {
+  CategoryAnyOf(:final categoryIds) => {
     't': 'category',
-    'values': categories.toList(),
+    'values': categoryIds.toList(),
   },
   BoolIs(:final value) => {'t': 'bool', 'value': value},
   ReferenceAnyOf(:final rowIds) => {

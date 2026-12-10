@@ -184,6 +184,8 @@ double _roundedTo(double number, int decimals) => number.abs() >= 1e21
     to.type,
     sourceUnit: from.type == ColumnType.quantity ? from.quantityUnit : null,
     targetUnit: to.quantityUnit,
+    sourceCategories: from.categories,
+    targetCategories: to.categories,
   );
   return converted == null ? null : (value: converted);
 }

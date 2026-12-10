@@ -26,21 +26,13 @@ AssistantTool renameCategory(WorkbookToolContext context) => AssistantTool(
     if (newName.isEmpty) {
       throw const ToolRejection('The name of a category cannot be empty.');
     }
-    if (newName != category && column.options.contains(newName)) {
+    if (newName != category.name && column.categoryNamed(newName) != null) {
       throw ToolRejection(
         'Column "${column.label}" already has a category "$newName": two '
         'categories of a column cannot have the same name.',
       );
     }
-    if (await context.service.renameCategory(column, category, newName)) {
-      // The view the user looks at may filter on it.
-      context.showView(
-        column.sheetId,
-        context
-            .currentView(column.sheetId)
-            .withRenamedCategory(column.id, category, newName),
-      );
-    }
+    await context.service.renameCategory(column, category.id, newName);
     return categoriesOf(context, column);
   },
 );

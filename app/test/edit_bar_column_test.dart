@@ -336,7 +336,7 @@ void main() {
       final typing = editable(tester, cellField('A1'));
       expect(typing.focusNode.hasFocus, isTrue);
       expect(typing.controller.text, isEmpty);
-      expect(await book.cell(0, 'Tâche'), CategoryValue.single('Maquette'));
+      expect(await book.categoryNamesAt(0, 'Tâche'), ['Maquette']);
     }, variant: linux);
 
     testWidgets('ce qui est en train d\'être tapé est enregistré avant', (
@@ -346,7 +346,7 @@ void main() {
       await tester.enterText(barField(), 'Refonte');
       await click(tester, typeButton);
       await click(tester, inPanel('Catégorie unique'));
-      expect(await book.cell(0, 'Tâche'), CategoryValue.single('Refonte'));
+      expect(await book.categoryNamesAt(0, 'Tâche'), ['Refonte']);
     }, variant: linux);
 
     testWidgets('une saisie en cours que le nouveau type effacerait est '

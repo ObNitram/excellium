@@ -6,7 +6,7 @@ import 'category_columns.dart';
 import 'french.dart';
 
 AssistantTool deleteCategory(WorkbookToolContext context) {
-  Future<({ColumnDef column, String category})> categoryToDelete(
+  Future<({ColumnDef column, Category category})> categoryToDelete(
     ToolInput input,
   ) async {
     final column = await categoryColumn(context, input.string('column_id'));
@@ -37,7 +37,9 @@ AssistantTool deleteCategory(WorkbookToolContext context) {
       final holderCount = (await context.rows(column.sheetId))
           .where(
             (row) => switch (row[column.id]) {
-              CategoryValue(:final categories) => categories.contains(category),
+              CategoryValue(:final categoryIds) => categoryIds.contains(
+                category.id,
+              ),
               _ => false,
             },
           )
@@ -48,7 +50,7 @@ AssistantTool deleteCategory(WorkbookToolContext context) {
       );
       return ToolConfirmation(
         question:
-            'Supprimer la catégorie « $category » de la colonne '
+            'Supprimer la catégorie « ${category.name} » de la colonne '
             '« ${column.label} » ?',
         detail: '$whatBecomesOfTheRows Ctrl+Z annule la suppression.',
         confirmLabel: 'Supprimer',
@@ -56,18 +58,18 @@ AssistantTool deleteCategory(WorkbookToolContext context) {
     },
     run: (input) async {
       final (:column, :category) = await categoryToDelete(input);
-      if (await context.service.deleteCategory(column, category)) {
+      if (await context.service.deleteCategory(column, category.id)) {
         // The view the user looks at may filter on it.
         context.showView(
           column.sheetId,
           context
               .currentView(column.sheetId)
-              .withoutCategory(column.id, category),
+              .withoutCategory(column.id, category.id),
         );
       }
       return {
         ...await categoriesOf(context, column),
-        'deleted_category': category,
+        'deleted_category': category.name,
       };
     },
   );

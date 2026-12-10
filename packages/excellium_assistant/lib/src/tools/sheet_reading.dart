@@ -92,7 +92,7 @@ final class SheetReading {
             {'row': linkedRow.rowNumber, 'label': linkedRow.label},
       ];
     }
-    return cellValueToJson(value, column.type);
+    return cellValueToJson(value, column.type, categories: column.categories);
   }
 }
 

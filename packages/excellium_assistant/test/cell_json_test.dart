@@ -22,10 +22,25 @@ void main() {
 
     test('une catégorie unique est un texte, une multiple une liste, même '
         'd\'un seul élément', () {
-      final single = CategoryValue.single('Urgent');
+      final single = CategoryValue.single('urgent');
+      const categories = [Category(id: 'urgent', name: 'Urgent')];
 
-      expect(cellValueToJson(single, ColumnType.singleCategory), 'Urgent');
-      expect(cellValueToJson(single, ColumnType.multiCategory), ['Urgent']);
+      expect(
+        cellValueToJson(
+          single,
+          ColumnType.singleCategory,
+          categories: categories,
+        ),
+        'Urgent',
+      );
+      expect(
+        cellValueToJson(
+          single,
+          ColumnType.multiCategory,
+          categories: categories,
+        ),
+        ['Urgent'],
+      );
     });
 
     test('date, durée, booléen, texte et cellule vide', () {

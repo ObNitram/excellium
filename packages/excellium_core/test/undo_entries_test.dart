@@ -138,7 +138,9 @@ void main() {
         'l\'historique', () async {
       final column = (await columns())[0];
       await service.setPillColor(column, 'Rouge', null);
-      await service.reorderCategories(column, column.options);
+      await service.reorderCategories(column, [
+        for (final category in column.categories) category.id,
+      ]);
 
       expect(service.history.canUndo, isFalse);
     });
@@ -394,21 +396,22 @@ void main() {
       expect(await cellAt(1, 0), const TextValue('5'));
     });
 
-    test('une catégorie utilisée revient dans les catégories de sa '
+    test('une catégorie définie depuis reste dans celles de sa '
         'colonne', () async {
       await service.changeColumnType(
         (await columns())[0],
         ColumnType.singleCategory,
       );
       service.history.clear();
-      await write(0, 0, CategoryValue.single('Rouge'));
-      await write(1, 0, CategoryValue.single('Vert'));
+      await write(0, 0, CategoryValue.ofNewCategories(['Rouge']));
+      await write(1, 0, CategoryValue.ofNewCategories(['Vert']));
 
       await service.revert(done().first);
 
+      final column = (await columns())[0];
       expect(await cellAt(0, 0), isNull);
-      expect(await cellAt(1, 0), CategoryValue.single('Vert'));
-      expect((await columns())[0].options, ['Vert']);
+      expect(column.categoryNamesOf(await cellAt(1, 0)), ['Vert']);
+      expect(column.categoryNames, ['Vert']);
     });
 
     test('une référence perd les lignes qui n\'existent plus', () async {

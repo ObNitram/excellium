@@ -4,6 +4,7 @@ import '../model/ids.dart';
 import '../model/row.dart';
 import '../model/sheet.dart';
 import '../ports/formula.dart';
+import 'categories.dart';
 import 'cell_input.dart';
 import 'duration_text.dart';
 import 'formula_paths.dart';
@@ -510,27 +511,28 @@ final class SheetFormulas {
 
       case ColumnType.text:
       case ColumnType.singleCategory:
+        final categoriesById = column.categoriesById;
         return FormulaTexts([
           for (final row in rows)
             switch (row[id]) {
               TextValue(:final text) when text.isNotEmpty => text,
-              CategoryValue(:final categories) when categories.isNotEmpty =>
-                categories.first,
+              final CategoryValue value => categoryNamesAmong(
+                categoriesById,
+                value,
+              ).firstOrNull,
               _ => null,
             },
         ], name: column.label);
 
       case ColumnType.multiCategory:
+        final categoriesById = column.categoriesById;
+        final names = [
+          for (final row in rows) categoryNamesAmong(categoriesById, row[id]),
+        ];
         return FormulaLabels(
-          [for (final row in rows) row[id] != null],
+          [for (final held in names) held.isNotEmpty],
           name: column.label,
-          elements: [
-            for (final row in rows)
-              switch (row[id]) {
-                CategoryValue(:final categories) => categories,
-                _ => const <String>[],
-              },
-          ],
+          elements: names,
         );
 
       case ColumnType.reference:

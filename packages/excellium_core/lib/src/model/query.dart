@@ -121,22 +121,23 @@ final class DurationRange extends FilterSpec {
 
 /// For Category columns.
 final class CategoryAnyOf extends FilterSpec {
-  CategoryAnyOf(Iterable<String> categories)
-    : categories = Set.unmodifiable(categories);
+  CategoryAnyOf(Iterable<String> categoryIds)
+    : categoryIds = Set.unmodifiable(categoryIds);
 
-  final Set<String> categories;
+  /// See [Category.id].
+  final Set<String> categoryIds;
 
   @override
-  bool get isActive => categories.isNotEmpty;
+  bool get isActive => categoryIds.isNotEmpty;
 
   @override
   bool operator ==(Object other) =>
       other is CategoryAnyOf &&
-      const SetEquality<String>().equals(other.categories, categories);
+      const SetEquality<String>().equals(other.categoryIds, categoryIds);
 
   @override
   int get hashCode =>
-      Object.hash(CategoryAnyOf, const SetEquality<String>().hash(categories));
+      Object.hash(CategoryAnyOf, const SetEquality<String>().hash(categoryIds));
 }
 
 /// For Boolean columns. An empty cell counts as false.

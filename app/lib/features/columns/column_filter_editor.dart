@@ -144,22 +144,22 @@ class ColumnFilterEditor extends ConsumerWidget {
 
       case ColumnType.singleCategory:
       case ColumnType.multiCategory:
-        final all = column.options;
+        final all = column.categories;
         final picked = filter is CategoryAnyOf
-            ? filter.categories
+            ? filter.categoryIds
             : const <String>{};
         if (all.isEmpty) return const _Empty();
         return _List(
           children: [
             for (final category in all)
               _Check(
-                label: category,
-                checked: picked.contains(category),
+                label: category.name,
+                checked: picked.contains(category.id),
                 onChanged: (on) => set(
                   CategoryAnyOf(
                     on
-                        ? {...picked, category}
-                        : picked.where((c) => c != category),
+                        ? {...picked, category.id}
+                        : picked.where((id) => id != category.id),
                   ),
                 ),
               ),

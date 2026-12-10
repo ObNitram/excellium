@@ -200,7 +200,7 @@ final class _Columns implements ColumnRepository {
                 : decodeReferenceConfig(reference))
           : null,
       style: decodeCellStyle(record.style),
-      options: decodeOptions(record.options),
+      categories: decodeCategories(record.options),
       pillColors: decodePillColors(record.pillColors),
       formula: record.formula ?? '',
       groupCalc: record.groupCalc ?? '',
@@ -282,7 +282,7 @@ final class _Columns implements ColumnRepository {
         width: Value(column.width),
         reference: Value(_encodeReference(column)),
         style: Value(encodeCellStyle(column.style)),
-        options: Value(encodeOptions(column.options)),
+        options: Value(encodeCategories(column.categories)),
         pillColors: Value(encodePillColors(column.pillColors)),
         formula: Value(column.formula.isEmpty ? null : column.formula),
         groupCalc: Value(column.groupCalc.isEmpty ? null : column.groupCalc),

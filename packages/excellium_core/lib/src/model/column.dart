@@ -80,6 +80,37 @@ final class ReferenceConfig {
   );
 }
 
+/// One of the categories a Category column defines. The cells, the filters
+/// and the pill colors know it by [id]: renaming it writes the column alone.
+@immutable
+final class Category {
+  const Category({required this.id, required this.name});
+
+  /// Until categories had an identifier, cells held their name: a category
+  /// from then is known by it.
+  const Category.identifiedByItsName(String name) : this(id: name, name: name);
+
+  /// A new category never takes its name as its identifier: a deleted one
+  /// leaves its own in the cells, which would then hold the new one.
+  factory Category.withNewId(String name) => Category(id: newId(), name: name);
+
+  /// Unique within its column.
+  final String id;
+
+  /// Unique within its column, and never empty.
+  final String name;
+
+  @override
+  bool operator ==(Object other) =>
+      other is Category && other.id == id && other.name == name;
+
+  @override
+  int get hashCode => Object.hash(id, name);
+
+  @override
+  String toString() => 'Category($name, #$id)';
+}
+
 /// Named `ColumnDef` to avoid clashing with Flutter's `Column` widget.
 @immutable
 final class ColumnDef {
@@ -93,7 +124,7 @@ final class ColumnDef {
     this.reference,
     this.quantityUnit,
     this.style = CellStyle.none,
-    this.options = const [],
+    this.categories = const [],
     this.pillColors = const {},
     this.formula = '',
     this.groupCalc = '',
@@ -126,11 +157,11 @@ final class ColumnDef {
 
   /// Defined categories of a Category column, in the order chosen by the user,
   /// which is also the order of the kanban steps.
-  final List<String> options;
+  final List<Category> categories;
 
   /// The background of the pills that have their own, in 32-bit ARGB: by
-  /// category in a Category column, by id of the row of the linked sheet in a
-  /// Reference column. The others have the default one.
+  /// identifier of the category in a Category column, by id of the row of the
+  /// linked sheet in a Reference column. The others have the default one.
   final Map<String, int> pillColors;
 
   /// For example `Quantité × Prix`. Empty for types other than
@@ -151,6 +182,24 @@ final class ColumnDef {
 
   String get label => name.trim().isEmpty ? letter : name.trim();
 
+  List<String> get categoryNames => [
+    for (final category in categories) category.name,
+  ];
+
+  /// To name the categories of many cells without searching [categories] for
+  /// each of them.
+  Map<String, Category> get categoriesById => {
+    for (final category in categories) category.id: category,
+  };
+
+  /// `null` when this column no longer defines it: a deleted category leaves
+  /// its identifier in the cells that held it.
+  Category? categoryOfId(String id) =>
+      categories.firstWhereOrNull((category) => category.id == id);
+
+  Category? categoryNamed(String name) =>
+      categories.firstWhereOrNull((category) => category.name == name);
+
   ColumnDef copyWith({
     int? position,
     String? name,
@@ -160,7 +209,7 @@ final class ColumnDef {
     bool clearReference = false,
     QuantityUnit? quantityUnit,
     CellStyle? style,
-    List<String>? options,
+    List<Category>? categories,
     Map<String, int>? pillColors,
     String? formula,
     String? groupCalc,
@@ -176,7 +225,7 @@ final class ColumnDef {
     reference: clearReference ? null : (reference ?? this.reference),
     quantityUnit: quantityUnit ?? this.quantityUnit,
     style: style ?? this.style,
-    options: options ?? this.options,
+    categories: categories ?? this.categories,
     pillColors: pillColors ?? this.pillColors,
     formula: formula ?? this.formula,
     groupCalc: groupCalc ?? this.groupCalc,
@@ -200,7 +249,7 @@ final class ColumnDef {
       other.groupCalc == groupCalc &&
       other.constraints == constraints &&
       const MapEquality<int, String>().equals(other.calcCells, calcCells) &&
-      const ListEquality<String>().equals(other.options, options) &&
+      const ListEquality<Category>().equals(other.categories, categories) &&
       const MapEquality<String, int>().equals(other.pillColors, pillColors);
 
   @override
@@ -218,7 +267,7 @@ final class ColumnDef {
     groupCalc,
     constraints,
     const MapEquality<int, String>().hash(calcCells),
-    const ListEquality<String>().hash(options),
+    const ListEquality<Category>().hash(categories),
     const MapEquality<String, int>().hash(pillColors),
   );
 

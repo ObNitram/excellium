@@ -101,21 +101,21 @@ void main() {
     test('catégorie unique : tout le texte forme une seule catégorie', () {
       expect(
         ok(ColumnType.singleCategory, 'En cours, urgent'),
-        CategoryValue.single('En cours, urgent'),
+        CategoryValue.ofNewCategories(['En cours, urgent']),
       );
     });
 
     test('catégorie multiple : séparée par virgule ou point-virgule', () {
       expect(
         ok(ColumnType.multiCategory, 'Design, Urgent ; Client'),
-        CategoryValue(['Design', 'Urgent', 'Client']),
+        CategoryValue.ofNewCategories(['Design', 'Urgent', 'Client']),
       );
     });
 
     test('catégorie multiple : ignore les doublons et les entrées vides', () {
       expect(
         ok(ColumnType.multiCategory, 'Design,, Design ,Urgent'),
-        CategoryValue(['Design', 'Urgent']),
+        CategoryValue.ofNewCategories(['Design', 'Urgent']),
       );
       expect(ok(ColumnType.multiCategory, ' , ; '), isNull);
     });
@@ -152,13 +152,29 @@ void main() {
           ColumnType.duration,
           const DurationValue(Duration(hours: 6, minutes: 5)),
         ),
-        (ColumnType.singleCategory, CategoryValue.single('Terminé')),
-        (ColumnType.multiCategory, CategoryValue(['Technique', 'Client'])),
         (ColumnType.boolean, const BoolValue(true)),
         (ColumnType.boolean, const BoolValue(false)),
       ];
       for (final (type, value) in cases) {
         expect(ok(type, cellInputText(value)), value, reason: '$type $value');
+      }
+      // A category is typed by its name, which its column gives.
+      const categories = [
+        Category(id: 'done', name: 'Terminé'),
+        Category(id: 'tech', name: 'Technique'),
+        Category(id: 'client', name: 'Client'),
+      ];
+      final categoryCases = [
+        (ColumnType.singleCategory, CategoryValue.single('done')),
+        (ColumnType.multiCategory, CategoryValue(['tech', 'client'])),
+      ];
+      for (final (type, value) in categoryCases) {
+        final read = parseCellInput(
+          type,
+          cellInputText(value, categories: categories),
+          categories: categories,
+        );
+        expect((read as CellInputOk).value, value, reason: '$type $value');
       }
     });
 
@@ -212,7 +228,7 @@ void main() {
       );
       expect(
         convertCellValue(const TextValue('A, B'), ColumnType.multiCategory),
-        CategoryValue(['A', 'B']),
+        CategoryValue.ofNewCategories(['A', 'B']),
       );
     });
 
@@ -234,6 +250,10 @@ void main() {
           convertCellValue(
             CategoryValue(['Design', 'Urgent']),
             ColumnType.singleCategory,
+            sourceCategories: const [
+              Category.identifiedByItsName('Design'),
+              Category.identifiedByItsName('Urgent'),
+            ],
           ),
           CategoryValue.single('Design'),
         );

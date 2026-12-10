@@ -355,25 +355,25 @@ class _CellChoiceFieldState extends ConsumerState<CellChoiceField> {
     final pendingSaves = ref.read(pendingSavesProvider.notifier);
     final value = _row[_column.id];
     final current = value is CategoryValue
-        ? value.categories
+        ? value.categoryIds
         : const <String>[];
     final typed = _query.text.trim();
     final searched = normalizeFormulaName(typed);
     final canAdd =
         typed.isNotEmpty &&
-        !_column.options.any(
-          (category) => normalizeFormulaName(category) == searched,
+        !_column.categories.any(
+          (category) => normalizeFormulaName(category.name) == searched,
         );
     final choices = <_Choice>[
-      for (final category in _column.options)
-        if (normalizeFormulaName(category).contains(searched))
+      for (final category in _column.categories)
+        if (normalizeFormulaName(category.name).contains(searched))
           (
-            label: category,
-            pillColor: _column.pillColors[category],
-            checked: current.contains(category),
+            label: category.name,
+            pillColor: _column.pillColors[category.id],
+            checked: current.contains(category.id),
             addsCategory: false,
             save: () =>
-                pendingSaves.toggleCellCategory(_row, _column, category),
+                pendingSaves.toggleCellCategory(_row, _column, category.name),
           ),
       if (canAdd)
         (

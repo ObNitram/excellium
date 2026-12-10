@@ -48,6 +48,7 @@ String rowTitle(SheetRow row, ColumnDef? titleColumn) {
           row[titleColumn.id],
           titleColumn.type,
           quantityUnit: titleColumn.quantityUnit,
+          categories: titleColumn.categories,
         );
   return text.isEmpty ? 'Ligne ${row.position + 1}' : text;
 }

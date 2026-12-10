@@ -21,7 +21,7 @@ import 'constraints_json.dart';
 /// ```json
 /// {
 ///   "format": "excellium",
-///   "version": 1,
+///   "version": 2,
 ///   "sheets": [
 ///     {
 ///       "id": "…", "name": "Tâches",
@@ -38,11 +38,16 @@ import 'constraints_json.dart';
 /// workbook gets new ones.
 ///
 /// Independent of the storage engine, which has its own format.
+///
+/// Version 2: a category has an identifier, which cells, filters and pill
+/// colors cite, and a column lists its `categories` as
+/// `{"id": "…", "name": "…"}`. In version 1 they cited its name, and a column
+/// listed the names as its `options`.
 
 /// Without the leading dot.
 const workbookFileExtension = 'excellium';
 
-const workbookFileVersion = 1;
+const workbookFileVersion = 2;
 
 const _formatName = 'excellium';
 
@@ -152,12 +157,19 @@ Map<String, Object?> _encodeSheet(SheetContent content) {
       });
   List<MapEntry<ColumnId, V>> byColumn<V>(Map<ColumnId, V> map) =>
       ordered(map.entries, (entry) => entry.key);
+  final definedCategoryIds = {
+    for (final column in content.columns)
+      column.id: {for (final category in column.categories) category.id},
+  };
 
   return {
     'id': content.sheet.id.value,
     'name': content.sheet.name,
     'columns': [for (final column in content.columns) _encodeColumn(column)],
-    'rows': [for (final row in content.rows) _encodeRow(row, byColumn)],
+    'rows': [
+      for (final row in content.rows)
+        _encodeRow(row, byColumn, definedCategoryIds),
+    ],
     if (content.views.isNotEmpty)
       'views': [
         for (final view in content.views)
@@ -194,7 +206,11 @@ Map<String, Object?> _encodeColumn(ColumnDef column) => {
   // Kept by a column that is no longer a Quantity column, for the next time.
   if (column.quantityUnit case final unit?) 'unit': unit.name,
   if (!column.style.isEmpty) 'style': _encodeStyle(column.style),
-  if (column.options.isNotEmpty) 'options': column.options,
+  if (column.categories.isNotEmpty)
+    'categories': [
+      for (final category in column.categories)
+        {'id': category.id, 'name': category.name},
+    ],
   // Kept by a column that is no longer a Category or a Reference column, as
   // its categories are.
   if (column.pillColors.isNotEmpty) 'pillColors': column.pillColors,
@@ -208,10 +224,17 @@ Map<String, Object?> _encodeColumn(ColumnDef column) => {
     'constraints': columnConstraintsToJson(column.constraints),
 };
 
-Map<String, Object?> _encodeRow(SheetRow row, _ByColumn byColumn) {
+Map<String, Object?> _encodeRow(
+  SheetRow row,
+  _ByColumn byColumn,
+  Map<ColumnId, Set<String>> definedCategoryIds,
+) {
   final cells = {
     for (final entry in byColumn(row.cells))
-      entry.key.value: ?_encodeValue(entry.value),
+      entry.key.value: ?_encodeValue(
+        entry.value,
+        definedCategoryIds[entry.key] ?? const {},
+      ),
   };
   return {
     'id': row.id.value,
@@ -225,8 +248,13 @@ Map<String, Object?> _encodeRow(SheetRow row, _ByColumn byColumn) {
   };
 }
 
-/// `null` for a value that JSON cannot represent (an infinite number).
-Map<String, Object?>? _encodeValue(CellValue value) => switch (value) {
+/// `null` for a value that JSON cannot represent (an infinite number), and for
+/// a Category value that only holds what deleted categories left: the file
+/// does not carry the identifiers that [definedCategoryIds] lack.
+Map<String, Object?>? _encodeValue(
+  CellValue value,
+  Set<String> definedCategoryIds,
+) => switch (value) {
   TextValue(:final text) => {'type': 'text', 'value': text},
   NumberValue(:final number) =>
     number.isFinite ? {'type': 'number', 'value': number} : null,
@@ -236,7 +264,12 @@ Map<String, Object?>? _encodeValue(CellValue value) => switch (value) {
     'type': 'duration',
     'value': duration.inMicroseconds,
   },
-  CategoryValue(:final categories) => {'type': 'category', 'value': categories},
+  CategoryValue(:final categoryIds) => switch (categoryIds
+      .where(definedCategoryIds.contains)
+      .toList()) {
+    [] => null,
+    final defined => {'type': 'category', 'value': defined},
+  },
   BoolValue(:final value) => {'type': 'bool', 'value': value},
   ReferenceValue(:final rowIds) => {
     'type': 'reference',
@@ -300,9 +333,9 @@ Map<String, Object?> _encodeFilter(FilterSpec filter) => switch (filter) {
     if (min != null) 'min': min.inMicroseconds,
     if (max != null) 'max': max.inMicroseconds,
   },
-  CategoryAnyOf(:final categories) => {
+  CategoryAnyOf(:final categoryIds) => {
     'type': 'category',
-    'values': categories.toList(),
+    'values': categoryIds.toList(),
   },
   BoolIs(:final value) => {'type': 'bool', 'value': value},
   ReferenceAnyOf(:final rowIds) => {
@@ -384,7 +417,17 @@ ColumnDef? _decodeColumn(
     // An unknown unit is left out: the numbers stay, without a unit.
     quantityUnit: QuantityUnit.values.asNameMap()[map['unit']],
     style: _decodeStyle(map['style']),
-    options: _strings(map['options']).toList(),
+    categories: [
+      for (final category in _maps(map['categories']))
+        if ((category['id'], category['name']) case (
+          final String id,
+          final String name,
+        ))
+          Category(id: id, name: name),
+      // Version 1.
+      for (final name in _strings(map['options']))
+        Category.identifiedByItsName(name),
+    ],
     pillColors: {
       if (pillColors is Map<String, Object?>)
         for (final MapEntry(:key, :value) in pillColors.entries)
@@ -439,7 +482,7 @@ CellValue? _decodeValue(Object? source) {
     ),
     'category' => switch (_strings(value).toList()) {
       [] => null,
-      final categories => CategoryValue(categories),
+      final categoryIds => CategoryValue(categoryIds),
     },
     'bool' when value is bool => BoolValue(value),
     'reference' => switch (_strings(value).toList()) {

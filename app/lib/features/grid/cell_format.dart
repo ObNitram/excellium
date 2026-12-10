@@ -9,6 +9,7 @@ String formatCell(
   bool currency = false,
   QuantityUnit? quantityUnit,
   DurationDisplay durationDisplay = DurationDisplay.automatic,
+  List<Category> categories = const [],
 }) => switch (value) {
   null => '',
   TextValue(:final text) => text,
@@ -29,7 +30,7 @@ String formatCell(
           (amount) => formatAmount(double.parse(amount[0]!)),
         )
         .replaceAll(' ', '\u00a0'),
-  CategoryValue(:final categories) => categories.join(', '),
+  CategoryValue() => cellInputText(value, categories: categories),
   BoolValue(:final value) => value ? 'Vrai' : 'Faux',
   ReferenceValue(:final rowIds) =>
     rowIds.length == 1 ? '1 référence' : '${rowIds.length} références',
