@@ -1,6 +1,6 @@
 {
-    "name": "excellium_app",
-    "short_name": "excellium_app",
+    "name": "Excellium",
+    "short_name": "Excellium",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#FFFFFF",

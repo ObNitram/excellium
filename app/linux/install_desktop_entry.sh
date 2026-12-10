@@ -10,7 +10,7 @@ set -euo pipefail
 
 app_folder="$(cd "$(dirname "$0")/.." && pwd)"
 application_id="dev.excellium.excellium_app"
-executable="$(realpath -m "${1:-$app_folder/build/linux/x64/release/bundle/excellium_app}")"
+executable="$(realpath -m "${1:-$app_folder/build/linux/x64/release/bundle/excellium}")"
 data_home="${XDG_DATA_HOME:-$HOME/.local/share}"
 entry_folder="$data_home/applications"
 icon_folder="$data_home/icons/hicolor/scalable/apps"
