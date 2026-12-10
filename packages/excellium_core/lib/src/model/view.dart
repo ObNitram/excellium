@@ -107,12 +107,12 @@ final class ViewSpec {
 
   /// For a deleted category: the filter of [columnId] no longer cites it, and
   /// goes away with the last category it cited.
-  ViewSpec withoutCategory(ColumnId columnId, String category) {
+  ViewSpec withoutCategory(ColumnId columnId, String categoryId) {
     final filter = query.filters[columnId];
-    if (filter is! CategoryAnyOf || !filter.categories.contains(category)) {
+    if (filter is! CategoryAnyOf || !filter.categoryIds.contains(categoryId)) {
       return this;
     }
-    final remaining = filter.categories.where((other) => other != category);
+    final remaining = filter.categoryIds.where((other) => other != categoryId);
     return copyWith(
       query: RowQuery(
         sort: query.sort,
@@ -147,30 +147,6 @@ final class ViewSpec {
             min: filter.min == null ? null : from.convert(filter.min!, to),
             max: filter.max == null ? null : from.convert(filter.max!, to),
           ),
-        },
-      ),
-    );
-  }
-
-  /// For a renamed category: the filter of [columnId] cites it by [newName].
-  ViewSpec withRenamedCategory(
-    ColumnId columnId,
-    String category,
-    String newName,
-  ) {
-    final filter = query.filters[columnId];
-    if (filter is! CategoryAnyOf || !filter.categories.contains(category)) {
-      return this;
-    }
-    return copyWith(
-      query: RowQuery(
-        sort: query.sort,
-        filters: {
-          ...query.filters,
-          columnId: CategoryAnyOf([
-            for (final other in filter.categories)
-              other == category ? newName : other,
-          ]),
         },
       ),
     );

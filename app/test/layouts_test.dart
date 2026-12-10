@@ -232,7 +232,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect((await book.column('Statut')).options, [
+      expect((await book.column('Statut')).categoryNames, [
         'En cours',
         'À faire',
         'Terminé',
@@ -330,7 +330,7 @@ void main() {
       await book.service.setValue(
         (await book.rows())[1],
         await book.column('Statut'),
-        CategoryValue.single('Bloqué'),
+        CategoryValue.ofNewCategories(['Bloqué']),
       );
       await openKanban(tester);
       expect(find.text('Bloqué'), findsOneWidget);
@@ -343,7 +343,7 @@ void main() {
 
       expect(await book.cell(1, 'Statut'), CategoryValue.single('Terminé'));
       expect(find.text('Bloqué'), findsOneWidget);
-      expect((await book.column('Statut')).options, [
+      expect((await book.column('Statut')).categoryNames, [
         'À faire',
         'En cours',
         'Terminé',
@@ -378,7 +378,7 @@ void main() {
         ),
         findsOneWidget,
       );
-      expect((await book.column('Statut')).options, contains('À faire'));
+      expect((await book.column('Statut')).categoryNames, contains('À faire'));
 
       await answer(tester, 'Annuler');
       expect(find.text('À faire'), findsOneWidget);
@@ -393,8 +393,11 @@ void main() {
       await answer(tester, 'Supprimer');
 
       expect(find.text('À faire'), findsNothing);
-      expect((await book.column('Statut')).options, ['En cours', 'Terminé']);
-      expect(await book.cell(1, 'Statut'), isNull);
+      expect((await book.column('Statut')).categoryNames, [
+        'En cours',
+        'Terminé',
+      ]);
+      expect(await book.categoryNamesAt(1, 'Statut'), isEmpty);
       expect(find.text('Sans étape'), findsOneWidget);
       expect(
         find.bySemanticsLabel(RegExp('^Carte Import CSV')),
@@ -406,7 +409,7 @@ void main() {
       expect(find.text('À faire'), findsOneWidget);
       expect(find.text('Sans étape'), findsNothing);
       expect(await book.cell(1, 'Statut'), CategoryValue.single('À faire'));
-      expect((await book.column('Statut')).options, [
+      expect((await book.column('Statut')).categoryNames, [
         'À faire',
         'En cours',
         'Terminé',
@@ -432,12 +435,12 @@ void main() {
 
       expect(find.byType(NameField), findsNothing);
       expect(find.text('À faire'), findsNothing);
-      expect((await book.column('Statut')).options, [
+      expect((await book.column('Statut')).categoryNames, [
         'À trier',
         'En cours',
         'Terminé',
       ]);
-      expect(await book.cell(1, 'Statut'), CategoryValue.single('À trier'));
+      expect(await book.categoryNamesAt(1, 'Statut'), ['À trier']);
       final lanes = ['À trier', 'En cours', 'Terminé'];
       final xs = [
         for (final lane in lanes) tester.getTopLeft(find.text(lane)).dx,
@@ -476,7 +479,7 @@ void main() {
       await answer(tester, 'Supprimer');
 
       expect(find.text('Bloqué'), findsNothing);
-      expect((await book.column('Statut')).options, [
+      expect((await book.column('Statut')).categoryNames, [
         'À faire',
         'En cours',
         'Terminé',
@@ -675,7 +678,7 @@ void main() {
       await tester.pumpAndSettle();
       final done = container
           .read(rowGroupsProvider(book.tasks.id))!
-          .firstWhere((group) => group.category == 'Terminé');
+          .firstWhere((group) => group.categoryId == 'Terminé');
       container.read(collapsedGroupsProvider.notifier).toggle(status, done);
       await tester.pumpAndSettle();
       expect(cell('A3'), findsNothing);
@@ -1191,7 +1194,7 @@ void main() {
       await tester.testTextInput.receiveAction(TextInputAction.done);
       await tester.pumpAndSettle();
 
-      expect((await book.column('Statut')).options, [
+      expect((await book.column('Statut')).categoryNames, [
         'À faire',
         'En cours',
         'Terminé',
@@ -1203,7 +1206,8 @@ void main() {
         tester.getTopLeft(find.text('En recette')).dx,
         greaterThan(tester.getTopLeft(find.text('Terminé')).dx),
       );
-      expect(find.byKey(const Key('add-card-En recette')), findsOneWidget);
+      final added = (await book.column('Statut')).categoryNamed('En recette')!;
+      expect(find.byKey(Key('add-card-${added.id}')), findsOneWidget);
       expect(await book.rows(), hasLength(3));
     });
 
@@ -1219,7 +1223,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('L\'étape « Terminé » existe déjà.'), findsOneWidget);
-      expect((await book.column('Statut')).options, hasLength(3));
+      expect((await book.column('Statut')).categoryNames, hasLength(3));
     });
 
     testWidgets('une carte créée mais filtrée est signalée dans son étape', (

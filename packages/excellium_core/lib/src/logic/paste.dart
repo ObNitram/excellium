@@ -186,6 +186,7 @@ Paste pastedCells({
     column.type,
     isNumeric ? _withoutCurrencyNorThousands(text) : text,
     quantityUnit: column.quantityUnit,
+    categories: column.categories,
   );
   return switch (input) {
     CellInputOk(:final value) => (value: value),

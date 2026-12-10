@@ -2,9 +2,9 @@ import 'package:excellium_core/excellium_core.dart';
 import 'package:excellium_core/memory.dart';
 import 'package:test/test.dart';
 
-/// A category is always one of those of its column: writing one the column
-/// does not have adds it, and deleting or renaming one also changes the cells
-/// that hold it.
+/// A cell holds its categories by their identifier: naming one the column
+/// does not have defines it, renaming one writes the column alone, and
+/// deleting one leaves in the cells an identifier that counts for nothing.
 void main() {
   late InMemoryStore store;
   late WorkbookService service;
@@ -18,6 +18,11 @@ void main() {
   Future<List<CellValue?>> valuesOf(ColumnDef column) async => [
     for (final row in await rows()) row[column.id],
   ];
+  Future<List<List<String>>> categoryNamesIn(ColumnDef column) async => [
+    for (final row in await rows()) column.categoryNamesOf(row[column.id]),
+  ];
+  Future<String> idOf(Future<ColumnDef> column, String name) async =>
+      (await column).categoryNamed(name)!.id;
 
   /// "Tâches": Titre (text), Statut (single category), Étiquettes (multiple
   /// categories); three rows, the last one empty.
@@ -36,53 +41,67 @@ void main() {
     await service.setValue(
       all[0],
       await status(),
-      CategoryValue.single('À faire'),
+      CategoryValue.ofNewCategories(['À faire']),
     );
     await service.setValue(
       all[1],
       await status(),
-      CategoryValue.single('Terminé'),
+      CategoryValue.ofNewCategories(['Terminé']),
     );
     await service.setValue(
       all[0],
       await tags(),
-      CategoryValue(['Design', 'Urgent']),
+      CategoryValue.ofNewCategories(['Design', 'Urgent']),
     );
-    await service.setValue(all[1], await tags(), CategoryValue(['Urgent']));
+    await service.setValue(
+      all[1],
+      await tags(),
+      CategoryValue.single(await idOf(tags(), 'Urgent')),
+    );
     service.history.clear();
   });
 
   group('écrire une catégorie la déclare sur sa colonne', () {
     test('une valeur donnée à une cellule ajoute ses catégories nouvelles, '
         'dans l\'ordre où elles viennent', () async {
-      expect((await status()).options, ['À faire', 'Terminé']);
-      expect((await tags()).options, ['Design', 'Urgent']);
+      expect((await status()).categoryNames, ['À faire', 'Terminé']);
+      expect((await tags()).categoryNames, ['Design', 'Urgent']);
 
       await service.setValue(
         (await rows())[2],
         await tags(),
-        CategoryValue(['Client', 'Urgent', 'Bloqué']),
+        categoryValueNaming([
+          'Client',
+          'Urgent',
+          'Bloqué',
+        ], (await tags()).categories),
       );
 
-      expect((await tags()).options, ['Design', 'Urgent', 'Client', 'Bloqué']);
+      expect((await tags()).categoryNames, [
+        'Design',
+        'Urgent',
+        'Client',
+        'Bloqué',
+      ]);
     });
 
     test('un texte saisi dans une colonne de catégories aussi', () async {
       await service.enterText((await rows())[2], await status(), ' En cours ');
 
-      expect((await status()).options, ['À faire', 'Terminé', 'En cours']);
-      expect(
-        (await valuesOf(await status()))[2],
-        CategoryValue.single('En cours'),
-      );
+      expect((await status()).categoryNames, [
+        'À faire',
+        'Terminé',
+        'En cours',
+      ]);
+      expect((await categoryNamesIn(await status()))[2], ['En cours']);
     });
 
     test('une ligne créée avec une catégorie nouvelle aussi', () async {
       await service.addRowWith(sheet.id, {
-        (await status()).id: CategoryValue.single('Bloqué'),
+        (await status()).id: CategoryValue.ofNewCategories(['Bloqué']),
       });
 
-      expect((await status()).options, ['À faire', 'Terminé', 'Bloqué']);
+      expect((await status()).categoryNames, ['À faire', 'Terminé', 'Bloqué']);
     });
 
     test('cocher une catégorie nouvelle dans une cellule aussi', () async {
@@ -92,7 +111,7 @@ void main() {
         'Client',
       );
 
-      expect((await tags()).options, ['Design', 'Urgent', 'Client']);
+      expect((await tags()).categoryNames, ['Design', 'Urgent', 'Client']);
     });
 
     test('une catégorie déjà connue ne change rien à la colonne', () async {
@@ -101,7 +120,7 @@ void main() {
       await service.setValue(
         (await rows())[2],
         before,
-        CategoryValue.single('Terminé'),
+        CategoryValue.single(await idOf(status(), 'Terminé')),
       );
 
       expect(await status(), before);
@@ -112,11 +131,11 @@ void main() {
       await service.setValue(
         (await rows())[0],
         await status(),
-        CategoryValue.single('Terminé'),
+        CategoryValue.single(await idOf(status(), 'Terminé')),
       );
       await service.setValue((await rows())[1], await status(), null);
 
-      expect((await status()).options, ['À faire', 'Terminé']);
+      expect((await status()).categoryNames, ['À faire', 'Terminé']);
     });
 
     test('annuler l\'écriture retire aussi la catégorie qu\'elle avait '
@@ -124,12 +143,12 @@ void main() {
       await service.setValue(
         (await rows())[2],
         await status(),
-        CategoryValue.single('Bloqué'),
+        CategoryValue.ofNewCategories(['Bloqué']),
       );
 
       await service.history.undo();
 
-      expect((await status()).options, ['À faire', 'Terminé']);
+      expect((await status()).categoryNames, ['À faire', 'Terminé']);
       expect((await valuesOf(await status()))[2], isNull);
       expect(service.history.canUndo, isFalse);
     });
@@ -143,11 +162,11 @@ void main() {
 
       await service.changeColumnType(await title(), ColumnType.singleCategory);
 
-      expect((await title()).options, ['Refonte', 'Maquette']);
-      expect(await valuesOf(await title()), [
-        CategoryValue.single('Refonte'),
-        CategoryValue.single('Maquette'),
-        CategoryValue.single('Refonte'),
+      expect((await title()).categoryNames, ['Refonte', 'Maquette']);
+      expect(await categoryNamesIn(await title()), [
+        ['Refonte'],
+        ['Maquette'],
+        ['Refonte'],
       ]);
     });
 
@@ -159,18 +178,18 @@ void main() {
 
       await service.changeColumnType(await title(), ColumnType.multiCategory);
 
-      expect((await title()).options, ['A', 'B', 'C']);
+      expect((await title()).categoryNames, ['A', 'B', 'C']);
     });
 
     test('passer de Catégorie multiple à Catégorie unique garde toutes les '
         'catégories de la colonne', () async {
       await service.changeColumnType(await tags(), ColumnType.singleCategory);
 
-      expect((await tags()).options, ['Design', 'Urgent']);
-      expect(await valuesOf(await tags()), [
-        CategoryValue.single('Design'),
-        CategoryValue.single('Urgent'),
-        null,
+      expect((await tags()).categoryNames, ['Design', 'Urgent']);
+      expect(await categoryNamesIn(await tags()), [
+        ['Design'],
+        ['Urgent'],
+        <String>[],
       ]);
     });
 
@@ -183,39 +202,45 @@ void main() {
         all: await rows(),
       );
 
-      expect(groups.map((group) => group.category), [
-        'À faire',
-        'Terminé',
-        'En cours',
+      expect(groups.map((group) => group.categoryId), [
+        await idOf(status(), 'À faire'),
+        await idOf(status(), 'Terminé'),
+        await idOf(status(), 'En cours'),
       ]);
       expect(groups.last.rows, isEmpty);
     });
   });
 
   group('supprimer une catégorie', () {
-    test('la retire de la colonne et vide les cellules qui la portaient, sans '
-        'toucher aux autres', () async {
-      final done = await service.deleteCategory(await status(), 'À faire');
+    test('la retire de la colonne : les cellules qui la portaient ne portent '
+        'plus rien, sans être écrites ni toucher aux autres', () async {
+      final valuesBefore = await valuesOf(await status());
+
+      final done = await service.deleteCategory(
+        await status(),
+        await idOf(status(), 'À faire'),
+      );
 
       expect(done, isTrue);
-      expect((await status()).options, ['Terminé']);
-      expect(await valuesOf(await status()), [
-        null,
-        CategoryValue.single('Terminé'),
-        null,
+      expect((await status()).categoryNames, ['Terminé']);
+      expect(await categoryNamesIn(await status()), [
+        <String>[],
+        ['Terminé'],
+        <String>[],
       ]);
-      expect((await tags()).options, ['Design', 'Urgent']);
+      expect(await valuesOf(await status()), valuesBefore);
+      expect((await tags()).categoryNames, ['Design', 'Urgent']);
     });
 
     test('dans une colonne à catégories multiples, les cellules gardent leurs '
         'autres catégories', () async {
-      await service.deleteCategory(await tags(), 'Urgent');
+      await service.deleteCategory(await tags(), await idOf(tags(), 'Urgent'));
 
-      expect((await tags()).options, ['Design']);
-      expect(await valuesOf(await tags()), [
-        CategoryValue(['Design']),
-        null,
-        null,
+      expect((await tags()).categoryNames, ['Design']);
+      expect(await categoryNamesIn(await tags()), [
+        ['Design'],
+        <String>[],
+        <String>[],
       ]);
     });
 
@@ -234,13 +259,16 @@ void main() {
       final statusId = (await status()).id;
       final tagsId = (await tags()).id;
       final titleId = (await title()).id;
+      final toDo = await idOf(status(), 'À faire');
+      final done = await idOf(status(), 'Terminé');
+      final urgent = await idOf(tags(), 'Urgent');
       await service.saveView(
         sheet.id,
         ViewSpec(
           query: RowQuery(
             filters: {
-              statusId: CategoryAnyOf(['À faire', 'Terminé']),
-              tagsId: CategoryAnyOf(['Urgent']),
+              statusId: CategoryAnyOf([toDo, done]),
+              tagsId: CategoryAnyOf([urgent]),
               titleId: const TextContains('a'),
             },
           ),
@@ -252,19 +280,19 @@ void main() {
         ViewSpec(
           query: RowQuery(
             filters: {
-              statusId: CategoryAnyOf(['À faire']),
+              statusId: CategoryAnyOf([toDo]),
             },
           ),
         ),
         name: 'À faire',
       );
 
-      await service.deleteCategory(await status(), 'À faire');
+      await service.deleteCategory(await status(), toDo);
 
       final views = await store.views.getViews(sheet.id);
       expect(views.first.spec.query.filters, {
-        statusId: CategoryAnyOf(['Terminé']),
-        tagsId: CategoryAnyOf(['Urgent']),
+        statusId: CategoryAnyOf([done]),
+        tagsId: CategoryAnyOf([urgent]),
         titleId: const TextContains('a'),
       });
       expect(views.last.spec.query.filters, isEmpty);
@@ -273,12 +301,13 @@ void main() {
     test('annuler rend la catégorie, les cellules et les vues, en une '
         'étape', () async {
       final statusId = (await status()).id;
+      final toDo = await idOf(status(), 'À faire');
       await service.saveView(
         sheet.id,
         ViewSpec(
           query: RowQuery(
             filters: {
-              statusId: CategoryAnyOf(['À faire']),
+              statusId: CategoryAnyOf([toDo]),
             },
           ),
         ),
@@ -286,17 +315,17 @@ void main() {
       );
       service.history.clear();
 
-      await service.deleteCategory(await status(), 'À faire');
+      await service.deleteCategory(await status(), toDo);
       await service.history.undo();
 
-      expect((await status()).options, ['À faire', 'Terminé']);
-      expect(await valuesOf(await status()), [
-        CategoryValue.single('À faire'),
-        CategoryValue.single('Terminé'),
-        null,
+      expect((await status()).categoryNames, ['À faire', 'Terminé']);
+      expect(await categoryNamesIn(await status()), [
+        ['À faire'],
+        ['Terminé'],
+        <String>[],
       ]);
       expect((await store.views.getViews(sheet.id)).single.spec.query.filters, {
-        statusId: CategoryAnyOf(['À faire']),
+        statusId: CategoryAnyOf([toDo]),
       });
       expect(service.history.canUndo, isFalse);
     });
@@ -304,49 +333,64 @@ void main() {
 
   group('renommer une catégorie', () {
     test('elle garde sa place dans la colonne, et les cellules qui la '
-        'portaient portent le nouveau nom', () async {
+        'portaient portent le nouveau nom, sans être écrites', () async {
+      final valuesBefore = await valuesOf(await status());
+
       final done = await service.renameCategory(
         await status(),
-        'À faire',
+        await idOf(status(), 'À faire'),
         'À trier',
       );
 
       expect(done, isTrue);
-      expect((await status()).options, ['À trier', 'Terminé']);
-      expect(await valuesOf(await status()), [
-        CategoryValue.single('À trier'),
-        CategoryValue.single('Terminé'),
-        null,
+      expect((await status()).categoryNames, ['À trier', 'Terminé']);
+      expect(await categoryNamesIn(await status()), [
+        ['À trier'],
+        ['Terminé'],
+        <String>[],
       ]);
-      expect((await tags()).options, ['Design', 'Urgent']);
+      expect(await valuesOf(await status()), valuesBefore);
+      expect((await tags()).categoryNames, ['Design', 'Urgent']);
     });
 
     test('dans une colonne à catégories multiples, les cellules gardent leurs '
         'autres catégories, dans le même ordre', () async {
-      await service.renameCategory(await tags(), 'Design', 'Graphisme');
+      await service.renameCategory(
+        await tags(),
+        await idOf(tags(), 'Design'),
+        'Graphisme',
+      );
 
-      expect((await tags()).options, ['Graphisme', 'Urgent']);
-      expect(await valuesOf(await tags()), [
-        CategoryValue(['Graphisme', 'Urgent']),
-        CategoryValue(['Urgent']),
-        null,
+      expect((await tags()).categoryNames, ['Graphisme', 'Urgent']);
+      expect(await categoryNamesIn(await tags()), [
+        ['Graphisme', 'Urgent'],
+        ['Urgent'],
+        <String>[],
       ]);
     });
 
     test('le nouveau nom perd ses espaces de bord', () async {
-      await service.renameCategory(await status(), 'Terminé', '  Fini ');
+      await service.renameCategory(
+        await status(),
+        await idOf(status(), 'Terminé'),
+        '  Fini ',
+      );
 
-      expect((await status()).options, ['À faire', 'Fini']);
-      expect((await valuesOf(await status()))[1], CategoryValue.single('Fini'));
+      expect((await status()).categoryNames, ['À faire', 'Fini']);
+      expect((await categoryNamesIn(await status()))[1], ['Fini']);
     });
 
     test('changer seulement la casse est un renommage', () async {
       expect(
-        await service.renameCategory(await status(), 'À faire', 'À FAIRE'),
+        await service.renameCategory(
+          await status(),
+          await idOf(status(), 'À faire'),
+          'À FAIRE',
+        ),
         isTrue,
       );
 
-      expect((await status()).options, ['À FAIRE', 'Terminé']);
+      expect((await status()).categoryNames, ['À FAIRE', 'Terminé']);
     });
 
     final refusals = {
@@ -362,7 +406,11 @@ void main() {
         final valuesBefore = await valuesOf(before);
 
         expect(
-          await service.renameCategory(before, category, newName),
+          await service.renameCategory(
+            before,
+            before.categoryNamed(category)?.id ?? category,
+            newName,
+          ),
           isFalse,
         );
 
@@ -372,29 +420,26 @@ void main() {
       });
     }
 
-    test('les filtres des vues enregistrées la citent sous son nouveau '
-        'nom', () async {
+    test('les filtres des vues enregistrées la citent toujours', () async {
       final statusId = (await status()).id;
       final tagsId = (await tags()).id;
+      final toDo = await idOf(status(), 'À faire');
+      final filters = {
+        statusId: CategoryAnyOf([toDo, await idOf(status(), 'Terminé')]),
+        tagsId: CategoryAnyOf([await idOf(tags(), 'Urgent')]),
+      };
       await service.saveView(
         sheet.id,
-        ViewSpec(
-          query: RowQuery(
-            filters: {
-              statusId: CategoryAnyOf(['À faire', 'Terminé']),
-              tagsId: CategoryAnyOf(['Urgent']),
-            },
-          ),
-        ),
+        ViewSpec(query: RowQuery(filters: filters)),
         name: 'Suivi',
       );
 
-      await service.renameCategory(await status(), 'À faire', 'À trier');
+      await service.renameCategory(await status(), toDo, 'À trier');
 
-      expect((await store.views.getViews(sheet.id)).single.spec.query.filters, {
-        statusId: CategoryAnyOf(['À trier', 'Terminé']),
-        tagsId: CategoryAnyOf(['Urgent']),
-      });
+      expect(
+        (await store.views.getViews(sheet.id)).single.spec.query.filters,
+        filters,
+      );
     });
 
     test('il part de la colonne enregistrée : une copie périmée ne défait pas '
@@ -402,57 +447,51 @@ void main() {
       final stale = await status();
       await service.addCategory(stale, 'Bloqué');
 
-      await service.renameCategory(stale, 'À faire', 'À trier');
+      await service.renameCategory(
+        stale,
+        await idOf(status(), 'À faire'),
+        'À trier',
+      );
 
-      expect((await status()).options, ['À trier', 'Terminé', 'Bloqué']);
+      expect((await status()).categoryNames, ['À trier', 'Terminé', 'Bloqué']);
     });
 
-    test('annuler rend l\'ancien nom à la colonne, aux cellules et aux vues, '
-        'en une étape', () async {
-      final statusId = (await status()).id;
-      await service.saveView(
-        sheet.id,
-        ViewSpec(
-          query: RowQuery(
-            filters: {
-              statusId: CategoryAnyOf(['À faire']),
-            },
-          ),
-        ),
-        name: 'À faire',
+    test('annuler rend l\'ancien nom à la colonne et aux cellules, en une '
+        'étape', () async {
+      await service.renameCategory(
+        await status(),
+        await idOf(status(), 'À faire'),
+        'À trier',
       );
-      service.history.clear();
-
-      await service.renameCategory(await status(), 'À faire', 'À trier');
       await service.history.undo();
 
-      expect((await status()).options, ['À faire', 'Terminé']);
-      expect(await valuesOf(await status()), [
-        CategoryValue.single('À faire'),
-        CategoryValue.single('Terminé'),
-        null,
+      expect((await status()).categoryNames, ['À faire', 'Terminé']);
+      expect(await categoryNamesIn(await status()), [
+        ['À faire'],
+        ['Terminé'],
+        <String>[],
       ]);
-      expect((await store.views.getViews(sheet.id)).single.spec.query.filters, {
-        statusId: CategoryAnyOf(['À faire']),
-      });
       expect(service.history.canUndo, isFalse);
     });
   });
 
   group('réordonner les catégories', () {
     test('change l\'ordre de la colonne sans toucher aux cellules', () async {
-      await service.reorderCategories(await tags(), ['Urgent', 'Design']);
+      final valuesBefore = await valuesOf(await tags());
 
-      expect((await tags()).options, ['Urgent', 'Design']);
-      expect(await valuesOf(await tags()), [
-        CategoryValue(['Design', 'Urgent']),
-        CategoryValue(['Urgent']),
-        null,
+      await service.reorderCategories(await tags(), [
+        await idOf(tags(), 'Urgent'),
+        await idOf(tags(), 'Design'),
       ]);
+
+      expect((await tags()).categoryNames, ['Urgent', 'Design']);
+      expect(await valuesOf(await tags()), valuesBefore);
     });
 
     test('les groupes suivent le nouvel ordre', () async {
-      await service.reorderCategories(await status(), ['Terminé', 'À faire']);
+      final toDo = await idOf(status(), 'À faire');
+      final done = await idOf(status(), 'Terminé');
+      await service.reorderCategories(await status(), [done, toDo]);
 
       final groups = groupRows(
         column: await status(),
@@ -460,14 +499,17 @@ void main() {
         all: await rows(),
       );
 
-      expect(groups.map((group) => group.category), ['Terminé', 'À faire']);
+      expect(groups.map((group) => group.categoryId), [done, toDo]);
     });
 
     test('annuler rend l\'ordre d\'avant, en une étape', () async {
-      await service.reorderCategories(await status(), ['Terminé', 'À faire']);
+      await service.reorderCategories(await status(), [
+        await idOf(status(), 'Terminé'),
+        await idOf(status(), 'À faire'),
+      ]);
       await service.history.undo();
 
-      expect((await status()).options, ['À faire', 'Terminé']);
+      expect((await status()).categoryNames, ['À faire', 'Terminé']);
       expect(service.history.canUndo, isFalse);
     });
   });
@@ -517,94 +559,55 @@ void main() {
     });
   });
 
-  group('une vue suit une catégorie renommée', () {
-    const column = ColumnId('statut');
-    const other = ColumnId('autre');
-
-    test('le filtre de la colonne la cite sous son nouveau nom, celui d\'une '
-        'autre colonne ne change pas', () {
-      final view = ViewSpec(
-        query: RowQuery(
-          filters: {
-            column: CategoryAnyOf(['A', 'B']),
-            other: CategoryAnyOf(['A']),
-          },
-        ),
-      );
-
-      expect(view.withRenamedCategory(column, 'A', 'C').query.filters, {
-        column: CategoryAnyOf(['C', 'B']),
-        other: CategoryAnyOf(['A']),
-      });
-    });
-
-    test('une vue qui ne la citait pas reste la même, tri et affichage '
-        'compris', () {
-      final view = ViewSpec(
-        layout: const ViewLayout.kanban(column),
-        query: RowQuery(
-          sort: const SortSpec(column, ascending: false),
-          filters: {
-            column: CategoryAnyOf(['B']),
-          },
-        ),
-        groupBy: column,
-      );
-
-      expect(view.withRenamedCategory(column, 'A', 'C'), view);
-      expect(view.withRenamedCategory(other, 'B', 'C'), view);
-    });
-  });
-
   group('couleur des puces', () {
     test('une catégorie reçoit une couleur, en change, puis revient à celle '
         'par défaut', () async {
-      await service.setPillColor(await status(), 'À faire', 0xFFFFD4CF);
-      expect((await status()).pillColors, {'À faire': 0xFFFFD4CF});
+      final toDo = await idOf(status(), 'À faire');
+      final done = await idOf(status(), 'Terminé');
+      await service.setPillColor(await status(), toDo, 0xFFFFD4CF);
+      expect((await status()).pillColors, {toDo: 0xFFFFD4CF});
 
-      await service.setPillColor(await status(), 'Terminé', 0xFFC9EACF);
-      await service.setPillColor(await status(), 'À faire', 0xFFF8C396);
-      expect((await status()).pillColors, {
-        'Terminé': 0xFFC9EACF,
-        'À faire': 0xFFF8C396,
-      });
+      await service.setPillColor(await status(), done, 0xFFC9EACF);
+      await service.setPillColor(await status(), toDo, 0xFFF8C396);
+      expect((await status()).pillColors, {done: 0xFFC9EACF, toDo: 0xFFF8C396});
 
-      await service.setPillColor(await status(), 'À faire', null);
-      expect((await status()).pillColors, {'Terminé': 0xFFC9EACF});
+      await service.setPillColor(await status(), toDo, null);
+      expect((await status()).pillColors, {done: 0xFFC9EACF});
       expect((await tags()).pillColors, isEmpty);
     });
 
     test('chaque changement s\'annule', () async {
-      await service.setPillColor(await status(), 'À faire', 0xFFFFD4CF);
-      await service.setPillColor(await status(), 'À faire', null);
+      final toDo = await idOf(status(), 'À faire');
+      await service.setPillColor(await status(), toDo, 0xFFFFD4CF);
+      await service.setPillColor(await status(), toDo, null);
 
       await service.history.undo();
-      expect((await status()).pillColors, {'À faire': 0xFFFFD4CF});
+      expect((await status()).pillColors, {toDo: 0xFFFFD4CF});
       await service.history.undo();
       expect((await status()).pillColors, isEmpty);
     });
 
     test('renommer une catégorie lui garde sa couleur', () async {
-      await service.setPillColor(await tags(), 'Design', 0xFFE9D7FA);
+      final design = await idOf(tags(), 'Design');
+      await service.setPillColor(await tags(), design, 0xFFE9D7FA);
 
-      await service.renameCategory(await tags(), 'Design', 'Graphisme');
+      await service.renameCategory(await tags(), design, 'Graphisme');
 
-      expect((await tags()).pillColors, {'Graphisme': 0xFFE9D7FA});
+      expect((await tags()).pillColors, {design: 0xFFE9D7FA});
     });
 
     test('supprimer une catégorie supprime sa couleur, que l\'annulation '
         'rend', () async {
-      await service.setPillColor(await status(), 'À faire', 0xFFFFD4CF);
-      await service.setPillColor(await status(), 'Terminé', 0xFFC9EACF);
+      final toDo = await idOf(status(), 'À faire');
+      final done = await idOf(status(), 'Terminé');
+      await service.setPillColor(await status(), toDo, 0xFFFFD4CF);
+      await service.setPillColor(await status(), done, 0xFFC9EACF);
 
-      await service.deleteCategory(await status(), 'À faire');
-      expect((await status()).pillColors, {'Terminé': 0xFFC9EACF});
+      await service.deleteCategory(await status(), toDo);
+      expect((await status()).pillColors, {done: 0xFFC9EACF});
 
       await service.history.undo();
-      expect((await status()).pillColors, {
-        'À faire': 0xFFFFD4CF,
-        'Terminé': 0xFFC9EACF,
-      });
+      expect((await status()).pillColors, {toDo: 0xFFFFD4CF, done: 0xFFC9EACF});
     });
   });
 }

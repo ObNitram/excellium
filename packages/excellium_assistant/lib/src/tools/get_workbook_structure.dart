@@ -58,7 +58,7 @@ Map<String, Object?> _describeColumn(ColumnDef column, List<SheetRow> rows) => {
   'type': columnTypeName(column.type),
   if (column.type == ColumnType.singleCategory ||
       column.type == ColumnType.multiCategory)
-    'categories': column.options,
+    'categories': column.categoryNames,
   if (column.type == ColumnType.formula) 'formula': column.formula,
   // null until set_column_unit gives one.
   if (column.type == ColumnType.quantity) ...{

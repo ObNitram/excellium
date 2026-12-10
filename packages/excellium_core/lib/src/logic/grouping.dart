@@ -12,10 +12,10 @@ bool canGroupBy(ColumnType type) =>
 
 @immutable
 final class RowGroup {
-  const RowGroup({this.category, this.reference, required this.rows});
+  const RowGroup({this.categoryId, this.reference, required this.rows});
 
-  /// Only set for a Category column.
-  final String? category;
+  /// Only set for a Category column: see [Category.id].
+  final String? categoryId;
 
   /// Only set for a Reference column.
   final RowId? reference;
@@ -23,25 +23,21 @@ final class RowGroup {
   /// In view order.
   final List<SheetRow> rows;
 
-  bool get hasNoValue => category == null && reference == null;
+  bool get hasNoValue => categoryId == null && reference == null;
 
   /// What the grouping column gives a color by (see [ColumnDef.pillColors]);
   /// `null` for the group without a value.
-  String? get pillKey => category ?? reference?.value;
+  String? get pillKey => categoryId ?? reference?.value;
 
   /// Unique only within the grouping column.
-  String get key => category != null
-      ? 'c:$category'
+  String get key => categoryId != null
+      ? 'c:$categoryId'
       : reference != null
       ? 'r:${reference!.value}'
       : '';
 
   CellValue? valueFor(ColumnDef column) {
-    if (category case final name?) {
-      return column.type == ColumnType.multiCategory
-          ? CategoryValue([name])
-          : CategoryValue.single(name);
-    }
+    if (categoryId case final id?) return CategoryValue.single(id);
     if (reference case final id?) return ReferenceValue([id]);
     return null;
   }
@@ -56,8 +52,9 @@ final class RowGroup {
 /// - [hideEmpty]: meant for when a filter is active.
 ///
 /// A row with several values (multiple categories, n–n relation) appears in
-/// each of its groups. Rows without a value form a last group. Groups follow
-/// the category order of the column, or the row order of the linked sheet.
+/// each of its groups. Rows without a value form a last group, and so do those
+/// that only hold what a deleted category left. Groups follow the category
+/// order of the column, or the row order of the linked sheet.
 List<RowGroup> groupRows({
   required ColumnDef column,
   required List<SheetRow> shown,
@@ -71,6 +68,7 @@ List<RowGroup> groupRows({
       if (!row.isEmpty) row,
   ];
   final groups = <RowGroup>[];
+  final List<SheetRow> none;
 
   if (column.type == ColumnType.reference) {
     // In order of appearance.
@@ -96,21 +94,32 @@ List<RowGroup> groupRows({
       if (members.isEmpty && hideEmpty) continue;
       groups.add(RowGroup(reference: id, rows: members));
     }
+    none = [
+      for (final row in rows)
+        if (row[column.id] == null) row,
+    ];
   } else {
-    final rowsByCategory = _rowsByKey(rows, column, column.options, (value) {
-      return value is CategoryValue ? value.categories : const <String>[];
+    final categoryIds = [for (final category in column.categories) category.id];
+    final rowsByCategory = _rowsByKey(rows, column, categoryIds, (value) {
+      return value is CategoryValue ? value.categoryIds : const <String>[];
     });
-    for (final category in column.options) {
-      final members = rowsByCategory[category]!;
+    for (final id in categoryIds) {
+      final members = rowsByCategory[id]!;
       if (members.isEmpty && hideEmpty) continue;
-      groups.add(RowGroup(category: category, rows: members));
+      groups.add(RowGroup(categoryId: id, rows: members));
     }
+    none = [
+      for (final row in rows)
+        if (switch (row[column.id]) {
+          CategoryValue(categoryIds: final held) => !held.any(
+            rowsByCategory.containsKey,
+          ),
+          _ => true,
+        })
+          row,
+    ];
   }
 
-  final none = [
-    for (final row in rows)
-      if (row[column.id] == null) row,
-  ];
   if (none.isNotEmpty) groups.add(RowGroup(rows: none));
   return groups;
 }
@@ -153,12 +162,12 @@ CellValue? valueInGroup(
     case ColumnType.singleCategory:
       return to.valueFor(column);
     case ColumnType.multiCategory:
-      final categories = _replaced(
-        value is CategoryValue ? value.categories : const <String>[],
-        from.category,
-        to.category,
+      final categoryIds = _replaced(
+        value is CategoryValue ? value.categoryIds : const <String>[],
+        from.categoryId,
+        to.categoryId,
       );
-      return categories.isEmpty ? null : CategoryValue(categories);
+      return categoryIds.isEmpty ? null : CategoryValue(categoryIds);
     case ColumnType.reference:
       if (column.reference?.cardinality != Cardinality.many) {
         return to.valueFor(column);

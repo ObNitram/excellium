@@ -125,12 +125,13 @@ class _LostValues {
         type,
         sourceUnit: sourceUnit,
         targetUnit: targetUnit,
+        sourceCategories: column.categories,
       );
       if (after == null) {
         erased++;
-      } else if (before is CategoryValue &&
-          after is CategoryValue &&
-          after.categories.length < before.categories.length) {
+      } else if (after is CategoryValue &&
+          column.categoriesOf(before).length >
+              column.categoryNamesOf(after).length) {
         reducedToFirstCategory++;
       }
     }

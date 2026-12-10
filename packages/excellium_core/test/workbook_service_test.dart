@@ -336,7 +336,17 @@ void main() {
       'type': (c) => service.changeColumnType(c, ColumnType.multiCategory),
       'largeur': (c) => service.resizeColumn(c, 222),
       'catégorie': (c) => service.addCategory(c, 'Neuve'),
-      'ordre des catégories': (c) => service.reorderCategories(c, ['Z']),
+      'ordre des catégories': (c) async {
+        await store.columns.updateColumn(
+          (await reloadColumn()).copyWith(
+            categories: const [
+              Category.identifiedByItsName('A'),
+              Category.identifiedByItsName('Z'),
+            ],
+          ),
+        );
+        await service.reorderCategories(c, ['Z', 'A']);
+      },
       'référence': (c) => service.configureReference(
         c,
         const ReferenceConfig(cardinality: Cardinality.many),
@@ -518,15 +528,14 @@ void main() {
         'catégories', () async {
       await service.setValues(row, {
         title: const TextValue('Revue'),
-        status: CategoryValue.single('En cours'),
+        status: CategoryValue.ofNewCategories(['En cours']),
       });
 
       final written = await reloadRow();
+      final stored = (await store.columns.getColumns(sheet.id))[1];
       expect(written[title.id], const TextValue('Revue'));
-      expect(written[status.id], CategoryValue.single('En cours'));
-      expect((await store.columns.getColumns(sheet.id))[1].options, [
-        'En cours',
-      ]);
+      expect(stored.categoryNamesOf(written[status.id]), ['En cours']);
+      expect(stored.categoryNames, ['En cours']);
 
       expect(await service.undo(), isTrue);
       expect((await reloadRow())[title.id], const TextValue('Maquette'));
@@ -691,14 +700,19 @@ void main() {
     test('recopier une seule cellule nomme la cellule, et déclare sa '
         'catégorie', () async {
       await service.fillCells([
-        (row: rows[2], values: {status: CategoryValue.single('Nouveau')}),
+        (
+          row: rows[2],
+          values: {
+            status: CategoryValue.ofNewCategories(['Nouveau']),
+          },
+        ),
       ]);
 
-      expect(
-        (await reloadRows())[2][status.id],
-        CategoryValue.single('Nouveau'),
-      );
-      expect((await reloadColumns())[2].options, ['Nouveau']);
+      final stored = (await reloadColumns())[2];
+      expect(stored.categoryNamesOf((await reloadRows())[2][status.id]), [
+        'Nouveau',
+      ]);
+      expect(stored.categoryNames, ['Nouveau']);
       expect(labels(), ['Recopie dans « C », ligne 3']);
     });
 

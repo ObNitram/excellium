@@ -22,19 +22,20 @@ Future<ColumnDef> categoryColumn(
   return column;
 }
 
-/// [name] without surrounding spaces, once checked that [column] has it.
-String existingCategoryOf(ColumnDef column, String name) {
+/// The model knows a category by its name: this is the one of [column] named
+/// [name], surrounding spaces aside.
+Category existingCategoryOf(ColumnDef column, String name) {
   final trimmed = name.trim();
-  if (column.options.contains(trimmed)) return trimmed;
+  if (column.categoryNamed(trimmed) case final category?) return category;
   throw ToolRejection(
     'Column "${column.label}" has no category "$trimmed". '
     '${categoryListOf(column)}',
   );
 }
 
-String categoryListOf(ColumnDef column) => column.options.isEmpty
+String categoryListOf(ColumnDef column) => column.categories.isEmpty
     ? 'It has no category yet.'
-    : 'Its categories: ${jsonEncode(column.options)}.';
+    : 'Its categories: ${jsonEncode(column.categoryNames)}.';
 
 /// What the tools return once the categories of [column] have changed.
 Future<Map<String, Object?>> categoriesOf(
@@ -45,6 +46,6 @@ Future<Map<String, Object?>> categoriesOf(
   return {
     'column_id': current.id.value,
     'name': current.label,
-    'categories': current.options,
+    'categories': current.categoryNames,
   };
 }

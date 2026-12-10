@@ -13,7 +13,7 @@ void main() {
   tearDown(() => book.store.close());
 
   Future<List<String>> categoriesOf(String columnName) async =>
-      (await book.column(columnName)).options;
+      (await book.column(columnName)).categoryNames;
 
   /// The current view of "Tâches", as the user looks at it, filtered on
   /// "Statut".
@@ -177,14 +177,11 @@ void main() {
         'Technique',
         'Client',
       ]);
-      expect(
-        await book.cell(1, 'Étiquettes'),
-        CategoryValue(['Graphisme', 'Urgent']),
-      );
+      expect((await book.columnTexts('Étiquettes')).first, 'Graphisme, Urgent');
     });
 
     test('le filtre de la vue que l\'utilisateur regarde et ceux des vues '
-        'enregistrées suivent le nouveau nom', () async {
+        'enregistrées la citent toujours', () async {
       final statusId = await filterTasksOnStatus(['À faire', 'Terminé']);
       await book.service.saveView(
         book.tasks.id,
@@ -200,7 +197,7 @@ void main() {
 
       expect(
         book.view(book.tasks.id).query.filters[statusId],
-        CategoryAnyOf(['À trier', 'Terminé']),
+        CategoryAnyOf(['À faire', 'Terminé']),
       );
       expect(
         (await book.store.views.getViews(book.tasks.id))
@@ -208,7 +205,7 @@ void main() {
             .spec
             .query
             .filters[statusId],
-        CategoryAnyOf(['À trier', 'Terminé']),
+        CategoryAnyOf(['À faire', 'Terminé']),
       );
     });
 
@@ -418,7 +415,7 @@ void main() {
         'Technique',
         'Client',
       ]);
-      expect(await book.cell(1, 'Étiquettes'), CategoryValue(['Design']));
+      expect((await book.columnTexts('Étiquettes')).first, 'Design');
     });
 
     test('la question dit combien de lignes la portent, ou qu\'aucune ne la '

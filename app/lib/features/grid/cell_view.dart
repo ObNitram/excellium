@@ -421,12 +421,14 @@ class CellView extends ConsumerWidget {
   List<_Pill> _choicePills() {
     final value = row[column.id];
     if (column.type.isCategory) {
-      return value is CategoryValue
-          ? [
-              for (final category in value.categories)
-                (label: category, color: column.pillColors[category]),
-            ]
-          : const [];
+      return [
+        for (final category in column.categoriesOf(value))
+          (label: category.name, color: column.pillColors[category.id]),
+        // Shown while they are saved: their column defines them then.
+        if (value is CategoryValue)
+          for (final name in value.namesOfNewCategories)
+            (label: name, color: null),
+      ];
     }
     if (value is! ReferenceValue) return const [];
     final labels =

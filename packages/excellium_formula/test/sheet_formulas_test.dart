@@ -42,7 +42,12 @@ void main() {
     columns = [
       col('Tâche', ColumnType.text),
       col('Budget', ColumnType.number),
-      col('Statut', ColumnType.singleCategory),
+      col('Statut', ColumnType.singleCategory).copyWith(
+        categories: const [
+          Category.identifiedByItsName('À faire'),
+          Category.identifiedByItsName('En cours'),
+        ],
+      ),
       col('Validé', ColumnType.boolean),
       col('Échéance', ColumnType.date),
       col('Durée', ColumnType.duration),

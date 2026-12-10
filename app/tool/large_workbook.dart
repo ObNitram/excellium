@@ -69,7 +69,9 @@ WorkbookContent largeWorkbook(int rowCount) {
       position: 2,
       name: 'Statut',
       type: ColumnType.singleCategory,
-      options: statuses,
+      categories: [
+        for (final name in statuses) Category.identifiedByItsName(name),
+      ],
     ),
     ColumnDef(
       id: id('etiquettes'),
@@ -77,7 +79,9 @@ WorkbookContent largeWorkbook(int rowCount) {
       position: 3,
       name: 'Étiquettes',
       type: ColumnType.multiCategory,
-      options: labels,
+      categories: [
+        for (final name in labels) Category.identifiedByItsName(name),
+      ],
     ),
     ColumnDef(
       id: id('fait'),
@@ -251,7 +255,9 @@ WorkbookContent largeWorkbook(int rowCount) {
           position: 1,
           name: 'Pôle',
           type: ColumnType.singleCategory,
-          options: poles,
+          categories: [
+            for (final name in poles) Category.identifiedByItsName(name),
+          ],
         ),
       ],
       rows: people,

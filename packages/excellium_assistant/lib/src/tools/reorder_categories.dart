@@ -28,12 +28,12 @@ AssistantTool reorderCategories(WorkbookToolContext context) => AssistantTool(
       for (final name in input.strings('categories')) name.trim(),
     ];
     final missing = [
-      for (final category in column.options)
-        if (!ordered.contains(category)) category,
+      for (final category in column.categories)
+        if (!ordered.contains(category.name)) category.name,
     ];
     final unknown = [
-      for (final category in ordered)
-        if (!column.options.contains(category)) category,
+      for (final name in ordered)
+        if (column.categoryNamed(name) == null) name,
     ];
     final repeated = ordered.length != ordered.toSet().length;
     if (missing.isNotEmpty || unknown.isNotEmpty || repeated) {
@@ -48,7 +48,9 @@ AssistantTool reorderCategories(WorkbookToolContext context) => AssistantTool(
         ].join(' '),
       );
     }
-    await context.service.reorderCategories(column, ordered);
+    await context.service.reorderCategories(column, [
+      for (final name in ordered) column.categoryNamed(name)!.id,
+    ]);
     return categoriesOf(context, column);
   },
 );

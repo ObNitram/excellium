@@ -1,6 +1,7 @@
 import '../model/cell_value.dart';
 import '../model/column.dart';
 import '../model/quantity_unit.dart';
+import 'categories.dart';
 import 'duration_text.dart';
 
 enum CellInputError {
@@ -56,10 +57,15 @@ final class CellInputRejected extends CellInputResult {
 ///
 /// [quantityUnit] is the unit of a Quantity column: a number alone is in that
 /// unit, and `3 km` is converted to it.
+///
+/// [categories] are those of a Category column, which the input names: one
+/// they do not define is a new one (see
+/// [CategoryValue.namesOfNewCategories]).
 CellInputResult parseCellInput(
   ColumnType type,
   String input, {
   QuantityUnit? quantityUnit,
+  List<Category> categories = const [],
 }) {
   final text = input.trim();
   if (text.isEmpty) return const CellInputOk(null);
@@ -96,15 +102,12 @@ CellInputResult parseCellInput(
           : CellInputOk(DurationValue(duration));
 
     case ColumnType.singleCategory:
-      return CellInputOk(CategoryValue.single(text));
+      return CellInputOk(categoryValueNaming([text], categories));
 
     case ColumnType.multiCategory:
-      final seen = <String>{};
-      final categories = [
-        for (final part in text.split(RegExp('[,;]')))
-          if (part.trim().isNotEmpty && seen.add(part.trim())) part.trim(),
-      ];
-      return CellInputOk(categories.isEmpty ? null : CategoryValue(categories));
+      return CellInputOk(
+        categoryValueNaming(text.split(RegExp('[,;]')), categories),
+      );
 
     case ColumnType.boolean:
       final value = _parseBool(text);
@@ -118,8 +121,12 @@ CellInputResult parseCellInput(
   }
 }
 
-/// Inverse of [parseCellInput]. A reference has no text form.
-String cellInputText(CellValue? value) => switch (value) {
+/// Inverse of [parseCellInput]. A reference has no text form. [categories] are
+/// those of the column of a Category value, which name what it holds.
+String cellInputText(
+  CellValue? value, {
+  List<Category> categories = const [],
+}) => switch (value) {
   null => '',
   TextValue(:final text) => text,
   NumberValue(:final number) => formatNumber(number),
@@ -127,7 +134,9 @@ String cellInputText(CellValue? value) => switch (value) {
     '${_two(date.day)}/${_two(date.month)}/${date.year.toString().padLeft(4, '0')}',
   EventValue() => _eventText(value),
   DurationValue(:final duration) => durationText(duration),
-  CategoryValue(:final categories) => categories.join(', '),
+  CategoryValue() => categoryNamesAmong({
+    for (final category in categories) category.id: category,
+  }, value).join(', '),
   BoolValue(:final value) => value ? 'vrai' : 'faux',
   ReferenceValue() => '',
 };
@@ -191,24 +200,46 @@ String _withoutExponent(String shortest) {
 /// [sourceUnit] is the unit of the column when it is a Quantity column: its
 /// numbers become a text such as `3 km`. [targetUnit] is the one it has once
 /// it is a Quantity column (see [unitOnBecomingQuantity]).
+///
+/// [sourceCategories] are those of the column [value] comes from, and
+/// [targetCategories] those of the column it goes to: the same ones, unless
+/// given, as for a column that changes type. Between two columns, a category
+/// goes by its name.
 CellValue? convertCellValue(
   CellValue? value,
   ColumnType target, {
   QuantityUnit? sourceUnit,
   QuantityUnit? targetUnit,
+  List<Category> sourceCategories = const [],
+  List<Category>? targetCategories,
 }) {
   if (value == null) return null;
-  if (value.fits(target)) return value;
-  if (value is CategoryValue && target == ColumnType.singleCategory) {
-    return CategoryValue.single(value.categories.first);
+  var source = value;
+  if (value is CategoryValue) {
+    final staysInItsColumn = targetCategories == null;
+    if (staysInItsColumn && value.fits(target)) return value;
+    if (target == ColumnType.singleCategory) {
+      final defined = {for (final category in sourceCategories) category.id};
+      final first = value.categoryIds.where(defined.contains).firstOrNull;
+      if (first == null) return null;
+      source = CategoryValue.single(first);
+      if (staysInItsColumn) return source;
+    }
+  } else if (value.fits(target)) {
+    return value;
   }
   if (value is EventValue && target == ColumnType.date) return value.firstDay;
-  final text = switch ((value, sourceUnit)) {
+  final text = switch ((source, sourceUnit)) {
     (NumberValue(:final number), final unit?) =>
       '${formatNumber(number)} ${unit.symbol}',
-    _ => cellInputText(value),
+    _ => cellInputText(source, categories: sourceCategories),
   };
-  final result = parseCellInput(target, text, quantityUnit: targetUnit);
+  final result = parseCellInput(
+    target,
+    text,
+    quantityUnit: targetUnit,
+    categories: targetCategories ?? sourceCategories,
+  );
   return switch (result) {
     CellInputOk(:final value) => value,
     CellInputRejected() => null,
@@ -224,8 +255,8 @@ QuantityUnit? unitOnBecomingQuantity(
 ) {
   for (final value in values) {
     if (value == null || value is NumberValue) continue;
-    if (_splitQuantity(cellInputText(value)) case (:final symbol, number: _)
-        when symbol.isNotEmpty) {
+    if (_splitQuantity(cellInputText(value, categories: column.categories))
+        case (:final symbol, number: _) when symbol.isNotEmpty) {
       if (quantityUnitWithSymbol(symbol) case final unit?) return unit;
     }
   }

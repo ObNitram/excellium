@@ -113,8 +113,12 @@ class CellEntry extends Notifier<CellEntryRefusal?> {
     selectAll();
   }
 
-  static String _text(SelectedCell? cell) =>
-      cell == null ? '' : cellInputText(cell.row[cell.column.id]);
+  static String _text(SelectedCell? cell) => cell == null
+      ? ''
+      : cellInputText(
+          cell.row[cell.column.id],
+          categories: cell.column.categories,
+        );
 
   /// A deleted row or column has nothing left to receive.
   bool _isStillInItsSheet(SelectedCell cell) {
@@ -139,6 +143,7 @@ class CellEntry extends Notifier<CellEntryRefusal?> {
       cell.column.type,
       text,
       quantityUnit: cell.column.quantityUnit,
+      categories: cell.column.categories,
     );
     final accepted =
         input is CellInputOk && !_refusedByConstraint(cell, input.value);

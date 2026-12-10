@@ -16,7 +16,7 @@ ColumnDef col(
   position: position,
   type: type,
   style: style,
-  options: options,
+  categories: [for (final name in options) Category.identifiedByItsName(name)],
 );
 
 SheetRow row(
@@ -201,45 +201,71 @@ void main() {
       options: ['À faire', 'En cours'],
     );
 
-    test('withCategoriesOf : celles de la colonne d\'abord, puis les '
-        'nouvelles que les valeurs apportent, sans doublon', () {
+    test('withCategoriesOnlyValuesHold : celles de la colonne d\'abord, puis '
+        'une par identifiant que seules les valeurs portent, sans '
+        'doublon', () {
       expect(
-        withCategoriesOf(column.options, [
+        withCategoriesOnlyValuesHold(column.categories, [
           CategoryValue.single('Terminé'),
           null,
           CategoryValue.single('En cours'),
           const TextValue('Pas une catégorie'),
-          CategoryValue(['Bloqué', ' Terminé ']),
+          CategoryValue(['Bloqué', 'Terminé']),
         ]),
-        ['À faire', 'En cours', 'Terminé', 'Bloqué'],
+        const [
+          Category.identifiedByItsName('À faire'),
+          Category.identifiedByItsName('En cours'),
+          Category.identifiedByItsName('Terminé'),
+          Category.identifiedByItsName('Bloqué'),
+        ],
       );
-      expect(withCategoriesOf(column.options, const []), column.options);
+      expect(
+        withCategoriesOnlyValuesHold(column.categories, const []),
+        column.categories,
+      );
     });
 
+    const abc = [
+      Category(id: 'a', name: 'A'),
+      Category(id: 'b', name: 'B'),
+      Category(id: 'c', name: 'C'),
+    ];
+
     test('toggleCategory en catégorie unique : remplace, ou vide', () {
-      final current = CategoryValue.single('A');
+      final current = CategoryValue.single('a');
       expect(
-        toggleCategory(current, 'B', multiple: false),
-        CategoryValue.single('B'),
+        toggleCategory(current, 'B', categories: abc, multiple: false),
+        CategoryValue.single('b'),
       );
-      expect(toggleCategory(current, 'A', multiple: false), isNull);
       expect(
-        toggleCategory(null, 'A', multiple: false),
-        CategoryValue.single('A'),
+        toggleCategory(current, 'A', categories: abc, multiple: false),
+        isNull,
+      );
+      expect(
+        toggleCategory(null, 'A', categories: abc, multiple: false),
+        CategoryValue.single('a'),
       );
     });
 
     test('toggleCategory en catégorie multiple : ajoute ou retire', () {
-      final current = CategoryValue(['A', 'B']);
+      final current = CategoryValue(['a', 'b']);
       expect(
-        toggleCategory(current, 'C', multiple: true),
-        CategoryValue(['A', 'B', 'C']),
+        toggleCategory(current, 'C', categories: abc, multiple: true),
+        CategoryValue(['a', 'b', 'c']),
       );
       expect(
-        toggleCategory(current, 'A', multiple: true),
-        CategoryValue(['B']),
+        toggleCategory(current, 'A', categories: abc, multiple: true),
+        CategoryValue(['b']),
       );
-      expect(toggleCategory(CategoryValue(['A']), 'A', multiple: true), isNull);
+      expect(
+        toggleCategory(
+          CategoryValue(['a']),
+          'A',
+          categories: abc,
+          multiple: true,
+        ),
+        isNull,
+      );
     });
   });
 
@@ -471,12 +497,15 @@ void main() {
         );
 
         final c = await column();
-        expect(c.options, ['Urgent', 'Client']);
-        expect((await rows())[0][c.id], CategoryValue(['Urgent', 'Client']));
+        expect(c.categoryNames, ['Urgent', 'Client']);
+        expect(c.categoryNamesOf((await rows())[0][c.id]), [
+          'Urgent',
+          'Client',
+        ]);
 
         await service.toggleCellCategory((await rows())[0], c, 'Urgent');
-        expect((await rows())[0][c.id], CategoryValue(['Client']));
-        expect((await column()).options, ['Urgent', 'Client']);
+        expect(c.categoryNamesOf((await rows())[0][c.id]), ['Client']);
+        expect((await column()).categoryNames, ['Urgent', 'Client']);
       },
     );
 

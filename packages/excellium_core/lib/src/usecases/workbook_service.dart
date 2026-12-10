@@ -88,22 +88,40 @@ final class WorkbookService {
     }
   });
 
-  /// A category is always one of those of its column: [values] that bring new
-  /// ones add them to it, in the order they come. To be called in the
-  /// transaction that writes the values.
-  Future<void> _addCategoriesOf(
+  /// Defines in [column] the categories that [values] name for the first time
+  /// (see [CategoryValue.namesOfNewCategories]), in the order they come, and
+  /// returns their identifiers by name: [withNewCategoriesHeldByIdentifier]
+  /// then gives the values to store. To be called in the transaction that
+  /// writes the values.
+  Future<Map<String, String>> _defineNewCategoriesOf(
     ColumnDef column,
     Iterable<CellValue?> values,
   ) async {
-    // The copy of the caller is enough to tell that there is nothing to add,
-    // which is the usual case: a column is not written for nothing.
-    final known = column.options;
-    if (withCategoriesOf(known, values).length == known.length) return;
-    await _updateColumn(
-      column,
-      (current) =>
-          current.copyWith(options: withCategoriesOf(current.options, values)),
-    );
+    final names = {
+      for (final value in values)
+        if (value is CategoryValue)
+          for (final name in value.namesOfNewCategories)
+            if (name.trim().isNotEmpty) name.trim(),
+    };
+    final idsByName = <String, String>{};
+    // The usual case: a column is not written for nothing.
+    if (names.isEmpty) return idsByName;
+    await _updateColumn(column, (current) {
+      idsByName.addAll({
+        for (final category in current.categories) category.name: category.id,
+      });
+      // The column as it is stored may already define one of them: the copy
+      // of the caller was behind.
+      final added = [
+        for (final name in names)
+          if (!idsByName.containsKey(name)) Category.withNewId(name),
+      ];
+      idsByName.addAll({
+        for (final category in added) category.name: category.id,
+      });
+      return current.copyWith(categories: [...current.categories, ...added]);
+    });
+    return idsByName;
   }
 
   Future<T> _withoutRecordingInHistory<T>(Future<T> Function() action) async {
@@ -134,10 +152,9 @@ final class WorkbookService {
   /// Undoing an entry alone writes back what it had changed over the changes
   /// made since, which may break the rules of the workbook. This puts them
   /// right: a value that does not fit the type of its column is converted, or
-  /// erased; a category its column does not define is added to it; a
-  /// Reference column loses its link to a sheet that no longer exists, and its
-  /// cells the rows that are not in its linked sheet; views and searches stop
-  /// citing columns that no longer exist.
+  /// erased; a Reference column loses its link to a sheet that no longer
+  /// exists, and its cells the rows that are not in its linked sheet; views and
+  /// searches stop citing columns that no longer exist.
   Future<void> _repairAfterRevert() async {
     final sheets = await _store.sheets.getSheets();
     final columnsBySheet = {
@@ -181,7 +198,7 @@ final class WorkbookService {
             );
           }
         }
-        final values = <CellValue>[];
+        final fittingByRow = <RowId, CellValue?>{};
         for (final row in rowsBySheet[sheet.id]!) {
           final value = row[column.id];
           if (value == null) continue;
@@ -202,14 +219,23 @@ final class WorkbookService {
               value,
               column.type,
               targetUnit: column.quantityUnit,
+              sourceCategories: column.categories,
             ),
           };
-          if (fitting != value) {
-            await _store.rows.setCell(row.id, column.id, fitting);
-          }
-          if (fitting != null) values.add(fitting);
+          if (fitting != value) fittingByRow[row.id] = fitting;
         }
-        await _addCategoriesOf(column, values);
+        final idsOfNewCategories = await _defineNewCategoriesOf(
+          column,
+          fittingByRow.values,
+        );
+        for (final MapEntry(key: rowId, value: fitting)
+            in fittingByRow.entries) {
+          await _store.rows.setCell(
+            rowId,
+            column.id,
+            withNewCategoriesHeldByIdentifier(fitting, idsOfNewCategories),
+          );
+        }
       }
       final columnIds = columnIdsBySheet[sheet.id]!;
       for (final view in await _store.views.getViews(sheet.id)) {
@@ -568,11 +594,16 @@ final class WorkbookService {
         );
       }
       target ??= await _store.rows.addRow(sheetId);
+      final stored = <ColumnId, CellValue>{};
       for (final MapEntry(key: columnId, :value) in values.entries) {
-        await _addCategoriesOf(columns[columnId]!, [value]);
-        await _store.rows.setCell(target.id, columnId, value);
+        final defined = withNewCategoriesHeldByIdentifier(
+          value,
+          await _defineNewCategoriesOf(columns[columnId]!, [value]),
+        );
+        await _store.rows.setCell(target.id, columnId, defined);
+        if (defined != null) stored[columnId] = defined;
       }
-      return target.copyWith(cells: {...target.cells, ...values});
+      return target.copyWith(cells: {...target.cells, ...stored});
     });
   });
 
@@ -582,127 +613,87 @@ final class WorkbookService {
     'Ajout de la catégorie « ${name.trim()} » à « ${column.label} »',
     () async {
       final trimmed = name.trim();
-      if (trimmed.isEmpty || column.options.contains(trimmed)) return false;
+      if (trimmed.isEmpty || column.categoryNamed(trimmed) != null) {
+        return false;
+      }
       await _updateColumn(
         column,
-        (current) => current.options.contains(trimmed)
+        (current) => current.categoryNamed(trimmed) != null
             ? current
-            : current.copyWith(options: [...current.options, trimmed]),
+            : current.copyWith(
+                categories: [
+                  ...current.categories,
+                  Category.withNewId(trimmed),
+                ],
+              ),
       );
       return true;
     },
   );
 
-  /// Removes [category] from those of [column] and from the cells that hold
-  /// it: a cell of a single-category column becomes empty, a cell of a
-  /// multiple-category one loses it. The saved views that filtered on it no
-  /// longer do. Returns `false` if [column] has no such category.
-  Future<bool> deleteCategory(ColumnDef column, String category) =>
-      _change('Suppression de la catégorie « ${category.trim()} » de '
-          '« ${column.label} »', () async {
-        final name = category.trim();
-        return _store.transaction(() async {
-          var wasACategory = false;
-          await _updateColumn(column, (current) {
-            wasACategory = current.options.contains(name);
-            return current.copyWith(
-              options: [
-                for (final other in current.options)
-                  if (other != name) other,
-              ],
-              pillColors: {...current.pillColors}..remove(name),
-            );
-          });
-          if (!wasACategory) return false;
-
-          for (final row in await _store.rows.getRows(column.sheetId)) {
-            final value = row[column.id];
-            if (value is! CategoryValue || !value.categories.contains(name)) {
-              continue;
-            }
-            final remaining = [
-              for (final other in value.categories)
-                if (other != name) other,
-            ];
-            await _store.rows.setCell(
-              row.id,
-              column.id,
-              remaining.isEmpty ? null : CategoryValue(remaining),
-            );
-          }
-          for (final view in await _store.views.getViews(column.sheetId)) {
-            final cleaned = view.spec.withoutCategory(column.id, name);
-            if (cleaned != view.spec) {
-              await _store.views.updateView(view.copyWith(spec: cleaned));
-            }
-          }
-          return true;
-        });
+  /// Removes the category [categoryId] from those of [column], and with it
+  /// the color of its pills. The saved views that filtered on it no longer do.
+  /// The cells that held it are not written: they keep an identifier that
+  /// counts for nothing, and find the category again if the deletion is
+  /// undone. Returns `false` if [column] has no such category.
+  Future<bool> deleteCategory(ColumnDef column, String categoryId) => _change(
+    'Suppression de la catégorie '
+    '« ${column.categoryOfId(categoryId)?.name ?? ''} » de « ${column.label} »',
+    () => _store.transaction(() async {
+      var wasACategory = false;
+      await _updateColumn(column, (current) {
+        wasACategory = current.categoryOfId(categoryId) != null;
+        return current.copyWith(
+          categories: [
+            for (final other in current.categories)
+              if (other.id != categoryId) other,
+          ],
+          pillColors: {...current.pillColors}..remove(categoryId),
+        );
       });
+      if (!wasACategory) return false;
 
-  /// Gives [newName] to [category] in [column]: in its list, where it keeps its
-  /// place, in the cells that hold it and in the filters of the saved views.
-  /// Returns `false` if [column] has no such category, or if [newName] is empty
-  /// or already that of another category.
+      for (final view in await _store.views.getViews(column.sheetId)) {
+        final cleaned = view.spec.withoutCategory(column.id, categoryId);
+        if (cleaned != view.spec) {
+          await _store.views.updateView(view.copyWith(spec: cleaned));
+        }
+      }
+      return true;
+    }),
+  );
+
+  /// Gives [newName] to the category [categoryId] of [column], which keeps its
+  /// place. Only the column is written: cells, filters and pill colors know
+  /// the category by its identifier. Returns `false` if [column] has no such
+  /// category, or if [newName] is empty or already that of a category.
   Future<bool> renameCategory(
     ColumnDef column,
-    String category,
+    String categoryId,
     String newName,
-  ) => _change(
-    'Renommage de la catégorie « ${category.trim()} » en « ${newName.trim()} »',
-    () async {
-      final oldName = category.trim();
-      final name = newName.trim();
-      if (name.isEmpty || name == oldName) return false;
-      return _store.transaction(() async {
-        var renamed = false;
-        await _updateColumn(column, (current) {
-          if (!current.options.contains(oldName) ||
-              current.options.contains(name)) {
-            return current;
-          }
-          renamed = true;
-          return current.copyWith(
-            options: [
-              for (final other in current.options)
-                other == oldName ? name : other,
-            ],
-            pillColors: {
-              for (final MapEntry(:key, :value) in current.pillColors.entries)
-                key == oldName ? name : key: value,
-            },
-          );
-        });
-        if (!renamed) return false;
-
-        for (final row in await _store.rows.getRows(column.sheetId)) {
-          final value = row[column.id];
-          if (value is! CategoryValue || !value.categories.contains(oldName)) {
-            continue;
-          }
-          await _store.rows.setCell(
-            row.id,
-            column.id,
-            CategoryValue([
-              for (final other in value.categories)
-                other == oldName ? name : other,
-            ]),
-          );
-        }
-        for (final view in await _store.views.getViews(column.sheetId)) {
-          final updated = view.spec.withRenamedCategory(
-            column.id,
-            oldName,
-            name,
-          );
-          if (updated != view.spec) {
-            await _store.views.updateView(view.copyWith(spec: updated));
-          }
-        }
-        return true;
-      });
-    },
-  );
+  ) => _change('Renommage de la catégorie '
+      '« ${column.categoryOfId(categoryId)?.name ?? ''} » en '
+      '« ${newName.trim()} »', () async {
+    final name = newName.trim();
+    if (name.isEmpty) return false;
+    var renamed = false;
+    await _updateColumn(column, (current) {
+      if (current.categoryOfId(categoryId) == null ||
+          current.categoryNamed(name) != null) {
+        return current;
+      }
+      renamed = true;
+      return current.copyWith(
+        categories: [
+          for (final other in current.categories)
+            other.id == categoryId
+                ? Category(id: categoryId, name: name)
+                : other,
+        ],
+      );
+    });
+    return renamed;
+  });
 
   Future<void> moveSheet(int from, int to) =>
       _change('Déplacement d\'une feuille', () async {
@@ -919,40 +910,57 @@ final class WorkbookService {
         ),
       );
 
-  /// Also adds the category to those of the column if it is new.
+  /// Picks in the cell the category of [column] named [categoryName], or
+  /// takes it out if the cell held it (see [toggleCategory]). A name that
+  /// [column] does not define yet becomes one of its categories.
   Future<void> toggleCellCategory(
     SheetRow row,
     ColumnDef column,
-    String category,
+    String categoryName,
   ) => _change('Saisie dans ${_cellLabel(column, row)}', () async {
-    final name = category.trim();
+    final name = categoryName.trim();
     if (name.isEmpty) return Future.value();
     return _store.transaction(() async {
       final value = toggleCategory(
         row[column.id],
         name,
+        categories: column.categories,
         multiple: column.type == ColumnType.multiCategory,
       );
       await _refuseIfConstraintBroken(column, row, value);
-      await _addCategoriesOf(column, [CategoryValue.single(name)]);
-      await _store.rows.setCell(row.id, column.id, value);
+      await _store.rows.setCell(
+        row.id,
+        column.id,
+        withNewCategoriesHeldByIdentifier(
+          value,
+          await _defineNewCategoriesOf(column, [value]),
+        ),
+      );
     });
   });
 
-  /// Also the order of the kanban steps. [ordered] holds every category of
-  /// the column.
-  Future<void> reorderCategories(ColumnDef column, List<String> ordered) =>
-      _change(
-        'Ordre des catégories de « ${column.label} »',
-        () => _updateColumn(
-          column,
-          (current) => current.copyWith(options: ordered),
-        ),
+  /// Also the order of the kanban steps. [orderedCategoryIds] holds every
+  /// category of the column: one it leaves out goes after them.
+  Future<void> reorderCategories(
+    ColumnDef column,
+    List<String> orderedCategoryIds,
+  ) => _change(
+    'Ordre des catégories de « ${column.label} »',
+    () => _updateColumn(column, (current) {
+      final categoriesById = current.categoriesById;
+      return current.copyWith(
+        categories: [
+          for (final id in orderedCategoryIds) ?categoriesById.remove(id),
+          ...categoriesById.values,
+        ],
       );
+    }),
+  );
 
-  /// Gives [color], in 32-bit ARGB, to the pills of [key] in [column]: a
-  /// category of a Category column, or the id of a row of the linked sheet in
-  /// a Reference column. `null` gives them back the default color.
+  /// Gives [color], in 32-bit ARGB, to the pills of [key] in [column]: the
+  /// identifier of a category of a Category column, or the id of a row of the
+  /// linked sheet in a Reference column. `null` gives them back the default
+  /// color.
   Future<void> setPillColor(ColumnDef column, String key, int? color) =>
       _change(
         'Couleur d\'une pastille de « ${column.label} »',
@@ -1190,7 +1198,7 @@ final class WorkbookService {
         await _store.views.updateView(view.copyWith(spec: cleaned));
       }
     }
-    final converted = <CellValue?>[];
+    final converted = <RowId, CellValue?>{};
     for (final row in rows) {
       final before = row[column.id];
       if (before == null) continue;
@@ -1199,13 +1207,21 @@ final class WorkbookService {
         type,
         sourceUnit: sourceUnit,
         targetUnit: targetUnit,
+        sourceCategories: stored.categories,
       );
-      converted.add(after);
-      if (after != before) {
-        await _store.rows.setCell(row.id, column.id, after);
-      }
+      if (after != before) converted[row.id] = after;
     }
-    await _addCategoriesOf(column, converted);
+    final idsOfNewCategories = await _defineNewCategoriesOf(
+      column,
+      converted.values,
+    );
+    for (final MapEntry(key: rowId, value: after) in converted.entries) {
+      await _store.rows.setCell(
+        rowId,
+        column.id,
+        withNewCategoriesHeldByIdentifier(after, idsOfNewCategories),
+      );
+    }
   }
 
   /// Gives [unit] to a Quantity column. When the previous unit converts to it,
@@ -1287,6 +1303,7 @@ final class WorkbookService {
       stored.type,
       input,
       quantityUnit: stored.quantityUnit,
+      categories: stored.categories,
     );
     switch (result) {
       case CellInputRejected(:final error):
@@ -1353,8 +1370,14 @@ final class WorkbookService {
           await _refuseIfConstraintBroken(column, filled, filled[column.id]);
         }
         for (final MapEntry(key: column, :value) in changed.entries) {
-          await _addCategoriesOf(column, [value]);
-          await _store.rows.setCell(row.id, column.id, value);
+          await _store.rows.setCell(
+            row.id,
+            column.id,
+            withNewCategoriesHeldByIdentifier(
+              value,
+              await _defineNewCategoriesOf(column, [value]),
+            ),
+          );
         }
       }),
     );
@@ -1463,14 +1486,28 @@ final class WorkbookService {
           }
         }
         final valuesByColumn = <ColumnId, (ColumnDef, List<CellValue?>)>{};
+        for (final values in allValues) {
+          for (final MapEntry(key: column, :value) in values.entries) {
+            (valuesByColumn[column.id] ??= (column, [])).$2.add(value);
+          }
+        }
+        final idsOfNewCategories = {
+          for (final MapEntry(key: columnId, value: (column, values))
+              in valuesByColumn.entries)
+            columnId: await _defineNewCategoriesOf(column, values),
+        };
         Future<void> setCell(
           SheetRow row,
           ColumnDef column,
           CellValue? value,
-        ) async {
-          (valuesByColumn[column.id] ??= (column, [])).$2.add(value);
-          await _store.rows.setCell(row.id, column.id, value);
-        }
+        ) => _store.rows.setCell(
+          row.id,
+          column.id,
+          withNewCategoriesHeldByIdentifier(
+            value,
+            idsOfNewCategories[column.id]!,
+          ),
+        );
 
         for (final (:row, :values) in written) {
           for (final MapEntry(key: column, :value) in values.entries) {
@@ -1494,9 +1531,6 @@ final class WorkbookService {
             await setCell(added, column, value);
           }
         }
-        for (final (column, values) in valuesByColumn.values) {
-          await _addCategoriesOf(column, values);
-        }
       }),
     );
   }
@@ -1510,8 +1544,14 @@ final class WorkbookService {
     '${_cellLabel(column, row)}',
     () => _store.transaction(() async {
       await _refuseIfConstraintBroken(column, row, value);
-      await _addCategoriesOf(column, [value]);
-      await _store.rows.setCell(row.id, column.id, value);
+      await _store.rows.setCell(
+        row.id,
+        column.id,
+        withNewCategoriesHeldByIdentifier(
+          value,
+          await _defineNewCategoriesOf(column, [value]),
+        ),
+      );
     }),
   );
 

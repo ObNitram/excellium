@@ -251,7 +251,7 @@ void main() {
           ColumnType.singleCategory,
           sourceUnit: QuantityUnit.kilogram,
         ),
-        CategoryValue.single('2,5 kg'),
+        CategoryValue.ofNewCategories(['2,5 kg']),
       );
     });
 

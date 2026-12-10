@@ -19,14 +19,22 @@ void main() {
     position: 1,
     name: 'Statut',
     type: ColumnType.singleCategory,
-    options: ['À faire', 'En cours', 'Terminé'],
+    categories: [
+      Category.identifiedByItsName('À faire'),
+      Category.identifiedByItsName('En cours'),
+      Category.identifiedByItsName('Terminé'),
+    ],
   );
   const tags = ColumnDef(
     id: ColumnId('tags'),
     sheetId: sheetId,
     position: 2,
     type: ColumnType.multiCategory,
-    options: ['Design', 'Urgent', 'Technique'],
+    categories: [
+      Category.identifiedByItsName('Design'),
+      Category.identifiedByItsName('Urgent'),
+      Category.identifiedByItsName('Technique'),
+    ],
   );
   const owner = ColumnDef(
     id: ColumnId('resp'),
@@ -73,7 +81,7 @@ void main() {
     () {
       final groups = groupRows(column: status, shown: rows, all: rows);
 
-      expect(groups.map((g) => g.category), [
+      expect(groups.map((g) => g.categoryId), [
         'À faire',
         'En cours',
         'Terminé',
@@ -96,7 +104,7 @@ void main() {
       hideEmpty: true,
     );
 
-    expect(groups.map((g) => g.category), ['À faire']);
+    expect(groups.map((g) => g.categoryId), ['À faire']);
   });
 
   test('les lignes d\'un groupe gardent l\'ordre de la vue', () {
@@ -114,7 +122,7 @@ void main() {
     () {
       final groups = groupRows(column: tags, shown: rows, all: rows);
 
-      expect(groups.map((g) => g.category), [
+      expect(groups.map((g) => g.categoryId), [
         'Design',
         'Urgent',
         'Technique',
@@ -188,7 +196,8 @@ void main() {
   });
 
   group('changer de groupe', () {
-    RowGroup category(String name) => RowGroup(category: name, rows: const []);
+    RowGroup category(String name) =>
+        RowGroup(categoryId: name, rows: const []);
     RowGroup linked(String id) =>
         RowGroup(reference: RowId(id), rows: const []);
     const none = RowGroup(rows: []);

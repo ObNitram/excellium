@@ -503,8 +503,12 @@ class _ViewBarState extends ConsumerState<ViewBar> {
             ? null
             : formatCell(DurationValue(v), ColumnType.duration);
         return range(show(min), show(max));
-      case CategoryAnyOf(:final categories):
-        return '$name est ${categories.join(' ou ')}';
+      case CategoryAnyOf(:final categoryIds):
+        final names = [
+          for (final category in column.categories)
+            if (categoryIds.contains(category.id)) category.name,
+        ];
+        return '$name est ${names.join(' ou ')}';
       case BoolIs(:final value):
         return '$name est ${value ? 'Vrai' : 'Faux'}';
       case ReferenceAnyOf(:final rowIds):

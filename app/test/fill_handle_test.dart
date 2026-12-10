@@ -156,11 +156,11 @@ void main() {
     await fillTo(tester, 'C3');
 
     expect(await book.cell(2, 'Budget'), const NumberValue(600));
+    expect(await book.categoryNamesAt(2, 'Statut'), ['Atelier client']);
     expect(
-      await book.cell(2, 'Statut'),
-      CategoryValue.single('Atelier client'),
+      (await book.column('Statut')).categoryNames,
+      contains('Atelier client'),
     );
-    expect((await book.column('Statut')).options, contains('Atelier client'));
   });
 
   testWidgets('pendant le glisser, les cases à remplir sont encadrées', (

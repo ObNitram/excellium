@@ -484,6 +484,7 @@ class _CellRangeSelectorState extends ConsumerState<CellRangeSelector>
       cell.column.type,
       entry.controller.text,
       quantityUnit: cell.column.quantityUnit,
+      categories: cell.column.categories,
     );
     if (input is! CellInputOk) return rows;
     return [

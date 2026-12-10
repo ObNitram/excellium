@@ -95,12 +95,8 @@ class ViewSpecNotifier extends Notifier<ViewSpec> {
       state = state.withFilterFitting(columnId, type);
 
   /// Meant for a deleted category.
-  void forgetCategory(ColumnId columnId, String category) =>
-      state = state.withoutCategory(columnId, category);
-
-  /// Meant for a renamed category.
-  void renameCategory(ColumnId columnId, String category, String newName) =>
-      state = state.withRenamedCategory(columnId, category, newName);
+  void forgetCategory(ColumnId columnId, String categoryId) =>
+      state = state.withoutCategory(columnId, categoryId);
 
   /// Meant for a Quantity column whose values were converted to another unit.
   void convertQuantityFilter(
@@ -260,16 +256,6 @@ class CollapsedGroups extends Notifier<Set<String>> {
 
   void unfold(ColumnDef column, RowGroup group) =>
       state = {...state}..remove(idOf(column, group));
-
-  /// A folded group stays folded once its category is renamed.
-  void renameCategory(ColumnDef column, String category, String newName) {
-    final oldId = idOf(column, RowGroup(category: category, rows: const []));
-    if (!state.contains(oldId)) return;
-    final newId = idOf(column, RowGroup(category: newName, rows: const []));
-    state = {...state}
-      ..remove(oldId)
-      ..add(newId);
-  }
 }
 
 bool isLayoutKeyCandidate(LayoutKind kind, ColumnDef column) => switch (kind) {

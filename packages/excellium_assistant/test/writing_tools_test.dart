@@ -305,14 +305,11 @@ void main() {
         ],
       });
 
-      expect(await book.cell(4, 'Statut'), CategoryValue.single('Bloqué'));
-      expect(
-        await book.cell(4, 'Étiquettes'),
-        CategoryValue(['Client', 'Urgent']),
-      );
+      expect((await book.columnTexts('Statut'))[3], 'Bloqué');
+      expect((await book.columnTexts('Étiquettes'))[3], 'Client, Urgent');
       // A category the model writes for the first time becomes one of those
       // of its column.
-      expect((await book.column('Statut')).options, [
+      expect((await book.column('Statut')).categoryNames, [
         'À faire',
         'En cours',
         'Terminé',

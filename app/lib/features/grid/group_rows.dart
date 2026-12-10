@@ -16,7 +16,9 @@ import 'grid_providers.dart';
 /// Its category, the label of the referenced row, or "Sans statut" for the rows
 /// without a value.
 String groupName(WidgetRef ref, ColumnDef column, RowGroup group) {
-  if (group.category case final category?) return category;
+  if (group.categoryId case final id?) {
+    return column.categoryOfId(id)?.name ?? '';
+  }
   if (group.reference case final id?) {
     final target = column.reference?.targetSheetId;
     final labels = target == null

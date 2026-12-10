@@ -65,10 +65,11 @@ class KanbanBoard extends ConsumerWidget {
     final linkedRowLabels = stepsAreCategories
         ? const <RowId, String>{}
         : ref.watch(rowLabelsProvider(linkedSheetId));
-    // A step is known by its category, or by the id of the row it links to.
+    // A step is known by the identifier of its category, or by the id of the
+    // row it links to.
     final List<String> steps;
     if (stepsAreCategories) {
-      steps = keyColumn.options;
+      steps = [for (final category in keyColumn.categories) category.id];
     } else {
       final linkedRowIds = {
         for (final row in allRows)
@@ -86,8 +87,11 @@ class KanbanBoard extends ConsumerWidget {
     }
     final knownSteps = steps.toSet();
     String stepOf(SheetRow row) => switch (row[keyColumn.id]) {
-      CategoryValue(:final categories) => categories.first,
-      // A card that links to a deleted row goes without a step.
+      // A card that only holds what a deleted category left goes without a
+      // step.
+      CategoryValue(:final categoryIds) =>
+        categoryIds.where(knownSteps.contains).firstOrNull ?? '',
+      // So does a card that links to a deleted row.
       ReferenceValue(:final rowIds)
           when rowIds.isNotEmpty && knownSteps.contains(rowIds.first.value) =>
         rowIds.first.value,
@@ -98,7 +102,7 @@ class KanbanBoard extends ConsumerWidget {
         : ReferenceValue([RowId(step)]);
     String nameOfStep(String step) => switch (step) {
       '' => 'Sans étape',
-      _ when stepsAreCategories => step,
+      _ when stepsAreCategories => keyColumn.categoryOfId(step)?.name ?? '',
       _ => linkedRowLabels[RowId(step)] ?? 'Ligne supprimée',
     };
     final hasUnassigned = allRows.any(
@@ -200,6 +204,7 @@ class KanbanBoard extends ConsumerWidget {
         labelColumn.type,
         name,
         quantityUnit: labelColumn.quantityUnit,
+        categories: labelColumn.categories,
       )) {
         case CellInputRejected(error: CellInputError.notTypable):
           return 'La colonne « ${labelColumn.label} », qui donne leur nom aux '
@@ -211,7 +216,7 @@ class KanbanBoard extends ConsumerWidget {
         case CellInputOk(:final value?):
           label = value;
       }
-      final labelText = plainText(label);
+      final labelText = plainText(label, labelColumn);
       if (steps.any((step) => nameOfStep(step) == labelText)) {
         return 'L\'étape « $labelText » existe déjà.';
       }
@@ -285,7 +290,11 @@ class KanbanBoard extends ConsumerWidget {
                   // delete.
                   onDelete: !stepsAreCategories || step.isEmpty
                       ? null
-                      : () => deleteCategory(context, keyColumn, step),
+                      : () => deleteCategory(
+                          context,
+                          keyColumn,
+                          keyColumn.categoryOfId(step)!,
+                        ),
                   onRename: !stepsAreCategories || step.isEmpty
                       ? null
                       : (name) =>
@@ -332,6 +341,7 @@ class KanbanBoard extends ConsumerWidget {
             row[titleColumn.id],
             titleColumn.type,
             quantityUnit: titleColumn.quantityUnit,
+            categories: titleColumn.categories,
           );
     return text.isEmpty ? 'Ligne ${row.position + 1}' : text;
   }
@@ -385,6 +395,7 @@ class KanbanBoard extends ConsumerWidget {
       column.type,
       quantityUnit: column.quantityUnit,
       durationDisplay: style.durationDisplay,
+      categories: column.categories,
     );
   }
 }
