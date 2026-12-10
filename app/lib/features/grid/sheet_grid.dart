@@ -25,6 +25,7 @@ import 'grid_shimmer.dart';
 import 'grid_scrollbar.dart';
 import 'group_rows.dart';
 import 'header_click.dart';
+import 'sliver_varied_extent_list_with_item_ends.dart';
 
 /// Column headers, row numbers, cells, and below the table the calc pane.
 ///
@@ -64,6 +65,24 @@ final class _GroupAddItem extends _TableListItem {
   const _GroupAddItem(this.group);
 
   final RowGroup group;
+}
+
+/// The key of an item of the table, which also tells where the item was built:
+/// that is nearly always where the next build has it.
+final class _TableListItemKey extends LocalKey {
+  const _TableListItemKey(this.id, {required this.builtAtIndex});
+
+  final Object id;
+
+  /// Not part of what makes two keys the same.
+  final int builtAtIndex;
+
+  @override
+  bool operator ==(Object other) =>
+      other is _TableListItemKey && other.id == id;
+
+  @override
+  int get hashCode => id.hashCode;
 }
 
 /// The button that adds a row, or a message.
@@ -360,14 +379,23 @@ class _SheetGridState extends ConsumerState<SheetGrid> {
 
     // A row keeps its element, and the field being typed in keeps its focus,
     // when the save moves the row (a sorted column, a filter).
-    Key keyOf(_TableListItem item) => switch (item) {
-      _RowItem(:final row, :final group) => ValueKey((group?.key, row.id)),
-      _GroupItem(:final group) => ValueKey(('group', group.key)),
-      _GroupAddItem(:final group) => ValueKey(('add', group.key)),
+    Object idOf(_TableListItem item) => switch (item) {
+      _RowItem(:final row, :final group) => (group?.key, row.id),
+      _GroupItem(:final group) => ('group', group.key),
+      _GroupAddItem(:final group) => ('add', group.key),
     };
-    final indexOfKey = {
-      for (final (index, item) in items.indexed) keyOf(item): index,
+    // Only built when an item is no longer where it was: on a large sheet,
+    // it costs more than the rest of this build.
+    late final indexOfId = {
+      for (final (index, item) in items.indexed) idOf(item): index,
     };
+    int? indexOfKey(Key key) {
+      if (key is! _TableListItemKey) return null;
+      final index = key.builtAtIndex;
+      return index < items.length && idOf(items[index]) == key.id
+          ? index
+          : indexOfId[key.id];
+    }
 
     double extentOf(_TableListItem item) => switch (item) {
       _RowItem(:final row) => heightOf(row),
@@ -375,6 +403,9 @@ class _SheetGridState extends ConsumerState<SheetGrid> {
         (first ? 0 : snap(GroupHeader.gap)) + snap(GroupHeader.height),
       _GroupAddItem() => snap(GroupAddRow.height),
     };
+
+    var itemEnd = 0.0;
+    final itemEnds = [for (final item in items) itemEnd += extentOf(item)];
 
     /// Where the fill handle is centred: on the grid lines of the corner, which
     /// the cells draw on their last pixel.
@@ -384,11 +415,7 @@ class _SheetGridState extends ConsumerState<SheetGrid> {
             .take(columnIndex + 1)
             .fold(0.0, (right, column) => right + widthOf(column)) -
         0.5 / scale;
-    double bottomOfItem(int itemIndex) =>
-        items
-            .take(itemIndex + 1)
-            .fold(0.0, (bottom, item) => bottom + extentOf(item)) -
-        0.5 / scale;
+    double bottomOfItem(int itemIndex) => itemEnds[itemIndex] - 0.5 / scale;
 
     /// The row numbers scroll with the table: the first column brings them
     /// back into view with it.
@@ -592,8 +619,10 @@ class _SheetGridState extends ConsumerState<SheetGrid> {
       }
     }
 
-    Widget buildItem(int index) =>
-        KeyedSubtree(key: keyOf(items[index]), child: buildItemContent(index));
+    Widget buildItem(int index) => KeyedSubtree(
+      key: _TableListItemKey(idOf(items[index]), builtAtIndex: index),
+      child: buildItemContent(index),
+    );
 
     // The horizontal bar runs below the calc cells too: they scroll with the
     // table.
@@ -689,12 +718,12 @@ class _SheetGridState extends ConsumerState<SheetGrid> {
                                           // straight to any offset: without them, it lays
                                           // out every row in between to find where it
                                           // lands, which froze a dragged scrollbar.
-                                          SliverVariedExtentList.builder(
+                                          SliverVariedExtentListWithItemEnds.builder(
                                             itemCount: items.length,
                                             itemExtentBuilder: (index, _) =>
                                                 extentOf(items[index]),
-                                            findChildIndexCallback: (key) =>
-                                                indexOfKey[key],
+                                            itemEnds: itemEnds,
+                                            findChildIndexCallback: indexOfKey,
                                             itemBuilder: (context, index) =>
                                                 buildItem(index),
                                           ),
