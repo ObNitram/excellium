@@ -113,11 +113,20 @@ final class _WatchedSheet {
   bool _isReading = false;
   bool _isStopped = false;
 
+  /// It came during a read, and is given the rows once read, even unchanged:
+  /// those kept until then may lack what was just written.
+  bool _aListenerWaitsForRows = false;
+
   bool get hasListeners => _listeners.isNotEmpty;
 
   void addListener(MultiStreamController<List<SheetRow>> listener) {
     _listeners.add(listener);
-    if (_rows case final rows?) listener.add(rows);
+    final rows = _rows;
+    if (rows != null && !_isReading) {
+      listener.add(rows);
+    } else {
+      _aListenerWaitsForRows = true;
+    }
     _readWhatIsToRead();
   }
 
@@ -228,6 +237,8 @@ final class _WatchedSheet {
       return;
     }
     _isReading = false;
+    hasRowsToEmit |= _aListenerWaitsForRows;
+    _aListenerWaitsForRows = false;
     if (_isStopped || !hasRowsToEmit) return;
     final rows = _rows!;
     for (final listener in _listeners.toList()) {
