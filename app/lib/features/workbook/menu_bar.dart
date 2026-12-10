@@ -180,11 +180,10 @@ List<Widget> _file(
   WidgetRef act,
   VoidCallback close,
 ) {
-  final sheet = watch.watch(activeSheetProvider);
-  final sheets = watch.watch(sheetsProvider).value ?? const <Sheet>[];
   final driveIsOffered = act.read(googleDriveProvider).isConfigured;
   final isSavedOnDrive = watch.watch(workbookDriveFileProvider) != null;
   final driveAccount = watch.watch(driveAccountProvider).value;
+  final autoSaveIsOffered = !kIsWeb || driveIsOffered;
   return [
     _item(
       label: 'Nouveau classeur',
@@ -197,12 +196,6 @@ List<Widget> _file(
       close: close,
       onTap: () => openWorkbookFile(screen, act),
     ),
-    if (driveIsOffered)
-      _item(
-        label: 'Ouvrir depuis Google Drive…',
-        close: close,
-        onTap: () => openWorkbookFromDrive(screen, act),
-      ),
     // A browser only rewrites a file of Google Drive.
     if (!kIsWeb || isSavedOnDrive)
       _item(
@@ -217,55 +210,39 @@ List<Widget> _file(
       close: close,
       onTap: () => saveWorkbookCopy(screen, act),
     ),
-    if (driveIsOffered)
+    _item(
+      label: 'Renommer le classeur',
+      close: close,
+      onTap: () => act.read(renamingWorkbookProvider.notifier).start(),
+    ),
+    if (driveIsOffered) ...[
+      _divider,
+      _item(
+        label: 'Ouvrir depuis Google Drive…',
+        close: close,
+        onTap: () => openWorkbookFromDrive(screen, act),
+      ),
       _item(
         label: 'Enregistrer sur Google Drive…',
         close: close,
         onTap: () => saveWorkbookToDrive(screen, act),
       ),
-    if (!kIsWeb || driveIsOffered)
+      if (driveAccount != null)
+        _item(
+          label: 'Se déconnecter de Google Drive',
+          close: close,
+          onTap: () => disconnectFromDrive(screen, act),
+        ),
+    ],
+    if (autoSaveIsOffered) ...[
+      _divider,
       _item(
         label: 'Sauvegarde automatique',
         checked: watch.watch(workbookAutoSaveProvider),
         close: close,
         onTap: () => toggleAutoSave(screen, act),
       ),
-    _item(
-      label: 'Renommer le classeur',
-      close: close,
-      onTap: () => act.read(renamingWorkbookProvider.notifier).start(),
-    ),
-    if (driveAccount != null)
-      _item(
-        label: 'Se déconnecter de Google Drive',
-        close: close,
-        onTap: () => disconnectFromDrive(screen, act),
-      ),
-    _divider,
-    _item(
-      label: 'Nouvelle feuille',
-      icon: AppIcons.plus,
-      close: close,
-      onTap: () => addSheet(act),
-    ),
-    _divider,
-    _item(
-      label: 'Renommer la feuille',
-      icon: AppIcons.rename,
-      close: close,
-      onTap: sheet == null
-          ? null
-          : () => act.read(renamingSheetProvider.notifier).start(sheet.id),
-    ),
-    _item(
-      label: 'Supprimer la feuille',
-      icon: AppIcons.delete,
-      danger: true,
-      close: close,
-      onTap: sheet == null || sheets.length < 2
-          ? null
-          : () => deleteSheet(screen, act, sheet),
-    ),
+    ],
   ];
 }
 

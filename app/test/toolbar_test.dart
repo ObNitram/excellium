@@ -459,9 +459,9 @@ void main() {
       await tap(tester, inPanel(entry));
     }
 
-    testWidgets('Fichier › Nouvelle feuille', (tester) async {
+    testWidgets('Insertion › Feuille', (tester) async {
       await openTasks(tester);
-      await menu(tester, 'Fichier', 'Nouvelle feuille');
+      await menu(tester, 'Insertion', 'Feuille');
 
       final sheets = await book.store.sheets.getSheets();
       expect(sheets, hasLength(3));

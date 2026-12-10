@@ -125,55 +125,6 @@ void main() {
       expect(await sheetNames(), ['Équipe', 'Suivi']);
     });
 
-    testWidgets(
-      'le menu Fichier ouvre le champ dans l\'onglet',
-      (tester) async {
-        await openTasks(tester);
-        await tester.tap(cell('A1'));
-        await tester.pumpAndSettle();
-
-        await tester.tap(find.text('Fichier'));
-        await tester.pumpAndSettle();
-        await tester.tap(inPanel('Renommer la feuille'));
-        await tester.pumpAndSettle();
-        expectRenaming(tester, 'Tâches');
-        await submit(tester, 'Suivi');
-
-        expect(await sheetNames(), ['Équipe', 'Suivi']);
-        // The cell is still selected, and the workbook shortcuts work again.
-        expect(editReference('Tâche:1'), findsOne);
-        await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
-        await tester.sendKeyEvent(LogicalKeyboardKey.keyZ);
-        await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
-        await tester.pumpAndSettle();
-        expect(await sheetNames(), ['Équipe', 'Tâches']);
-      },
-      // The focus of a field follows other rules on desktop than on Android,
-      // the default mode of the tests (see menu_focus_test.dart).
-      variant: TargetPlatformVariant.only(TargetPlatform.linux),
-    );
-
-    testWidgets('depuis le menu Fichier, un onglet hors de vue est amené à '
-        'l\'écran', (tester) async {
-      for (var i = 0; i < 12; i++) {
-        await book.service.createSheet(name: 'Feuille numéro $i');
-      }
-      container = await pumpApp(tester, book.store, size: const Size(700, 900));
-      await tester.tap(find.text('Fichier'));
-      await tester.pumpAndSettle();
-      container
-          .read(chosenSheetIdProvider.notifier)
-          .choose((await book.store.sheets.getSheets()).last.id);
-      await tester.pumpAndSettle();
-      await tester.tap(inPanel('Renommer la feuille'));
-      await tester.pumpAndSettle();
-
-      expectRenaming(tester, 'Feuille numéro 11');
-      final rect = tester.getRect(field);
-      expect(rect.left, greaterThanOrEqualTo(0));
-      expect(rect.right, lessThanOrEqualTo(700));
-    });
-
     testWidgets('Échap abandonne le renommage', (tester) async {
       await openTasks(tester);
       await doubleClick(tester, 'Tâches');

@@ -284,8 +284,10 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    testWidgets('ajouter une feuille, par le bouton des onglets ou par les '
-        'menus, garde le schéma et y montre la nouvelle table', (tester) async {
+    testWidgets('ajouter une feuille, par le bouton des onglets ou par le '
+        'menu Insertion, garde le schéma et y montre la nouvelle table', (
+      tester,
+    ) async {
       final container = await open(tester);
 
       await tester.tap(find.byTooltip('Ajouter une feuille'));
@@ -293,19 +295,15 @@ void main() {
       expect(find.byType(SchemaDiagram), findsOneWidget);
       expect(table('Feuille 3'), findsOneWidget);
 
-      await chooseInMenu(tester, 'Fichier', 'Nouvelle feuille');
+      await chooseInMenu(tester, 'Insertion', 'Feuille');
       expect(find.byType(SchemaDiagram), findsOneWidget);
       expect(table('Feuille 4'), findsOneWidget);
 
-      await chooseInMenu(tester, 'Insertion', 'Feuille');
-      expect(find.byType(SchemaDiagram), findsOneWidget);
-      expect(table('Feuille 5'), findsOneWidget);
-
       // The last sheet added is the one found when leaving the diagram.
-      expect(container.read(activeSheetProvider)!.name, 'Feuille 5');
+      expect(container.read(activeSheetProvider)!.name, 'Feuille 4');
       await tester.tap(find.text('Revenir aux feuilles'));
       await tester.pumpAndSettle();
-      expect(find.byTooltip('Options de la feuille Feuille 5'), findsOneWidget);
+      expect(find.byTooltip('Options de la feuille Feuille 4'), findsOneWidget);
     });
 
     testWidgets('les tables déjà là restent à l\'écran pendant que la '

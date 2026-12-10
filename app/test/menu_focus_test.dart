@@ -325,20 +325,6 @@ void main() {
       expect(cellFocused(), isTrue, reason: 'après un clic ailleurs');
     }, variant: linux);
 
-    testWidgets('par le menu Fichier : la cellule reprend la saisie', (
-      tester,
-    ) async {
-      await open(tester, select: 'A1');
-      await click(tester, find.text('Fichier'));
-      await click(tester, inPanel('Renommer la feuille'));
-      await tester.enterText(find.byType(NameField), 'Suivi');
-      await tester.testTextInput.receiveAction(TextInputAction.done);
-      await tester.pumpAndSettle();
-
-      expect(find.byTooltip('Options de la feuille Suivi'), findsOne);
-      expect(editable(tester, cellField('A1')).focusNode.hasFocus, isTrue);
-    }, variant: linux);
-
     testWidgets('cliquer « Gras » juste après avoir tapé le nom d\'une colonne '
         'garde le nom et le gras', (tester) async {
       await open(tester);

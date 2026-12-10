@@ -94,7 +94,7 @@ void main() {
     await click(tester, find.byTooltip('Police'));
 
     await click(tester, find.text('Fichier'));
-    await expectCursor(tester, inPanel('Nouvelle feuille'), hand);
+    await expectCursor(tester, inPanel('Nouveau classeur'), hand);
     await click(tester, find.text('Fichier'));
 
     await click(tester, find.text('Colonnes'));
