@@ -89,6 +89,11 @@ abstract interface class RowRepository {
   /// With its cells and styles; `null` if it does not exist.
   Future<SheetRow?> getRow(RowId id);
 
+  /// Those of [ids] that exist, with their cells and styles, in no particular
+  /// order. Meant for a few rows of a large sheet, which [getRows] would read
+  /// entirely.
+  Future<List<SheetRow>> getRowsById(Iterable<RowId> ids);
+
   /// The row is placed last.
   Future<SheetRow> addRow(SheetId sheetId);
 

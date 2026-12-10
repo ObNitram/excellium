@@ -4,7 +4,7 @@ import 'package:excellium_core/excellium_core.dart';
 import 'cell_codec.dart';
 import 'database.dart';
 
-/// The rows come back sorted by position, each with its cells and styles.
+/// Each row comes back with its cells and styles.
 final class RowReads {
   RowReads(this._db);
 
@@ -13,39 +13,39 @@ final class RowReads {
   /// SQLite limits the number of parameters of a statement.
   static const rowIdsPerStatement = 500;
 
-  /// Each row with each of its cells, in order, then each style: joined in a
-  /// single list, a row with several cells and several styles would come back
-  /// once per pair. A row without cell comes back once, with a null value.
-  /// [rowFilter] narrows the rows of the sheet, which is the parameter `?1`.
-  Future<List<SheetRow>> _rowsOfSheet(
-    SheetId sheetId, {
-    String rowFilter = '',
-    List<Variable<Object>> rowFilterVariables = const [],
-  }) async => _assemble(
-    sheetId,
-    await _db
+  /// The rows that [rowFilter] keeps, sorted by position.
+  ///
+  /// A single query: each row comes with each of its cells, in order, then
+  /// each style. Joined in a single list, a row with several cells and several
+  /// styles would come back once per pair. A row without cell comes back once,
+  /// with a null value.
+  ///
+  /// [sheetIdOfEveryRow] is given when [rowFilter] only keeps rows of that
+  /// sheet, whose identifier is then not read once per cell.
+  Future<List<SheetRow>> _rowsWhere(
+    String rowFilter,
+    List<Variable<Object>> variables, {
+    SheetId? sheetIdOfEveryRow,
+  }) async {
+    final results = await _db
         .customSelect(
-          'SELECT 0 AS kind, "rows".id AS row_id, "rows".position, '
-          '"rows".height, cells.column_id, cells.value AS content '
+          'SELECT 0 AS kind, "rows".id AS row_id, '
+          '${sheetIdOfEveryRow == null ? '"rows".sheet_id' : 'NULL'} '
+          'AS sheet_id, "rows".position, "rows".height, cells.column_id, '
+          'cells.value AS content '
           'FROM "rows" LEFT JOIN cells ON cells.row_id = "rows".id '
-          'WHERE "rows".sheet_id = ?1 $rowFilter '
+          'WHERE $rowFilter '
           'UNION ALL '
-          'SELECT 1, cell_styles.row_id, NULL, NULL, cell_styles.column_id, '
-          'cell_styles.style '
+          'SELECT 1, cell_styles.row_id, NULL, NULL, NULL, '
+          'cell_styles.column_id, cell_styles.style '
           'FROM cell_styles JOIN "rows" ON "rows".id = cell_styles.row_id '
-          'WHERE "rows".sheet_id = ?1 $rowFilter '
+          'WHERE $rowFilter '
           'ORDER BY kind, position',
-          variables: [
-            Variable.withString(sheetId.value),
-            ...rowFilterVariables,
-          ],
+          variables: variables,
           readsFrom: {_db.rowRecords, _db.cellRecords, _db.cellStyleRecords},
         )
-        .get(),
-  );
-
-  List<SheetRow> _assemble(SheetId sheetId, List<QueryRow> results) {
-    final rows = <String, ({int position, double? height})>{};
+        .get();
+    final rows = <String, ({SheetId sheetId, int position, double? height})>{};
     final cells = <String, Map<ColumnId, CellValue>>{};
     final styles = <String, Map<ColumnId, CellStyle>>{};
     for (final result in results) {
@@ -59,6 +59,8 @@ final class RowReads {
       }
       if (!rows.containsKey(rowId)) {
         rows[rowId] = (
+          sheetId:
+              sheetIdOfEveryRow ?? SheetId(result.read<String>('sheet_id')),
           position: result.read<int>('position'),
           height: result.readNullable<double>('height'),
         );
@@ -73,7 +75,7 @@ final class RowReads {
       for (final MapEntry(key: id, value: row) in rows.entries)
         SheetRow(
           id: RowId(id),
-          sheetId: sheetId,
+          sheetId: row.sheetId,
           position: row.position,
           height: row.height,
           cells: cells[id]!,
@@ -82,33 +84,68 @@ final class RowReads {
     ];
   }
 
-  Future<List<SheetRow>> everyRowOf(SheetId sheetId) => _rowsOfSheet(sheetId);
+  static Iterable<List<RowId>> _byGroupsOfOneStatement(
+    Iterable<RowId> rowIds,
+  ) sync* {
+    final distinct = rowIds.toSet().toList();
+    for (var start = 0; start < distinct.length; start += rowIdsPerStatement) {
+      yield distinct.skip(start).take(rowIdsPerStatement).toList();
+    }
+  }
 
-  /// Those of [rowIds] that are rows of the sheet; the others are left out.
+  /// `?3, ?4, ?5` for three parameters from the third one.
+  static String _parameters(int count, {required int from}) =>
+      [for (var index = 0; index < count; index++) '?${from + index}']
+          .join(', ');
+
+  /// Sorted by position.
+  Future<List<SheetRow>> everyRowOf(SheetId sheetId) => _rowsWhere(
+    '"rows".sheet_id = ?1',
+    [Variable.withString(sheetId.value)],
+    sheetIdOfEveryRow: sheetId,
+  );
+
+  /// Those of [rowIds] that are rows of the sheet, sorted by position; the
+  /// others are left out.
   Future<List<SheetRow>> rowsOfSheetAmong(
     SheetId sheetId,
     Iterable<RowId> rowIds,
   ) async {
     final found = <SheetRow>[];
-    final remaining = rowIds.toList();
-    for (var start = 0; start < remaining.length; start += rowIdsPerStatement) {
-      final queried = remaining.skip(start).take(rowIdsPerStatement).toList();
+    var statements = 0;
+    for (final group in _byGroupsOfOneStatement(rowIds)) {
+      statements++;
       found.addAll(
-        await _rowsOfSheet(
-          sheetId,
-          rowFilter:
-              'AND "rows".id IN (${[for (var index = 0; index < queried.length; index++) '?${index + 2}'].join(', ')})',
-          rowFilterVariables: [
-            for (final rowId in queried) Variable.withString(rowId.value),
+        await _rowsWhere(
+          '"rows".sheet_id = ?1 '
+          'AND "rows".id IN (${_parameters(group.length, from: 2)})',
+          [
+            Variable.withString(sheetId.value),
+            for (final rowId in group) Variable.withString(rowId.value),
           ],
+          sheetIdOfEveryRow: sheetId,
         ),
       );
     }
-    if (remaining.length > rowIdsPerStatement) {
+    if (statements > 1) {
       found.sort((one, other) => one.position.compareTo(other.position));
     }
     return found;
   }
+
+  /// Those of [rowIds] that exist, whatever their sheet, in no particular
+  /// order.
+  Future<List<SheetRow>> rowsAmong(Iterable<RowId> rowIds) async => [
+    for (final group in _byGroupsOfOneStatement(rowIds))
+      ...await _rowsWhere(
+        '"rows".id IN (${_parameters(group.length, from: 1)})',
+        [for (final rowId in group) Variable.withString(rowId.value)],
+      ),
+  ];
+
+  /// `null` if it does not exist. A single query: the history reads the row
+  /// before every cell it records.
+  Future<SheetRow?> row(RowId id) async => (await rowsAmong([id])).firstOrNull;
 
   /// Without the cells nor the styles: far lighter than the rows themselves.
   Future<List<({RowId id, int position})>> rowOrderOf(SheetId sheetId) async {
@@ -127,31 +164,5 @@ final class RowReads {
           position: result.read<int>('position'),
         ),
     ];
-  }
-
-  /// `null` if it does not exist.
-  Future<SheetRow?> row(RowId id) async {
-    // A single query, like the rows of a sheet: the history reads the row
-    // before every cell it records.
-    final results = await _db
-        .customSelect(
-          'SELECT 0 AS kind, "rows".id AS row_id, "rows".sheet_id, '
-          '"rows".position, "rows".height, cells.column_id, '
-          'cells.value AS content '
-          'FROM "rows" LEFT JOIN cells ON cells.row_id = "rows".id '
-          'WHERE "rows".id = ?1 '
-          'UNION ALL '
-          'SELECT 1, row_id, NULL, NULL, NULL, column_id, style '
-          'FROM cell_styles WHERE row_id = ?1 '
-          'ORDER BY kind',
-          variables: [Variable.withString(id.value)],
-          readsFrom: {_db.rowRecords, _db.cellRecords, _db.cellStyleRecords},
-        )
-        .get();
-    if (results.isEmpty || results.first.read<int>('kind') != 0) return null;
-    return _assemble(
-      SheetId(results.first.read<String>('sheet_id')),
-      results,
-    ).single;
   }
 }

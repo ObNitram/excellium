@@ -418,6 +418,10 @@ final class _Rows implements RowRepository {
   Future<SheetRow?> getRow(RowId id) => _reads.row(id);
 
   @override
+  Future<List<SheetRow>> getRowsById(Iterable<RowId> ids) =>
+      _reads.rowsAmong(ids);
+
+  @override
   Future<SheetRow> addRow(SheetId sheetId) {
     return _watchedRows.written((changes) {
       return _db.transaction(() async {
