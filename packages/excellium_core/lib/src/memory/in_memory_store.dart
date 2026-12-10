@@ -355,6 +355,11 @@ final class _Rows implements RowRepository {
   ];
 
   @override
+  Future<Map<RowId, CellValue>> getCellsOfColumn(ColumnId columnId) async => {
+    for (final row in _store._rows.values) row.id: ?row[columnId],
+  };
+
+  @override
   Future<Map<RowId, CellStyle>> getCellStylesOfColumn(
     ColumnId columnId,
   ) async => {

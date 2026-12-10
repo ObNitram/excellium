@@ -98,9 +98,13 @@ abstract interface class RowRepository {
   /// entirely.
   Future<List<SheetRow>> getRowsById(Iterable<RowId> ids);
 
-  /// The styles of the cells of the column that have one, by row. Meant for
-  /// what only needs one column of a large sheet, which [getRows] would read
-  /// entirely.
+  /// The values of the cells of the column that are not empty, by row. Meant
+  /// for what only needs one column of a large sheet, which [getRows] would
+  /// read entirely.
+  Future<Map<RowId, CellValue>> getCellsOfColumn(ColumnId columnId);
+
+  /// The styles of the cells of the column that have one, by row. See
+  /// [getCellsOfColumn].
   Future<Map<RowId, CellStyle>> getCellStylesOfColumn(ColumnId columnId);
 
   /// The row is placed last.
