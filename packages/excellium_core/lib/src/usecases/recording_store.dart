@@ -443,6 +443,35 @@ final class _RecordingRows implements RowRepository {
   }
 
   @override
+  Future<void> setCellsOfColumn(
+    ColumnId columnId,
+    Map<RowId, CellValue?> values,
+  ) async {
+    if (!_journal.isRecording) {
+      return _inner.setCellsOfColumn(columnId, values);
+    }
+    final stored = await _inner.getCellsOfColumn(columnId);
+    await _inner.setCellsOfColumn(columnId, values);
+    final before = {
+      for (final MapEntry(key: rowId, :value) in values.entries)
+        if (stored[rowId] != value) rowId: stored[rowId],
+    };
+    if (before.isEmpty) return;
+    _journal.keep((store, {required laterChangesKept}) async {
+      if (!laterChangesKept) {
+        return store.rows.setCellsOfColumn(columnId, before);
+      }
+      final column = await store.columns.getColumn(columnId);
+      if (column == null) return;
+      final rowIds = (await store.rows.getRowIds(column.sheetId)).toSet();
+      await store.rows.setCellsOfColumn(columnId, {
+        for (final MapEntry(key: rowId, :value) in before.entries)
+          if (rowIds.contains(rowId)) rowId: value,
+      });
+    });
+  }
+
+  @override
   Future<void> setCellStyle(
     RowId rowId,
     ColumnId columnId,

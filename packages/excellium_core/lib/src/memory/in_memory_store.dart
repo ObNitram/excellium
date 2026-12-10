@@ -407,6 +407,18 @@ final class _Rows implements RowRepository {
   }
 
   @override
+  Future<void> setCellsOfColumn(
+    ColumnId columnId,
+    Map<RowId, CellValue?> values,
+  ) async {
+    for (final MapEntry(key: rowId, :value) in values.entries) {
+      final row = _store._rows[rowId];
+      if (row != null) _store._rows[rowId] = row.withCell(columnId, value);
+    }
+    _store._notify();
+  }
+
+  @override
   Future<void> setCellStyle(
     RowId rowId,
     ColumnId columnId,

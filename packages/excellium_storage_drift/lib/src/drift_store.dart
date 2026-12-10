@@ -555,6 +555,35 @@ final class _Rows implements RowRepository {
   }
 
   @override
+  Future<void> setCellsOfColumn(
+    ColumnId columnId,
+    Map<RowId, CellValue?> values,
+  ) {
+    return _watchedRows.written((changes) async {
+      changes.rowIds.addAll(values.keys);
+      await _db.batch((batch) {
+        for (final MapEntry(key: rowId, :value) in values.entries) {
+          if (value != null) continue;
+          batch.deleteWhere(
+            _db.cellRecords,
+            (t) =>
+                t.rowId.equals(rowId.value) & t.columnId.equals(columnId.value),
+          );
+        }
+        batch.insertAllOnConflictUpdate(_db.cellRecords, [
+          for (final MapEntry(key: rowId, :value) in values.entries)
+            if (value != null)
+              CellRecordsCompanion.insert(
+                rowId: rowId.value,
+                columnId: columnId.value,
+                value: encodeCellValue(value),
+              ),
+        ]);
+      });
+    });
+  }
+
+  @override
   Future<void> setCellStyle(RowId rowId, ColumnId columnId, CellStyle? style) {
     return _watchedRows.written((changes) async {
       changes.rowIds.add(rowId);
