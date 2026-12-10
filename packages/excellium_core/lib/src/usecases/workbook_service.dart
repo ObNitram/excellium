@@ -774,7 +774,7 @@ final class WorkbookService {
         : 'Déplacement de ${moved.length} lignes',
     () async {
       final reordered = _gatheredAtTargetOrNullIfUnchanged(
-        [for (final row in await _store.rows.getRows(sheetId)) row.id],
+        await _store.rows.getRowIds(sheetId),
         moved,
         grabbed: grabbed,
         target: target,
