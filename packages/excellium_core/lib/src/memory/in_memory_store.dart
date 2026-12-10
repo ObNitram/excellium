@@ -342,6 +342,11 @@ final class _Rows implements RowRepository {
       _store._sortedRows(sheetId);
 
   @override
+  Future<List<RowId>> getRowIds(SheetId sheetId) async => [
+    for (final row in _store._sortedRows(sheetId)) row.id,
+  ];
+
+  @override
   Future<SheetRow?> getRow(RowId id) async => _store._rows[id];
 
   @override

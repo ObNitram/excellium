@@ -415,6 +415,11 @@ final class _Rows implements RowRepository {
   Future<List<SheetRow>> getRows(SheetId sheetId) => _reads.everyRowOf(sheetId);
 
   @override
+  Future<List<RowId>> getRowIds(SheetId sheetId) async => [
+    for (final (:id, position: _) in await _reads.rowOrderOf(sheetId)) id,
+  ];
+
+  @override
   Future<SheetRow?> getRow(RowId id) => _reads.row(id);
 
   @override

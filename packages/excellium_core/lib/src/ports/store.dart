@@ -86,6 +86,10 @@ abstract interface class RowRepository {
 
   Future<List<SheetRow>> getRows(SheetId sheetId);
 
+  /// In the order of the sheet. Meant for what only needs that order in a
+  /// large sheet, which [getRows] would read with every cell.
+  Future<List<RowId>> getRowIds(SheetId sheetId);
+
   /// With its cells and styles; `null` if it does not exist.
   Future<SheetRow?> getRow(RowId id);
 
