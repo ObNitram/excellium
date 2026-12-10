@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Excellium
+GenericName=Tableur
+Comment=Un tableur à colonnes typées
+Exec=excellium_app
+Icon=dev.excellium.excellium_app
+Terminal=false
+Categories=Office;Spreadsheet;
+StartupWMClass=dev.excellium.excellium_app

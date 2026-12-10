@@ -39,6 +39,24 @@ dev_dependencies:
   flutter_test:
     sdk: flutter
   flutter_lints: ^6.0.0
+  flutter_launcher_icons: ^0.14.4
+
+# `dart run flutter_launcher_icons` writes the icons of each platform from these
+# images, which tool/render_app_icon.sh renders from assets/icon/app_icon.svg.
+# It does not handle Linux.
+flutter_launcher_icons:
+  image_path: assets/icon/app_icon.png
+  web:
+    generate: true
+    # The white of the title bar, for the window of the installed app.
+    background_color: "#FFFFFF"
+    theme_color: "#FFFFFF"
+  windows:
+    generate: true
+    icon_size: 256
+  macos:
+    generate: true
+    image_path: assets/icon/app_icon_macos.png
 
 flutter:
   uses-material-design: true

@@ -357,6 +357,18 @@ cd app && flutter run -d linux
 
 (`-d macos` ou `-d windows` selon la machine.)
 
+Sous Linux avec Wayland, la fenêtre n'a d'icône que si l'entrée de bureau de l'application est installée : le compositeur la cherche d'après l'identifiant `dev.excellium.excellium_app`. Le script suivant installe l'entrée et l'icône dans `~/.local/share`, une fois pour toutes ; l'entrée lance le paquet de `flutter build linux --release`, ou l'exécutable donné en argument :
+
+```bash
+app/linux/install_desktop_entry.sh
+```
+
+Les icônes des autres plateformes se refont avec `flutter_launcher_icons`, à partir de `app/assets/icon/app_icon.svg` :
+
+```bash
+cd app && tool/render_app_icon.sh && dart run flutter_launcher_icons
+```
+
 Lancer l'application dans Chrome, ou la compiler pour un serveur web (le résultat est dans `app/build/web/`) :
 
 ```bash
