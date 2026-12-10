@@ -404,6 +404,10 @@ final class _RecordingRows implements RowRepository {
       _inner.getRowsById(ids);
 
   @override
+  Future<Map<RowId, CellStyle>> getCellStylesOfColumn(ColumnId columnId) =>
+      _inner.getCellStylesOfColumn(columnId);
+
+  @override
   Future<SheetRow> addRow(SheetId sheetId) async {
     final row = await _inner.addRow(sheetId);
     if (_journal.isRecording) _journal.keep(_deleteRows([row.id]));

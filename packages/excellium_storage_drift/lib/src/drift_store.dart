@@ -427,6 +427,18 @@ final class _Rows implements RowRepository {
       _reads.rowsAmong(ids);
 
   @override
+  Future<Map<RowId, CellStyle>> getCellStylesOfColumn(ColumnId columnId) async {
+    final records = await (_db.select(
+      _db.cellStyleRecords,
+    )..where((t) => t.columnId.equals(columnId.value))).get();
+    return {
+      for (final record in records)
+        if (decodeCellStyle(record.style) case final style when !style.isEmpty)
+          RowId(record.rowId): style,
+    };
+  }
+
+  @override
   Future<SheetRow> addRow(SheetId sheetId) {
     return _watchedRows.written((changes) {
       return _db.transaction(() async {
