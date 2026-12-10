@@ -1103,9 +1103,6 @@ final class WorkbookService {
         final several => 'Type de ${several.length} colonnes',
       },
       () => _store.transaction(() async {
-        // Converting a column only writes its own cells: the rows read once
-        // stay valid for the other columns of the sheet.
-        final rowsBySheet = <SheetId, List<SheetRow>>{};
         for (final column in columns) {
           if (column.type == type) {
             if (quantityUnit != null) {
@@ -1119,12 +1116,9 @@ final class WorkbookService {
             }
             continue;
           }
-          final rows = rowsBySheet[column.sheetId] ??= await _store.rows
-              .getRows(column.sheetId);
           await _convertColumn(
             column,
             type,
-            rows,
             quantityUnit: quantityUnit,
             reference: reference,
           );
@@ -1143,32 +1137,31 @@ final class WorkbookService {
     if (column.type == type) return;
     await _change(
       'Type de la colonne « ${column.label} »',
-      () => _store.transaction(
-        () async => _convertColumn(
-          column,
-          type,
-          await _store.rows.getRows(column.sheetId),
-        ),
-      ),
+      () => _store.transaction(() => _convertColumn(column, type)),
     );
   }
 
-  /// [rows] are the rows of the sheet of [column], as they are stored.
   Future<void> _convertColumn(
     ColumnDef column,
-    ColumnType type,
-    List<SheetRow> rows, {
+    ColumnType type, {
     QuantityUnit? quantityUnit,
     ReferenceConfig? reference,
   }) async {
     final stored = await _storedColumn(column);
+    final cells = await _store.rows.getCellsOfColumn(column.id);
+    // In the order of the sheet: the first value written with a unit gives
+    // the unit of the column, and new categories are added as they come.
+    final valuesBefore = [
+      for (final rowId in await _store.rows.getRowIds(column.sheetId))
+        if (cells[rowId] case final value?) (rowId: rowId, value: value),
+    ];
     final sourceUnit = stored.type == ColumnType.quantity
         ? stored.quantityUnit
         : null;
     final targetUnit = type == ColumnType.quantity
         ? quantityUnit ??
               unitOnBecomingQuantity(stored, [
-                for (final row in rows) row[column.id],
+                for (final (rowId: _, :value) in valuesBefore) value,
               ])
         : null;
     await _updateColumn(
@@ -1189,9 +1182,8 @@ final class WorkbookService {
       }
     }
     final converted = <CellValue?>[];
-    for (final row in rows) {
-      final before = row[column.id];
-      if (before == null) continue;
+    final changed = <RowId, CellValue?>{};
+    for (final (:rowId, value: before) in valuesBefore) {
       final after = convertCellValue(
         before,
         type,
@@ -1199,9 +1191,10 @@ final class WorkbookService {
         targetUnit: targetUnit,
       );
       converted.add(after);
-      if (after != before) {
-        await _store.rows.setCell(row.id, column.id, after);
-      }
+      if (after != before) changed[rowId] = after;
+    }
+    if (changed.isNotEmpty) {
+      await _store.rows.setCellsOfColumn(column.id, changed);
     }
     await _addCategoriesOf(column, converted);
   }

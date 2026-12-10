@@ -119,6 +119,14 @@ abstract interface class RowRepository {
   /// `null` empties the cell.
   Future<void> setCell(RowId rowId, ColumnId columnId, CellValue? value);
 
+  /// Writes [values] in the cells of the column, each in its row, which must
+  /// exist; `null` empties the cell. Meant for many cells of a column, written
+  /// at once rather than cell by cell.
+  Future<void> setCellsOfColumn(
+    ColumnId columnId,
+    Map<RowId, CellValue?> values,
+  );
+
   /// `null` or an empty style removes the style of the cell.
   Future<void> setCellStyle(RowId rowId, ColumnId columnId, CellStyle? style);
 
