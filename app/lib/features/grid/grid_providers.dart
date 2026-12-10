@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:excellium_core/excellium_core.dart';
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../shared/providers.dart';
@@ -20,20 +21,41 @@ final storedRowsProvider = StreamProvider.family<List<SheetRow>, SheetId>(
 
 /// As the store has them, with the values of the [pendingSavesProvider] it
 /// does not show yet.
-final rowsProvider = Provider.family<AsyncValue<List<SheetRow>>, SheetId>((
-  ref,
-  sheetId,
-) {
-  final stored = ref.watch(storedRowsProvider(sheetId));
-  final pending = [
-    for (final save in ref.watch(pendingSavesProvider))
-      if (save.sheetId == sheetId) save,
-  ];
-  if (pending.isEmpty) return stored;
-  return stored.whenData(
-    (rows) => [for (final row in rows) _withPendingValues(row, pending)],
-  );
-});
+final rowsProvider =
+    NotifierProvider.family<ShownRows, AsyncValue<List<SheetRow>>, SheetId>(
+      ShownRows.new,
+    );
+
+class ShownRows extends Notifier<AsyncValue<List<SheetRow>>> {
+  ShownRows(this.sheetId);
+
+  final SheetId sheetId;
+
+  @override
+  AsyncValue<List<SheetRow>> build() {
+    final stored = ref.watch(storedRowsProvider(sheetId));
+    final pending = [
+      for (final save in ref.watch(pendingSavesProvider))
+        if (save.sheetId == sheetId) save,
+    ];
+    if (pending.isEmpty) return stored;
+    return stored.whenData(
+      (rows) => [for (final row in rows) _withPendingValues(row, pending)],
+    );
+  }
+
+  /// After a save, the store gives the rows that were already shown with the
+  /// pending values: whatever reads them is not computed a second time.
+  @override
+  bool updateShouldNotify(
+    AsyncValue<List<SheetRow>> previous,
+    AsyncValue<List<SheetRow>> next,
+  ) =>
+      previous is! AsyncData<List<SheetRow>> ||
+      next is! AsyncData<List<SheetRow>> ||
+      previous.isLoading != next.isLoading ||
+      !listEquals(previous.value, next.value);
+}
 
 SheetRow _withPendingValues(SheetRow row, List<PendingSave> pending) {
   var shown = row;
