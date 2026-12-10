@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:excellium_core/excellium_core.dart';
 
+import 'cell_codec.dart';
 import 'row_reads.dart';
 
 /// What writes changed in the rows of the sheets, so that a watched sheet only
@@ -16,10 +17,48 @@ final class RowChanges {
 
   final Set<SheetId> sheetIdsWhereAnyRowMayHaveChanged = {};
 
+  /// In the order they were written. A watched sheet puts them in its rows
+  /// without reading anything.
+  final List<ColumnCellsChange> columnCellsChanges = [];
+
   bool get isEmpty =>
       rowIds.isEmpty &&
       sheetIdsWithAnotherRowOrder.isEmpty &&
-      sheetIdsWhereAnyRowMayHaveChanged.isEmpty;
+      sheetIdsWhereAnyRowMayHaveChanged.isEmpty &&
+      columnCellsChanges.isEmpty;
+}
+
+/// The cells of one column of a sheet, as a write left them in the database.
+/// Recorded instead of the rows: a large sheet would read them all again, for
+/// as long as it takes to open it.
+sealed class ColumnCellsChange {
+  const ColumnCellsChange(this.sheetId, this.columnId);
+
+  final SheetId sheetId;
+  final ColumnId columnId;
+}
+
+/// Its cells and styles went with it.
+final class ColumnDeleted extends ColumnCellsChange {
+  const ColumnDeleted(super.sheetId, super.columnId);
+}
+
+/// The other rows of the sheet keep what they have in the column.
+final class ColumnCellsWritten extends ColumnCellsChange {
+  const ColumnCellsWritten(
+    super.sheetId,
+    super.columnId, {
+    this.storedValues = const {},
+    this.storedStyles = const {},
+  });
+
+  /// As encoded in the database, so that the watched rows hold what reading
+  /// them would give; `null` for a cell left empty.
+  final Map<RowId, String?> storedValues;
+
+  /// As encoded in the database; `null` for a cell left without a style of
+  /// its own.
+  final Map<RowId, String?> storedStyles;
 }
 
 /// Keeps the rows of each watched sheet, and after a write reads again only
@@ -109,6 +148,7 @@ final class _WatchedSheet {
   bool _everyRowIsToRead = true;
   bool _rowOrderIsToRead = false;
   Set<RowId> _rowIdsToRead = {};
+  List<ColumnCellsChange> _columnCellsChangesToApply = [];
 
   bool _isReading = false;
   bool _isStopped = false;
@@ -150,13 +190,23 @@ final class _WatchedSheet {
     if (changes.sheetIdsWithAnotherRowOrder.contains(_sheetId)) {
       _rowOrderIsToRead = true;
     }
-    // A row identifier does not tell its sheet: the read does.
-    if (!_everyRowIsToRead) _rowIdsToRead.addAll(changes.rowIds);
+    if (!_everyRowIsToRead) {
+      // A row identifier does not tell its sheet: the read does.
+      _rowIdsToRead.addAll(changes.rowIds);
+      _columnCellsChangesToApply.addAll(
+        changes.columnCellsChanges.where(
+          (change) => change.sheetId == _sheetId,
+        ),
+      );
+    }
     _readWhatIsToRead();
   }
 
   bool get _hasSomethingToRead =>
-      _everyRowIsToRead || _rowOrderIsToRead || _rowIdsToRead.isNotEmpty;
+      _everyRowIsToRead ||
+      _rowOrderIsToRead ||
+      _rowIdsToRead.isNotEmpty ||
+      _columnCellsChangesToApply.isNotEmpty;
 
   void _readWhatIsToRead() {
     if (_isReading || _isStopped || !_hasSomethingToRead) return;
@@ -180,25 +230,36 @@ final class _WatchedSheet {
             // longer than reading the sheet.
             rowIdsToRead.length * 2 > rows.length;
         final everyRowWasAsked = _everyRowIsToRead;
+        final columnCellsChanges = _columnCellsChangesToApply;
         _everyRowIsToRead = false;
         _rowOrderIsToRead = false;
         _rowIdsToRead = {};
+        _columnCellsChangesToApply = [];
 
         if (everyRowIsToRead) {
+          // The read gives the column changes too: they were written before.
           final read = await _reads.everyRowOf(_sheetId);
           _rows = List.unmodifiable(read);
           hasRowsToEmit |=
               everyRowWasAsked ||
               rowOrderIsToRead ||
               rows == null ||
+              columnCellsChanges.isNotEmpty ||
               read.any((row) => rowIdsToRead.contains(row.id));
           continue;
         }
 
-        var next = rows;
+        // Before the reads: a row read again holds what was written since,
+        // which a column change applied after it would undo.
+        final withColumnChanges = _withColumnCellsChanges(
+          rows,
+          columnCellsChanges,
+        );
+        final columnChangesChangedRows = !identical(withColumnChanges, rows);
+        var next = withColumnChanges;
         final rowIdsToReadInTheNewOrder = <RowId>{...rowIdsToRead};
         if (rowOrderIsToRead) {
-          final knownRows = {for (final row in rows) row.id: row};
+          final knownRows = {for (final row in withColumnChanges) row.id: row};
           next = [];
           for (final (:id, :position) in await _reads.rowOrderOf(_sheetId)) {
             final known = knownRows[id];
@@ -221,7 +282,9 @@ final class _WatchedSheet {
               );
         // Rows of other sheets were asked for nothing: this one has not
         // changed, and its listeners are left alone.
-        if (!rowOrderIsToRead && read.isEmpty) continue;
+        if (!rowOrderIsToRead && read.isEmpty && !columnChangesChangedRows) {
+          continue;
+        }
         _rows = List.unmodifiable(_withRowsReadAgain(next, read));
         hasRowsToEmit = true;
       }
@@ -244,6 +307,65 @@ final class _WatchedSheet {
     for (final listener in _listeners.toList()) {
       listener.add(rows);
     }
+  }
+
+  /// [rows] itself when [changes] change none of them.
+  static List<SheetRow> _withColumnCellsChanges(
+    List<SheetRow> rows,
+    List<ColumnCellsChange> changes,
+  ) {
+    if (changes.isEmpty) return rows;
+    List<SheetRow>? next;
+    Map<RowId, int>? indexOfRowId;
+    for (final change in changes) {
+      final current = next ?? rows;
+      switch (change) {
+        case ColumnDeleted(:final columnId):
+          for (final (index, row) in current.indexed) {
+            if (!row.cells.containsKey(columnId) &&
+                !row.styles.containsKey(columnId)) {
+              continue;
+            }
+            next ??= List.of(rows);
+            next[index] = row.copyWith(
+              cells: {...row.cells}..remove(columnId),
+              styles: {...row.styles}..remove(columnId),
+            );
+          }
+        case ColumnCellsWritten(
+          :final columnId,
+          :final storedValues,
+          :final storedStyles,
+        ):
+          indexOfRowId ??= {
+            for (final (index, row) in rows.indexed) row.id: index,
+          };
+          for (final rowId in {...storedValues.keys, ...storedStyles.keys}) {
+            final index = indexOfRowId[rowId];
+            // Not yet among the rows: the read of the new order brings it.
+            if (index == null) continue;
+            final row = (next ?? rows)[index];
+            var written = row;
+            if (storedValues.containsKey(rowId)) {
+              final stored = storedValues[rowId];
+              final value = stored == null ? null : decodeCellValue(stored);
+              if (row[columnId] != value) {
+                written = written.withCell(columnId, value);
+              }
+            }
+            if (storedStyles.containsKey(rowId)) {
+              final style = decodeCellStyle(storedStyles[rowId]);
+              if ((row.styles[columnId] ?? CellStyle.none) != style) {
+                written = written.withStyle(columnId, style);
+              }
+            }
+            if (identical(written, row)) continue;
+            next ??= List.of(rows);
+            next[index] = written;
+          }
+      }
+    }
+    return next ?? rows;
   }
 
   /// [rows] with each row of [readAgain] in place of the one it had, or at its

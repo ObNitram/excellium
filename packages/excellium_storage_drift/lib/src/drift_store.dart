@@ -317,7 +317,9 @@ final class _Columns implements ColumnRepository {
         )..where((t) => t.id.equals(id.value))).getSingleOrNull();
         if (record == null) return;
         // Its cells and styles go with it, in rows that nothing names.
-        changes.sheetIdsWhereAnyRowMayHaveChanged.add(SheetId(record.sheetId));
+        changes.columnCellsChanges.add(
+          ColumnDeleted(SheetId(record.sheetId), id),
+        );
         await (_db.delete(
           _db.columnRecords,
         )..where((t) => t.id.equals(id.value))).go();
@@ -339,17 +341,34 @@ final class _Columns implements ColumnRepository {
     Map<RowId, CellStyle> styles = const {},
   }) {
     return _watchedRows.written((changes) {
-      changes.rowIds
-        ..addAll(cells.keys)
-        ..addAll(styles.keys);
-      return _insertColumn(column, cells: cells, styles: styles);
+      final storedValues = {
+        for (final MapEntry(key: rowId, :value) in cells.entries)
+          rowId: encodeCellValue(value),
+      };
+      final storedStyles = {
+        for (final MapEntry(key: rowId, value: style) in styles.entries)
+          rowId: ?encodeCellStyle(style),
+      };
+      changes.columnCellsChanges.add(
+        ColumnCellsWritten(
+          column.sheetId,
+          column.id,
+          storedValues: storedValues,
+          storedStyles: storedStyles,
+        ),
+      );
+      return _insertColumn(
+        column,
+        storedValues: storedValues,
+        storedStyles: storedStyles,
+      );
     });
   }
 
   Future<void> _insertColumn(
     ColumnDef column, {
-    required Map<RowId, CellValue> cells,
-    required Map<RowId, CellStyle> styles,
+    required Map<RowId, String> storedValues,
+    required Map<RowId, String> storedStyles,
   }) {
     return _db.transaction(() async {
       final sheetId = column.sheetId.value;
@@ -379,21 +398,21 @@ final class _Columns implements ColumnRepository {
       await _db.batch((batch) {
         batch
           ..insertAll(_db.cellRecords, [
-            for (final MapEntry(key: rowId, :value) in cells.entries)
+            for (final MapEntry(key: rowId, :value) in storedValues.entries)
               CellRecordsCompanion.insert(
                 rowId: rowId.value,
                 columnId: column.id.value,
-                value: encodeCellValue(value),
+                value: value,
               ),
           ])
           ..insertAll(_db.cellStyleRecords, [
-            for (final MapEntry(key: rowId, value: style) in styles.entries)
-              if (encodeCellStyle(style) case final encoded?)
-                CellStyleRecordsCompanion.insert(
-                  rowId: rowId.value,
-                  columnId: column.id.value,
-                  style: encoded,
-                ),
+            for (final MapEntry(key: rowId, value: style)
+                in storedStyles.entries)
+              CellStyleRecordsCompanion.insert(
+                rowId: rowId.value,
+                columnId: column.id.value,
+                style: style,
+              ),
           ]);
       });
     });
@@ -560,9 +579,26 @@ final class _Rows implements RowRepository {
     Map<RowId, CellValue?> values,
   ) {
     return _watchedRows.written((changes) async {
-      changes.rowIds.addAll(values.keys);
+      final storedValues = {
+        for (final MapEntry(key: rowId, :value) in values.entries)
+          rowId: value == null ? null : encodeCellValue(value),
+      };
+      final column = await (_db.select(
+        _db.columnRecords,
+      )..where((t) => t.id.equals(columnId.value))).getSingleOrNull();
+      if (column == null) {
+        changes.rowIds.addAll(values.keys);
+      } else {
+        changes.columnCellsChanges.add(
+          ColumnCellsWritten(
+            SheetId(column.sheetId),
+            columnId,
+            storedValues: storedValues,
+          ),
+        );
+      }
       await _db.batch((batch) {
-        for (final MapEntry(key: rowId, :value) in values.entries) {
+        for (final MapEntry(key: rowId, :value) in storedValues.entries) {
           if (value != null) continue;
           batch.deleteWhere(
             _db.cellRecords,
@@ -571,12 +607,12 @@ final class _Rows implements RowRepository {
           );
         }
         batch.insertAllOnConflictUpdate(_db.cellRecords, [
-          for (final MapEntry(key: rowId, :value) in values.entries)
+          for (final MapEntry(key: rowId, :value) in storedValues.entries)
             if (value != null)
               CellRecordsCompanion.insert(
                 rowId: rowId.value,
                 columnId: columnId.value,
-                value: encodeCellValue(value),
+                value: value,
               ),
         ]);
       });
