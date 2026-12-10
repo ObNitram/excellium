@@ -11,7 +11,7 @@ final class RowReads {
   final ExcelliumDatabase _db;
 
   /// SQLite limits the number of parameters of a statement.
-  static const _rowIdsPerQuery = 500;
+  static const rowIdsPerStatement = 500;
 
   /// Each row with each of its cells, in order, then each style: joined in a
   /// single list, a row with several cells and several styles would come back
@@ -91,8 +91,8 @@ final class RowReads {
   ) async {
     final found = <SheetRow>[];
     final remaining = rowIds.toList();
-    for (var start = 0; start < remaining.length; start += _rowIdsPerQuery) {
-      final queried = remaining.skip(start).take(_rowIdsPerQuery).toList();
+    for (var start = 0; start < remaining.length; start += rowIdsPerStatement) {
+      final queried = remaining.skip(start).take(rowIdsPerStatement).toList();
       found.addAll(
         await _rowsOfSheet(
           sheetId,
@@ -104,7 +104,7 @@ final class RowReads {
         ),
       );
     }
-    if (remaining.length > _rowIdsPerQuery) {
+    if (remaining.length > rowIdsPerStatement) {
       found.sort((one, other) => one.position.compareTo(other.position));
     }
     return found;

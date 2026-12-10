@@ -588,32 +588,39 @@ final class _Rows implements RowRepository {
   Future<void> deleteRows(Iterable<RowId> ids) {
     return _watchedRows.written((changes) {
       return _db.transaction(() async {
+        final idsToDelete = [for (final id in ids) id.value];
         final sheetIdsToRenumber = <String>{};
-        // One row at a time, by its key: a single "IN" query would run into
-        // the limit SQLite sets on the number of parameters of a statement.
-        for (final id in ids) {
-          final record = await (_db.select(
-            _db.rowRecords,
-          )..where((t) => t.id.equals(id.value))).getSingleOrNull();
-          if (record == null) continue;
-          sheetIdsToRenumber.add(record.sheetId);
-          changes.sheetIdsWithAnotherRowOrder.add(SheetId(record.sheetId));
-          await (_db.delete(
-            _db.rowRecords,
-          )..where((t) => t.id.equals(id.value))).go();
+        for (
+          var start = 0;
+          start < idsToDelete.length;
+          start += RowReads.rowIdsPerStatement
+        ) {
+          final deleted =
+              await (_db.delete(_db.rowRecords)..where(
+                    (t) => t.id.isIn(
+                      idsToDelete.skip(start).take(RowReads.rowIdsPerStatement),
+                    ),
+                  ))
+                  .goAndReturn();
+          sheetIdsToRenumber.addAll([
+            for (final record in deleted) record.sheetId,
+          ]);
         }
         for (final sheetId in sheetIdsToRenumber) {
-          final remaining =
-              await (_db.select(_db.rowRecords)
-                    ..where((t) => t.sheetId.equals(sheetId))
-                    ..orderBy([(t) => OrderingTerm.asc(t.position)]))
-                  .get();
-          for (final (index, other) in remaining.indexed) {
-            if (other.position == index) continue;
-            await (_db.update(_db.rowRecords)
-                  ..where((t) => t.id.equals(other.id)))
-                .write(RowRecordsCompanion(position: Value(index)));
-          }
+          changes.sheetIdsWithAnotherRowOrder.add(SheetId(sheetId));
+          // A single statement, whatever the number of rows that follow the
+          // deleted ones: one statement per row to move takes minutes in a
+          // large sheet.
+          await _db.customUpdate(
+            'UPDATE "rows" SET position = renumbered.new_position '
+            'FROM (SELECT id, ROW_NUMBER() OVER (ORDER BY position) - 1 '
+            'AS new_position FROM "rows" WHERE sheet_id = ?1) AS renumbered '
+            'WHERE "rows".id = renumbered.id '
+            'AND "rows".position <> renumbered.new_position',
+            variables: [Variable.withString(sheetId)],
+            updates: {_db.rowRecords},
+            updateKind: UpdateKind.update,
+          );
         }
       });
     });
