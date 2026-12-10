@@ -15,6 +15,8 @@ coverage/
 # The identifiers Google gave the application (see « Google Drive » in the
 # README).
 app/google_drive.json
+# The OAuth client files downloaded from the Google Cloud console hold a secret.
+client_secret_*.json
 
 # System
 .DS_Store
