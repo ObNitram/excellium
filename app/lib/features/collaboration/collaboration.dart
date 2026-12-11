@@ -11,13 +11,14 @@ import '../workbook/workbook_providers.dart';
 import '../workbooks/current_workbook.dart';
 import '../workbooks/workbook_windows.dart';
 
-/// How to reach the relay that connects the people editing a workbook
-/// together, and the address that invites someone in a browser (`null` on a
-/// computer, where the others type the code).
+/// How to reach a relay that connects the people editing a workbook together,
+/// the one offered until someone types another, and the address that invites
+/// someone in a browser (`null` on a computer, where the others type the code
+/// and the address of the relay).
 typedef RelayAccess = ({
-  Uri address,
+  Uri defaultAddress,
   RelaySocketOpener openSocket,
-  Uri? Function(String room) invitationAddress,
+  Uri? Function(String room, Uri relay) invitationAddress,
 });
 
 /// Provided at startup (`bootstrap/relay.dart`). `null` in tests: sharing is
@@ -57,6 +58,22 @@ class ParticipantName extends Notifier<String> {
       ref.read(invitationAtStartupProvider)?.participantName ?? '';
 
   void remember(String name) => state = name;
+}
+
+/// The relay this window offers to share or join through: the last one used
+/// or typed, at first the one of the invitation it opened with, or else the
+/// one chosen at build time. `null` where sharing is not offered.
+final relayAddressProvider = NotifierProvider<RelayAddress, Uri?>(
+  RelayAddress.new,
+);
+
+class RelayAddress extends Notifier<Uri?> {
+  @override
+  Uri? build() =>
+      ref.read(invitationAtStartupProvider)?.relay ??
+      ref.read(relayAccessProvider)?.defaultAddress;
+
+  void remember(Uri address) => state = address;
 }
 
 /// The colors of the others, in the order of their arrival in the room. None
@@ -143,10 +160,12 @@ class Collaboration extends Notifier<CollaborationState?> {
       (_, position) =>
           _session?.showPosition(position.sheetId, position.selection),
     );
-    if (ref.read(invitationAtStartupProvider) case final invitation?) {
+    if ((ref.read(invitationAtStartupProvider), ref.read(relayAddressProvider))
+        case (final invitation?, final relay?)) {
       Future.microtask(
         () => join(
           invitation.room,
+          relay: relay,
           name: invitation.participantName ?? defaultGuestName,
         ),
       );
@@ -158,32 +177,36 @@ class Collaboration extends Notifier<CollaborationState?> {
       ref.read(sharedStoreProvider) != null &&
       ref.read(relayAccessProvider) != null;
 
-  /// Opens a room for this workbook, whose copy here is the reference.
-  void share({required String name}) {
-    final (store, relay) = _requirements();
+  /// The address of the relay the current session goes through.
+  Uri? get relayInUse => _session?.relay;
+
+  /// Opens a room for this workbook, on the relay at [relay], whose copy here
+  /// is the reference.
+  void share({required String name, required Uri relay}) {
+    final (store, relayAccess) = _requirements();
     _start(
       name,
       CollaborationSession.host(
         store: store,
-        relay: relay.address,
-        openSocket: relay.openSocket,
+        relay: relay,
+        openSocket: relayAccess.openSocket,
         name: name,
         workbookName: () => ref.read(workbookNameProvider),
       ),
     );
   }
 
-  /// The workbook of this window becomes a copy of the one shared in [room]:
-  /// what it held is replaced.
-  void join(String room, {required String name}) {
-    final (store, relay) = _requirements();
+  /// The workbook of this window becomes a copy of the one shared in [room]
+  /// on the relay at [relay]: what it held is replaced.
+  void join(String room, {required Uri relay, required String name}) {
+    final (store, relayAccess) = _requirements();
     _start(
       name,
       CollaborationSession.join(
         room: room,
         store: store,
-        relay: relay.address,
-        openSocket: relay.openSocket,
+        relay: relay,
+        openSocket: relayAccess.openSocket,
         name: name,
         workbookName: () => ref.read(workbookNameProvider),
         onWorkbookNameOfHost: (name) => unawaited(
@@ -221,6 +244,7 @@ class Collaboration extends Notifier<CollaborationState?> {
     unawaited(_sessionChanges?.cancel());
     unawaited(_session?.leave());
     ref.read(participantNameProvider.notifier).remember(name);
+    ref.read(relayAddressProvider.notifier).remember(session.relay);
     _session = session;
     state = session.state;
     _sessionChanges = session.changes.listen((changed) {

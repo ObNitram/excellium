@@ -1,3 +1,4 @@
+import 'package:excellium_collaboration/excellium_collaboration.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -5,35 +6,39 @@ import '../../app/theme.dart';
 import '../../shared/confirm.dart';
 import '../workbooks/workbook_actions.dart';
 import '../workbooks/workbook_catalog.dart';
+import '../workbooks/workbook_windows.dart';
 import 'collaboration.dart';
 
-/// Asks the name to go by, then opens a room for the workbook of this window.
+/// Asks the name to go by and the relay, then opens a room for the workbook of
+/// this window.
 Future<void> shareWorkbook(BuildContext context, WidgetRef ref) async {
-  final name = await showDialog<String>(
+  final answer = await showDialog<({String name, Uri relay})>(
     context: context,
-    builder: (_) => _NameDialog(
-      title: 'Partager le classeur',
-      explanation:
-          'Les personnes à qui vous donnerez le code du partage modifieront '
-          'ce classeur avec vous, et verront où vous êtes. Votre copie fait '
-          'référence : elle range les modifications de chacun.',
-      action: 'Partager',
+    builder: (_) => _ShareDialog(
       initialName: ref.read(participantNameProvider),
+      initialRelay: ref.read(relayAddressProvider),
     ),
   );
-  if (name == null) return;
-  ref.read(collaborationProvider.notifier).share(name: name);
+  if (answer == null) return;
+  ref
+      .read(collaborationProvider.notifier)
+      .share(name: answer.name, relay: answer.relay);
 }
 
-/// Asks the code of the room and the name to go by, then opens a new workbook,
-/// in a new tab or window, that becomes a copy of the shared one.
+/// Asks the code of the room, its relay and the name to go by, then opens a
+/// new workbook, in a new tab or window, that becomes a copy of the shared
+/// one.
 Future<void> joinSharedWorkbook(BuildContext context, WidgetRef ref) async {
-  final answer = await showDialog<({String room, String name})>(
+  final answer = await showDialog<({String room, Uri relay, String name})>(
     context: context,
-    builder: (_) => _JoinDialog(initialName: ref.read(participantNameProvider)),
+    builder: (_) => _JoinDialog(
+      initialName: ref.read(participantNameProvider),
+      initialRelay: ref.read(relayAddressProvider),
+    ),
   );
   if (answer == null || !context.mounted) return;
   ref.read(participantNameProvider.notifier).remember(answer.name);
+  ref.read(relayAddressProvider.notifier).remember(answer.relay);
   final WorkbookEntry created;
   try {
     created = await createWorkbook(ref, name: sharedWorkbookCopyName);
@@ -51,54 +56,64 @@ Future<void> joinSharedWorkbook(BuildContext context, WidgetRef ref) async {
     context,
     ref,
     created,
-    invitation: (room: answer.room, participantName: answer.name),
+    invitation: (
+      room: answer.room,
+      participantName: answer.name,
+      relay: answer.relay,
+    ),
   );
 }
 
-class _NameDialog extends StatefulWidget {
-  const _NameDialog({
-    required this.title,
-    required this.explanation,
-    required this.action,
-    required this.initialName,
-  });
+class _ShareDialog extends StatefulWidget {
+  const _ShareDialog({required this.initialName, required this.initialRelay});
 
-  final String title;
-  final String explanation;
-  final String action;
   final String initialName;
+  final Uri? initialRelay;
 
   @override
-  State<_NameDialog> createState() => _NameDialogState();
+  State<_ShareDialog> createState() => _ShareDialogState();
 }
 
-class _NameDialogState extends State<_NameDialog> {
+class _ShareDialogState extends State<_ShareDialog> {
   late final _name = TextEditingController(text: widget.initialName)
     ..addListener(() => setState(() {}));
+  late final _relay = TextEditingController(
+    text: widget.initialRelay?.toString() ?? '',
+  )..addListener(() => setState(() {}));
 
   @override
   void dispose() {
     _name.dispose();
+    _relay.dispose();
     super.dispose();
   }
 
   void _confirm() {
     final name = _name.text.trim();
-    if (name.isNotEmpty) Navigator.of(context).pop(name);
+    if (relayAddressFrom(_relay.text) case final relay? when name.isNotEmpty) {
+      Navigator.of(context).pop((name: name, relay: relay));
+    }
   }
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-    title: Text(widget.title),
+    title: const Text('Partager le classeur'),
     content: ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: 420),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(widget.explanation),
+          const Text(
+            'Les personnes à qui vous donnerez le lien du partage, ou son code '
+            'et l\'adresse du relais, modifieront ce classeur avec vous, et '
+            'verront où vous êtes. Votre copie fait référence : elle range les '
+            'modifications de chacun.',
+          ),
           const SizedBox(height: 16),
           _NameField(controller: _name, onSubmitted: _confirm, autofocus: true),
+          const SizedBox(height: 12),
+          _RelayField(controller: _relay, onSubmitted: _confirm),
         ],
       ),
     ),
@@ -108,17 +123,21 @@ class _NameDialogState extends State<_NameDialog> {
         child: const Text('Annuler'),
       ),
       FilledButton(
-        onPressed: _name.text.trim().isEmpty ? null : _confirm,
-        child: Text(widget.action),
+        onPressed:
+            _name.text.trim().isEmpty || relayAddressFrom(_relay.text) == null
+            ? null
+            : _confirm,
+        child: const Text('Partager'),
       ),
     ],
   );
 }
 
 class _JoinDialog extends StatefulWidget {
-  const _JoinDialog({required this.initialName});
+  const _JoinDialog({required this.initialName, required this.initialRelay});
 
   final String initialName;
+  final Uri? initialRelay;
 
   @override
   State<_JoinDialog> createState() => _JoinDialogState();
@@ -126,35 +145,48 @@ class _JoinDialog extends StatefulWidget {
 
 class _JoinDialogState extends State<_JoinDialog> {
   final _room = TextEditingController();
+  late final _relay = TextEditingController(
+    text: widget.initialRelay?.toString() ?? '',
+  );
   late final _name = TextEditingController(text: widget.initialName);
 
   @override
   void initState() {
     super.initState();
-    _room.addListener(() => setState(() {}));
+    _room.addListener(_takeRelayOfTypedInvitation);
+    _relay.addListener(() => setState(() {}));
     _name.addListener(() => setState(() {}));
   }
 
   @override
   void dispose() {
     _room.dispose();
+    _relay.dispose();
     _name.dispose();
     super.dispose();
   }
 
-  /// The code alone, or the whole address of an invitation, from which the
-  /// code is taken.
-  String get _roomCode {
-    final typed = _room.text.trim();
-    final fromAddress = Uri.tryParse(typed)?.queryParameters['partage'];
-    return (fromAddress ?? typed).trim();
+  /// The whole address of an invitation, typed in place of the code.
+  Map<String, String> get _invitationParameters =>
+      Uri.tryParse(_room.text.trim())?.queryParameters ?? const {};
+
+  /// The address of an invitation gives the relay too.
+  void _takeRelayOfTypedInvitation() {
+    final relay = _invitationParameters[invitationRelayParameter];
+    if (relay != null && relay != _relay.text) _relay.text = relay;
+    setState(() {});
   }
 
-  bool get _isComplete => _roomCode.length >= 4 && _name.text.trim().isNotEmpty;
+  /// The code alone, or the one of the address of an invitation.
+  String get _roomCode =>
+      (_invitationParameters[invitationRoomParameter] ?? _room.text).trim();
 
   void _confirm() {
-    if (!_isComplete) return;
-    Navigator.of(context).pop((room: _roomCode, name: _name.text.trim()));
+    final name = _name.text.trim();
+    if (relayAddressFrom(_relay.text) case final relay?
+        when _roomCode.length >= 4 && name.isNotEmpty) {
+      Navigator.of(context).pop((room: _roomCode, relay: relay, name: name));
+    }
   }
 
   @override
@@ -180,11 +212,13 @@ class _JoinDialogState extends State<_JoinDialog> {
               enableSuggestions: false,
               style: AppText.mono,
               decoration: const InputDecoration(
-                labelText: 'Code du partage, ou son adresse',
+                labelText: 'Code du partage, ou son lien',
               ),
               onSubmitted: (_) => _confirm(),
             ),
           ),
+          const SizedBox(height: 12),
+          _RelayField(controller: _relay, onSubmitted: _confirm),
           const SizedBox(height: 12),
           _NameField(controller: _name, onSubmitted: _confirm),
         ],
@@ -196,11 +230,45 @@ class _JoinDialogState extends State<_JoinDialog> {
         child: const Text('Annuler'),
       ),
       FilledButton(
-        onPressed: _isComplete ? _confirm : null,
+        onPressed:
+            _roomCode.length >= 4 &&
+                _name.text.trim().isNotEmpty &&
+                relayAddressFrom(_relay.text) != null
+            ? _confirm
+            : null,
         child: const Text('Rejoindre'),
       ),
     ],
   );
+}
+
+class _RelayField extends StatelessWidget {
+  const _RelayField({required this.controller, required this.onSubmitted});
+
+  final TextEditingController controller;
+  final VoidCallback onSubmitted;
+
+  @override
+  Widget build(BuildContext context) {
+    final typed = controller.text.trim();
+    return Semantics(
+      label: 'Adresse du relais',
+      child: TextField(
+        controller: controller,
+        autocorrect: false,
+        enableSuggestions: false,
+        style: AppText.mono,
+        decoration: InputDecoration(
+          labelText: 'Adresse du relais',
+          helperText: 'Le serveur qui met les participants en relation.',
+          errorText: typed.isEmpty || relayAddressFrom(typed) != null
+              ? null
+              : 'Une adresse en ws://, wss://, http:// ou https://',
+        ),
+        onSubmitted: (_) => onSubmitted(),
+      ),
+    );
+  }
 }
 
 class _NameField extends StatelessWidget {

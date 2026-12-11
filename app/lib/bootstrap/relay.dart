@@ -5,9 +5,9 @@ import '../features/collaboration/collaboration.dart';
 import 'workbook_windows.dart';
 
 /// The relay that connects the people editing a workbook together (`relay/`
-/// at the root of the repository). Chosen at build time:
-/// `--dart-define=EXCELLIUM_RELAY=wss://relais.example.org`.
-const _relayAddress = String.fromEnvironment(
+/// at the root of the repository), until someone types another one. Chosen
+/// at build time: `--dart-define=EXCELLIUM_RELAY=wss://relais.example.org`.
+const _defaultRelayAddress = String.fromEnvironment(
   'EXCELLIUM_RELAY',
   defaultValue: 'ws://localhost:5180',
 );
@@ -15,7 +15,7 @@ const _relayAddress = String.fromEnvironment(
 /// With the address of the tabs (`workbook_windows.dart`), the only file of
 /// the application that knows the WebSocket library.
 RelayAccess systemRelayAccess() => (
-  address: Uri.parse(_relayAddress),
+  defaultAddress: Uri.parse(_defaultRelayAddress),
   openSocket: _openRelaySocket,
   invitationAddress: invitationAddress,
 );

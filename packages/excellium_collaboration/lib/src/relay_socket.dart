@@ -34,3 +34,17 @@ Uri roomAddress(Uri relay, String room, {required bool asHost}) =>
       ],
       queryParameters: asHost ? const {'role': 'host'} : null,
     );
+
+/// The relay at the address [typed] by someone: `ws://` or `wss://`, or the
+/// `http://` or `https://` address of the relay, whose WebSockets are at the
+/// same place. `null` when [typed] names no server that way.
+Uri? relayAddressFrom(String typed) {
+  final address = Uri.tryParse(typed.trim());
+  if (address == null || address.host.isEmpty) return null;
+  return switch (address.scheme) {
+    'ws' || 'wss' => address,
+    'http' => address.replace(scheme: 'ws'),
+    'https' => address.replace(scheme: 'wss'),
+    _ => null,
+  };
+}

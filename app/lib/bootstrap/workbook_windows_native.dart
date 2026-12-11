@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:excellium_collaboration/excellium_collaboration.dart';
 import 'package:flutter/services.dart';
 
 import '../features/workbooks/workbook_windows.dart';
@@ -8,6 +9,7 @@ import '../features/workbooks/workbook_windows.dart';
 const _workbookArgument = '--classeur=';
 const _roomArgument = '--partage=';
 const _participantNameArgument = '--nom=';
+const _relayArgument = '--relais=';
 
 String? _valueOf(List<String> arguments, String prefix) => arguments
     .where((argument) => argument.startsWith(prefix))
@@ -20,19 +22,20 @@ String? requestedWorkbookId(List<String> arguments) =>
     _valueOf(arguments, _workbookArgument);
 
 /// The shared workbook the window joins (`--partage=<code>`, and optionally
-/// `--nom=<name>`); `null` without one.
+/// `--relais=<address>` and `--nom=<name>`); `null` without one.
 SharedWorkbookInvitation? requestedInvitation(List<String> arguments) =>
     switch (_valueOf(arguments, _roomArgument)) {
       null => null,
       final room => (
         room: room,
         participantName: _valueOf(arguments, _participantNameArgument),
+        relay: relayAddressFrom(_valueOf(arguments, _relayArgument) ?? ''),
       ),
     };
 
 /// Only a browser opens an address: on a computer, the others type the code
-/// of the room.
-Uri? invitationAddress(String room) => null;
+/// of the room and the address of the relay.
+Uri? invitationAddress(String room, Uri relay) => null;
 
 /// Only a browser shows it, in the address of the tab.
 void showWorkbookAddress(String workbookId) {}
@@ -57,6 +60,7 @@ final class SystemWorkbookWindows implements WorkbookWindows {
       '$_workbookArgument$workbookId',
       if (invitation != null) ...[
         '$_roomArgument${invitation.room}',
+        if (invitation.relay case final relay?) '$_relayArgument$relay',
         if (invitation.participantName case final name?)
           '$_participantNameArgument$name',
       ],

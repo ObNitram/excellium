@@ -106,7 +106,7 @@ final class CollaborationSession implements WorkbookSharing {
   CollaborationSession._({
     required this.room,
     required this._store,
-    required this._relay,
+    required this.relay,
     required this._openSocket,
     required this._name,
     required bool asHost,
@@ -168,7 +168,9 @@ final class CollaborationSession implements WorkbookSharing {
 
   final String room;
   final SharedStore _store;
-  final Uri _relay;
+
+  /// The address of the relay the session goes through.
+  final Uri relay;
   final RelaySocketOpener _openSocket;
   final String Function() _workbookName;
   final void Function(String name) _onWorkbookNameOfHost;
@@ -365,7 +367,7 @@ final class CollaborationSession implements WorkbookSharing {
     final RelaySocket socket;
     try {
       socket = await _openSocket(
-        roomAddress(_relay, room, asHost: _asksToBeHost),
+        roomAddress(relay, room, asHost: _asksToBeHost),
       );
     } on Object {
       _scheduleReconnection();

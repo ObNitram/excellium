@@ -1,9 +1,9 @@
+import 'package:excellium_collaboration/excellium_collaboration.dart';
 import 'package:web/web.dart' as web;
 
 import '../features/workbooks/workbook_windows.dart';
 
 const _workbookParameter = 'classeur';
-const _roomParameter = 'partage';
 const _participantNameParameter = 'nom';
 
 String? _parameter(String name) => switch (Uri.base.queryParameters[name]) {
@@ -15,21 +15,28 @@ String? _parameter(String name) => switch (Uri.base.queryParameters[name]) {
 String? requestedWorkbookId(List<String> arguments) =>
     _parameter(_workbookParameter);
 
-/// The shared workbook the tab joins (`?partage=<code>`, and optionally
-/// `&nom=<name>`): the address someone sharing a workbook gives the others.
-/// `null` without one.
+/// The shared workbook the tab joins (`?partage=<code>&relais=<address>`, and
+/// optionally `&nom=<name>`): the address someone sharing a workbook gives the
+/// others. `null` without one.
 SharedWorkbookInvitation? requestedInvitation(List<String> arguments) =>
-    switch (_parameter(_roomParameter)) {
+    switch (_parameter(invitationRoomParameter)) {
       null => null,
       final room => (
         room: room,
         participantName: _parameter(_participantNameParameter),
+        relay: relayAddressFrom(_parameter(invitationRelayParameter) ?? ''),
       ),
     };
 
-/// The address that invites someone into the room [room], in a browser.
-Uri? invitationAddress(String room) =>
-    Uri.base.replace(queryParameters: {_roomParameter: room}, fragment: '');
+/// The address that invites someone into the room [room] of the relay at
+/// [relay], in a browser.
+Uri? invitationAddress(String room, Uri relay) =>
+    Uri.base.removeFragment().replace(
+      queryParameters: {
+        invitationRoomParameter: room,
+        invitationRelayParameter: relay.toString(),
+      },
+    );
 
 /// Puts the workbook in the address of the tab, without reloading it: a reload
 /// or a bookmark comes back to it.
@@ -44,7 +51,8 @@ Uri _addressOf(String workbookId, {SharedWorkbookInvitation? invitation}) =>
         ...Uri.base.queryParameters,
         _workbookParameter: workbookId,
         if (invitation != null) ...{
-          _roomParameter: invitation.room,
+          invitationRoomParameter: invitation.room,
+          invitationRelayParameter: ?invitation.relay?.toString(),
           _participantNameParameter: ?invitation.participantName,
         },
       },

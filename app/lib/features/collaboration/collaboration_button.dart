@@ -160,8 +160,10 @@ class _SharingPanel extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(collaborationProvider);
     if (state == null) return const SizedBox.shrink();
-    final relay = ref.read(relayAccessProvider);
-    final invitation = relay?.invitationAddress(state.room);
+    final relay = ref.read(collaborationProvider.notifier).relayInUse;
+    final invitation = relay == null
+        ? null
+        : ref.read(relayAccessProvider)?.invitationAddress(state.room, relay);
     final me = state.me;
     return Padding(
       padding: const EdgeInsets.all(8),
@@ -180,6 +182,8 @@ class _SharingPanel extends ConsumerWidget {
           ),
           const SizedBox(height: 10),
           _CopyableLine(label: 'Code', value: state.room),
+          if (relay != null)
+            _CopyableLine(label: 'Relais', value: relay.toString()),
           if (invitation != null)
             _CopyableLine(label: 'Adresse', value: invitation.toString()),
           const SizedBox(height: 8),

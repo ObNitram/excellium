@@ -571,8 +571,8 @@ Le code est dans `app/lib/features/workbooks/` : la liste des classeurs (`Workbo
 
 Plusieurs personnes modifient le même classeur en même temps, chacune dans sa fenêtre ou son onglet, et chacune voit où sont les autres : la case où se tient chaque participant est encadrée de sa couleur, avec son nom au-dessus, et sa sélection (plage, lignes ou colonnes entières) est entourée d'un trait de la même couleur.
 
-- **Fichier → Partager le classeur…** demande le nom sous lequel les autres vous verront, puis partage le classeur ouvert. Le bouton des participants, dans la barre de titre, ouvre un panneau qui donne le code du partage et, dans un navigateur, l'adresse qui l'ouvre (`?partage=<code>`), chacun avec un bouton qui le copie.
-- **Fichier → Rejoindre un classeur partagé…** demande le code, ou l'adresse, et votre nom, puis ouvre dans un nouvel onglet ou une nouvelle fenêtre un nouveau classeur qui reçoit le contenu et le nom de celui de l'hôte. Sur le bureau, `--partage=<code>` et `--nom=<nom>` sur la ligne de commande font de même au lancement.
+- **Fichier → Partager le classeur…** demande le nom sous lequel les autres vous verront et l'adresse du relais (`ws://`, `wss://`, ou l'adresse `http://` ou `https://` du relais), puis partage le classeur ouvert. Le champ propose le dernier relais utilisé dans la fenêtre, sinon celui de l'invitation qui l'a ouverte, sinon celui choisi à la compilation. Le bouton des participants, dans la barre de titre, ouvre un panneau qui donne le code du partage, l'adresse du relais et, dans un navigateur, le lien qui ouvre le partage (`?partage=<code>&relais=<adresse du relais>`), chacun avec un bouton qui le copie.
+- **Fichier → Rejoindre un classeur partagé…** demande le code, ou le lien, l'adresse du relais (qu'un lien collé remplit) et votre nom, puis ouvre dans un nouvel onglet ou une nouvelle fenêtre un nouveau classeur qui reçoit le contenu et le nom de celui de l'hôte. Sur le bureau, `--partage=<code>`, `--relais=<adresse>` et `--nom=<nom>` sur la ligne de commande font de même au lancement.
 - **Le bouton des participants** montre la pastille de chacun, de sa couleur, avec ses initiales ; son infobulle dit l'état du partage (connexion, réception du classeur, connexion perdue). Dans son panneau, un clic sur un participant montre sa feuille et sa case. « Arrêter le partage » (l'hôte) termine le partage pour tous ; « Quitter le partage » (un invité) le quitte seul. Chacun garde sa copie du classeur.
 - **Chacun annule ses propres modifications** : Ctrl+Z ne défait que ce que vous avez fait, jamais ce qu'un autre a écrit entre-temps.
 
@@ -588,7 +588,7 @@ Le relais (`relay/`, ASP.NET Core) ne fait que mettre les participants en relati
 cd relay && dotnet run
 ```
 
-Il écoute sur `http://localhost:5180` (réglé dans `relay/appsettings.json`, ou avec `--urls`). L'application s'y connecte par défaut ; une autre adresse se donne à la compilation :
+Il écoute sur `http://localhost:5180` (réglé dans `relay/appsettings.json`, ou avec `--urls`). L'application le propose par défaut ; on en saisit un autre en partageant, et le lien d'invitation le transmet à ceux qui rejoignent. Le relais proposé par défaut se change à la compilation :
 
 ```bash
 cd app && flutter run -d chrome --dart-define=EXCELLIUM_RELAY=wss://relais.exemple.fr
