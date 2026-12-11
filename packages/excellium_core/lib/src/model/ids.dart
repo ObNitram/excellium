@@ -15,4 +15,8 @@ extension type const AssistantConversationId(String value) implements Object {}
 
 const _uuid = Uuid();
 
-String newId() => _uuid.v4();
+/// Starts with the millisecond it is made at: the storage keeps the cells
+/// sorted by the identifier of their row, so the rows made one after the other
+/// have their cells side by side in its file, where random identifiers would
+/// scatter them.
+String newId() => _uuid.v7();
