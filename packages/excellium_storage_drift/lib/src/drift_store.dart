@@ -1,6 +1,7 @@
 import 'package:drift/drift.dart';
 import 'package:excellium_core/excellium_core.dart';
 
+import 'bulk_inserts.dart';
 import 'cell_codec.dart';
 import 'database.dart';
 import 'row_reads.dart';
@@ -396,24 +397,25 @@ final class _Columns implements ColumnRepository {
             ),
           );
       await _db.batch((batch) {
-        batch
-          ..insertAll(_db.cellRecords, [
+        final cells = _db.cellRecords;
+        batch.insertRecords(
+          cells,
+          [cells.rowId, cells.columnId, cells.value],
+          [
             for (final MapEntry(key: rowId, :value) in storedValues.entries)
-              CellRecordsCompanion.insert(
-                rowId: rowId.value,
-                columnId: column.id.value,
-                value: value,
-              ),
-          ])
-          ..insertAll(_db.cellStyleRecords, [
+              [rowId.value, column.id.value, value],
+          ],
+        );
+        final styles = _db.cellStyleRecords;
+        batch.insertRecords(
+          styles,
+          [styles.rowId, styles.columnId, styles.style],
+          [
             for (final MapEntry(key: rowId, value: style)
                 in storedStyles.entries)
-              CellStyleRecordsCompanion.insert(
-                rowId: rowId.value,
-                columnId: column.id.value,
-                style: style,
-              ),
-          ]);
+              [rowId.value, column.id.value, style],
+          ],
+        );
       });
     });
   }
@@ -513,36 +515,11 @@ final class _Rows implements RowRepository {
       return _db.transaction(() async {
         final first = await _nextPosition(sheetId);
         await _db.batch((batch) {
-          batch
-            ..insertAll(_db.rowRecords, [
-              for (final (index, row) in rows.indexed)
-                RowRecordsCompanion.insert(
-                  id: row.id.value,
-                  sheetId: sheetId.value,
-                  position: first + index,
-                  height: Value(row.height),
-                ),
-            ])
-            ..insertAll(_db.cellRecords, [
-              for (final row in rows)
-                for (final MapEntry(key: columnId, :value) in row.cells.entries)
-                  CellRecordsCompanion.insert(
-                    rowId: row.id.value,
-                    columnId: columnId.value,
-                    value: encodeCellValue(value),
-                  ),
-            ])
-            ..insertAll(_db.cellStyleRecords, [
-              for (final row in rows)
-                for (final MapEntry(key: columnId, value: style)
-                    in row.styles.entries)
-                  if (encodeCellStyle(style) case final encoded?)
-                    CellStyleRecordsCompanion.insert(
-                      rowId: row.id.value,
-                      columnId: columnId.value,
-                      style: encoded,
-                    ),
-            ]);
+          _insertRowRecords(batch, [
+            for (final (index, row) in rows.indexed)
+              (row: row, sheetId: sheetId, position: first + index),
+          ]);
+          _insertCellsAndStylesOf(batch, rows);
         });
       });
     });
@@ -606,15 +583,16 @@ final class _Rows implements RowRepository {
                 t.rowId.equals(rowId.value) & t.columnId.equals(columnId.value),
           );
         }
-        batch.insertAllOnConflictUpdate(_db.cellRecords, [
-          for (final MapEntry(key: rowId, :value) in storedValues.entries)
-            if (value != null)
-              CellRecordsCompanion.insert(
-                rowId: rowId.value,
-                columnId: columnId.value,
-                value: value,
-              ),
-        ]);
+        final cells = _db.cellRecords;
+        batch.insertRecords(
+          cells,
+          [cells.rowId, cells.columnId, cells.value],
+          [
+            for (final MapEntry(key: rowId, :value) in storedValues.entries)
+              if (value != null) [rowId.value, columnId.value, value],
+          ],
+          conflictKey: [cells.rowId, cells.columnId],
+        );
       });
     });
   }
@@ -770,39 +748,54 @@ final class _Rows implements RowRepository {
               where: (t) => t.id.equals(record.id),
             );
           }
-          batch
-            ..insertAll(_db.rowRecords, [
-              for (final row in inserted)
-                RowRecordsCompanion.insert(
-                  id: row.id.value,
-                  sheetId: sheetId.value,
-                  position: positions[row.id.value]!,
-                  height: Value(row.height),
-                ),
-            ])
-            ..insertAll(_db.cellRecords, [
-              for (final row in inserted)
-                for (final MapEntry(key: columnId, :value) in row.cells.entries)
-                  CellRecordsCompanion.insert(
-                    rowId: row.id.value,
-                    columnId: columnId.value,
-                    value: encodeCellValue(value),
-                  ),
-            ])
-            ..insertAll(_db.cellStyleRecords, [
-              for (final row in inserted)
-                for (final MapEntry(key: columnId, value: style)
-                    in row.styles.entries)
-                  if (encodeCellStyle(style) case final encoded?)
-                    CellStyleRecordsCompanion.insert(
-                      rowId: row.id.value,
-                      columnId: columnId.value,
-                      style: encoded,
-                    ),
-            ]);
+          _insertRowRecords(batch, [
+            for (final row in inserted)
+              (row: row, sheetId: sheetId, position: positions[row.id.value]!),
+          ]);
+          _insertCellsAndStylesOf(batch, inserted);
         });
       }
     });
+  }
+
+  void _insertRowRecords(
+    Batch batch,
+    List<({SheetRow row, SheetId sheetId, int position})> placedRows,
+  ) {
+    final records = _db.rowRecords;
+    batch.insertRecords(
+      records,
+      [records.id, records.sheetId, records.position, records.height],
+      [
+        for (final (:row, :sheetId, :position) in placedRows)
+          [row.id.value, sheetId.value, position, row.height],
+      ],
+    );
+  }
+
+  void _insertCellsAndStylesOf(Batch batch, List<SheetRow> rows) {
+    final cells = _db.cellRecords;
+    batch.insertRecords(
+      cells,
+      [cells.rowId, cells.columnId, cells.value],
+      [
+        for (final row in rows)
+          for (final MapEntry(key: columnId, :value) in row.cells.entries)
+            [row.id.value, columnId.value, encodeCellValue(value)],
+      ],
+    );
+    final styles = _db.cellStyleRecords;
+    batch.insertRecords(
+      styles,
+      [styles.rowId, styles.columnId, styles.style],
+      [
+        for (final row in rows)
+          for (final MapEntry(key: columnId, value: style)
+              in row.styles.entries)
+            if (encodeCellStyle(style) case final encoded?)
+              [row.id.value, columnId.value, encoded],
+      ],
+    );
   }
 }
 
