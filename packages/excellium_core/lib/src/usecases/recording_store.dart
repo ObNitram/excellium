@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math';
 
 import 'package:collection/collection.dart';
@@ -40,7 +41,11 @@ abstract interface class InverseWriteJournal {
 /// The inverse of a change to a column or a view only writes back the fields
 /// that change touched, so that undoing it alone leaves the later changes to
 /// the other fields in place.
-final class RecordingStore implements ExcelliumStore {
+///
+/// The inverses of a transaction that the store took back, because it failed
+/// or because the store refused it ([ExcelliumStoreThatMayRefuse]), are not
+/// kept: they would undo writes that never happened.
+final class RecordingStore implements ExcelliumStoreThatMayRefuse {
   RecordingStore(this._inner, this._journal) {
     sheets = _RecordingSheets(_inner.sheets, this);
     columns = _RecordingColumns(_inner.columns, this);
@@ -50,6 +55,17 @@ final class RecordingStore implements ExcelliumStore {
 
   final ExcelliumStore _inner;
   final InverseWriteJournal _journal;
+
+  /// Marks the transactions of this store, across their awaits.
+  final Object _transactionZoneKey = Object();
+
+  /// A recorded write made outside a transaction, to a store that may refuse
+  /// it, needs a transaction of its own: its inverse is kept only if the write
+  /// is.
+  bool get _writeNeedsItsOwnTransaction =>
+      _journal.isRecording &&
+      _inner is ExcelliumStoreThatMayRefuse &&
+      Zone.current[_transactionZoneKey] == null;
 
   @override
   late final SheetRepository sheets;
@@ -71,20 +87,38 @@ final class RecordingStore implements ExcelliumStore {
   AssistantChoiceRepository get assistantChoice => _inner.assistantChoice;
 
   @override
-  Future<T> transaction<T>(Future<T> Function() action) async {
+  Future<T> transaction<T>(Future<T> Function() action) async =>
+      (await transactionWithOutcome(action)).result;
+
+  @override
+  Future<TransactionOutcome<T>> transactionWithOutcome<T>(
+    Future<T> Function() action,
+  ) async {
     final keptBefore = _journal.keptInverses;
     final keptCountBefore = keptBefore?.length ?? 0;
-    try {
-      return await _inner.transaction(action);
-    } catch (_) {
-      // The store took back what the transaction wrote: the inverses of those
-      // writes would undo writes that never happened.
+    void forgetTheInversesKeptSince() {
       final kept = _journal.keptInverses;
       if (kept != null && (keptBefore == null || identical(kept, keptBefore))) {
         kept.removeRange(keptCountBefore, kept.length);
       }
+    }
+
+    final TransactionOutcome<T> outcome;
+    try {
+      outcome = await runZoned(
+        () async => switch (_inner) {
+          final ExcelliumStoreThatMayRefuse inner =>
+            await inner.transactionWithOutcome(action),
+          _ => (result: await _inner.transaction(action), written: true),
+        },
+        zoneValues: {_transactionZoneKey: true},
+      );
+    } catch (_) {
+      forgetTheInversesKeptSince();
       rethrow;
     }
+    if (!outcome.written) forgetTheInversesKeptSince();
+    return outcome;
   }
 
   @override
@@ -175,6 +209,9 @@ final class _RecordingSheets implements SheetRepository {
 
   @override
   Future<Sheet> createSheet({required String name}) async {
+    if (_store._writeNeedsItsOwnTransaction) {
+      return _store.transaction(() => _store.sheets.createSheet(name: name));
+    }
     final sheet = await _inner.createSheet(name: name);
     if (_journal.isRecording) _journal.keep(_deleteSheet(sheet.id));
     return sheet;
@@ -182,6 +219,9 @@ final class _RecordingSheets implements SheetRepository {
 
   @override
   Future<void> renameSheet(SheetId id, String name) async {
+    if (_store._writeNeedsItsOwnTransaction) {
+      return _store.transaction(() => _store.sheets.renameSheet(id, name));
+    }
     if (!_journal.isRecording) return _inner.renameSheet(id, name);
     final before = (await _inner.getSheets())
         .where((sheet) => sheet.id == id)
@@ -196,6 +236,9 @@ final class _RecordingSheets implements SheetRepository {
 
   @override
   Future<void> reorderSheets(List<SheetId> orderedIds) async {
+    if (_store._writeNeedsItsOwnTransaction) {
+      return _store.transaction(() => _store.sheets.reorderSheets(orderedIds));
+    }
     if (!_journal.isRecording) return _inner.reorderSheets(orderedIds);
     final before = [for (final sheet in await _inner.getSheets()) sheet.id];
     await _inner.reorderSheets(orderedIds);
@@ -210,6 +253,9 @@ final class _RecordingSheets implements SheetRepository {
 
   @override
   Future<void> deleteSheet(SheetId id) async {
+    if (_store._writeNeedsItsOwnTransaction) {
+      return _store.transaction(() => _store.sheets.deleteSheet(id));
+    }
     if (!_journal.isRecording) return _inner.deleteSheet(id);
     final sheet = (await _inner.getSheets())
         .where((sheet) => sheet.id == id)
@@ -234,6 +280,9 @@ final class _RecordingSheets implements SheetRepository {
 
   @override
   Future<void> insertSheet(Sheet sheet) async {
+    if (_store._writeNeedsItsOwnTransaction) {
+      return _store.transaction(() => _store.sheets.insertSheet(sheet));
+    }
     await _inner.insertSheet(sheet);
     if (_journal.isRecording) _journal.keep(_deleteSheet(sheet.id));
   }
@@ -264,6 +313,11 @@ final class _RecordingColumns implements ColumnRepository {
     String name = '',
     ColumnType type = ColumnType.text,
   }) async {
+    if (_store._writeNeedsItsOwnTransaction) {
+      return _store.transaction(
+        () => _store.columns.addColumn(sheetId, name: name, type: type),
+      );
+    }
     final column = await _inner.addColumn(sheetId, name: name, type: type);
     if (_journal.isRecording) _journal.keep(_deleteColumn(column.id));
     return column;
@@ -271,6 +325,9 @@ final class _RecordingColumns implements ColumnRepository {
 
   @override
   Future<void> updateColumn(ColumnDef column) async {
+    if (_store._writeNeedsItsOwnTransaction) {
+      return _store.transaction(() => _store.columns.updateColumn(column));
+    }
     if (!_journal.isRecording) return _inner.updateColumn(column);
     final before = await _inner.getColumn(column.id);
     await _inner.updateColumn(column);
@@ -349,6 +406,11 @@ final class _RecordingColumns implements ColumnRepository {
     SheetId sheetId,
     List<ColumnId> orderedIds,
   ) async {
+    if (_store._writeNeedsItsOwnTransaction) {
+      return _store.transaction(
+        () => _store.columns.reorderColumns(sheetId, orderedIds),
+      );
+    }
     if (!_journal.isRecording) {
       return _inner.reorderColumns(sheetId, orderedIds);
     }
@@ -370,6 +432,9 @@ final class _RecordingColumns implements ColumnRepository {
 
   @override
   Future<void> deleteColumn(ColumnId id) async {
+    if (_store._writeNeedsItsOwnTransaction) {
+      return _store.transaction(() => _store.columns.deleteColumn(id));
+    }
     if (!_journal.isRecording) return _inner.deleteColumn(id);
     final column = await _inner.getColumn(id);
     if (column == null) return _inner.deleteColumn(id);
@@ -405,6 +470,11 @@ final class _RecordingColumns implements ColumnRepository {
     Map<RowId, CellValue> cells = const {},
     Map<RowId, CellStyle> styles = const {},
   }) async {
+    if (_store._writeNeedsItsOwnTransaction) {
+      return _store.transaction(
+        () => _store.columns.insertColumn(column, cells: cells, styles: styles),
+      );
+    }
     await _inner.insertColumn(column, cells: cells, styles: styles);
     if (_journal.isRecording) _journal.keep(_deleteColumn(column.id));
   }
@@ -445,6 +515,9 @@ final class _RecordingRows implements RowRepository {
 
   @override
   Future<SheetRow> addRow(SheetId sheetId) async {
+    if (_store._writeNeedsItsOwnTransaction) {
+      return _store.transaction(() => _store.rows.addRow(sheetId));
+    }
     final row = await _inner.addRow(sheetId);
     if (_journal.isRecording) _journal.keep(_deleteRows([row.id]));
     return row;
@@ -452,6 +525,9 @@ final class _RecordingRows implements RowRepository {
 
   @override
   Future<void> addRows(SheetId sheetId, List<SheetRow> rows) async {
+    if (_store._writeNeedsItsOwnTransaction) {
+      return _store.transaction(() => _store.rows.addRows(sheetId, rows));
+    }
     await _inner.addRows(sheetId, rows);
     if (_journal.isRecording && rows.isNotEmpty) {
       _journal.keep(_deleteRows([for (final row in rows) row.id]));
@@ -460,6 +536,11 @@ final class _RecordingRows implements RowRepository {
 
   @override
   Future<void> setCell(RowId rowId, ColumnId columnId, CellValue? value) async {
+    if (_store._writeNeedsItsOwnTransaction) {
+      return _store.transaction(
+        () => _store.rows.setCell(rowId, columnId, value),
+      );
+    }
     if (!_journal.isRecording) return _inner.setCell(rowId, columnId, value);
     final row = await _inner.getRow(rowId);
     await _inner.setCell(rowId, columnId, value);
@@ -480,6 +561,11 @@ final class _RecordingRows implements RowRepository {
     ColumnId columnId,
     Map<RowId, CellValue?> values,
   ) async {
+    if (_store._writeNeedsItsOwnTransaction) {
+      return _store.transaction(
+        () => _store.rows.setCellsOfColumn(columnId, values),
+      );
+    }
     if (!_journal.isRecording) {
       return _inner.setCellsOfColumn(columnId, values);
     }
@@ -510,6 +596,11 @@ final class _RecordingRows implements RowRepository {
     ColumnId columnId,
     CellStyle? style,
   ) async {
+    if (_store._writeNeedsItsOwnTransaction) {
+      return _store.transaction(
+        () => _store.rows.setCellStyle(rowId, columnId, style),
+      );
+    }
     if (!_journal.isRecording) {
       return _inner.setCellStyle(rowId, columnId, style);
     }
@@ -529,6 +620,9 @@ final class _RecordingRows implements RowRepository {
 
   @override
   Future<void> setRowHeight(RowId rowId, double? height) async {
+    if (_store._writeNeedsItsOwnTransaction) {
+      return _store.transaction(() => _store.rows.setRowHeight(rowId, height));
+    }
     if (!_journal.isRecording) return _inner.setRowHeight(rowId, height);
     final row = await _inner.getRow(rowId);
     await _inner.setRowHeight(rowId, height);
@@ -544,6 +638,11 @@ final class _RecordingRows implements RowRepository {
   /// not the order of the whole sheet.
   @override
   Future<void> moveRowsTo(SheetId sheetId, Map<RowId, int> positions) async {
+    if (_store._writeNeedsItsOwnTransaction) {
+      return _store.transaction(
+        () => _store.rows.moveRowsTo(sheetId, positions),
+      );
+    }
     if (!_journal.isRecording) return _inner.moveRowsTo(sheetId, positions);
     final previousPositions = {
       for (final row in await _inner.getRowsById(positions.keys))
@@ -581,6 +680,9 @@ final class _RecordingRows implements RowRepository {
 
   @override
   Future<void> deleteRows(Iterable<RowId> ids) async {
+    if (_store._writeNeedsItsOwnTransaction) {
+      return _store.transaction(() => _store.rows.deleteRows(ids));
+    }
     if (!_journal.isRecording) return _inner.deleteRows(ids);
     final deleted = await _rowsOf(ids);
     await _inner.deleteRows(ids);
@@ -631,6 +733,9 @@ final class _RecordingRows implements RowRepository {
 
   @override
   Future<void> insertRows(List<SheetRow> rows) async {
+    if (_store._writeNeedsItsOwnTransaction) {
+      return _store.transaction(() => _store.rows.insertRows(rows));
+    }
     await _inner.insertRows(rows);
     if (_journal.isRecording && rows.isNotEmpty) {
       _journal.keep(_deleteRows([for (final row in rows) row.id]));
@@ -662,6 +767,11 @@ final class _RecordingViews implements ViewRepository {
     required String name,
     required ViewSpec spec,
   }) async {
+    if (_store._writeNeedsItsOwnTransaction) {
+      return _store.transaction(
+        () => _store.views.createView(sheetId, name: name, spec: spec),
+      );
+    }
     final view = await _inner.createView(sheetId, name: name, spec: spec);
     if (_journal.isRecording) _journal.keep(_deleteView(view.id));
     return view;
@@ -669,6 +779,9 @@ final class _RecordingViews implements ViewRepository {
 
   @override
   Future<void> updateView(SavedView view) async {
+    if (_store._writeNeedsItsOwnTransaction) {
+      return _store.transaction(() => _store.views.updateView(view));
+    }
     if (!_journal.isRecording) return _inner.updateView(view);
     final before = await _inner.getView(view.id);
     await _inner.updateView(view);
@@ -690,6 +803,11 @@ final class _RecordingViews implements ViewRepository {
 
   @override
   Future<void> setDefaultView(SheetId sheetId, ViewId? viewId) async {
+    if (_store._writeNeedsItsOwnTransaction) {
+      return _store.transaction(
+        () => _store.views.setDefaultView(sheetId, viewId),
+      );
+    }
     if (!_journal.isRecording) return _inner.setDefaultView(sheetId, viewId);
     final before = (await _inner.getViews(sheetId))
         .where((view) => view.isDefault)
@@ -709,6 +827,9 @@ final class _RecordingViews implements ViewRepository {
 
   @override
   Future<void> deleteView(ViewId id) async {
+    if (_store._writeNeedsItsOwnTransaction) {
+      return _store.transaction(() => _store.views.deleteView(id));
+    }
     if (!_journal.isRecording) return _inner.deleteView(id);
     final view = await _inner.getView(id);
     await _inner.deleteView(id);
@@ -725,6 +846,9 @@ final class _RecordingViews implements ViewRepository {
 
   @override
   Future<void> insertView(SavedView view) async {
+    if (_store._writeNeedsItsOwnTransaction) {
+      return _store.transaction(() => _store.views.insertView(view));
+    }
     await _inner.insertView(view);
     if (_journal.isRecording) _journal.keep(_deleteView(view.id));
   }

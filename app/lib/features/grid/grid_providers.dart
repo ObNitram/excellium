@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../shared/providers.dart';
+import '../collaboration/collaboration.dart';
 import '../workbook/workbook_providers.dart';
 import 'header_click.dart';
 
@@ -332,7 +333,8 @@ class PendingSaves extends Notifier<List<PendingSave>> {
 
   /// Each of [saves] is shown in the rows of its sheet until the store shows
   /// it, or until [write] fails or, according to [savedNothing], changes
-  /// nothing.
+  /// nothing. In a shared workbook, the host may refuse it: nothing is then
+  /// written.
   Future<T> _showWhileSaving<T>(
     List<PendingSave> saves,
     Future<T> Function(WorkbookService service) write, {
@@ -351,15 +353,21 @@ class PendingSaves extends Notifier<List<PendingSave>> {
       );
     }
     state = [...state, ...saves];
+    final service = ref.read(workbookServiceProvider);
+    final sharedStore = ref.read(sharedStoreProvider);
     final T result;
+    final bool someEditNotWritten;
     try {
-      result = await write(ref.read(workbookServiceProvider));
+      (:result, :someEditNotWritten) = sharedStore == null
+          ? (result: await write(service), someEditNotWritten: false)
+          : await sharedStore.outcomeOf(() => write(service));
     } catch (_) {
       saves.forEach(_forget);
       rethrow;
     }
     if (!ref.mounted) return result;
-    final nothingSaved = savedNothing?.call(result) ?? false;
+    final nothingSaved =
+        someEditNotWritten || (savedNothing?.call(result) ?? false);
     for (final pending in saves) {
       final rows = ref.read(storedRowsProvider(pending.sheetId)).value;
       if (rows == null || pending._isShownBy(rows) || nothingSaved) {

@@ -601,7 +601,8 @@ Chaque participant garde une copie complète du classeur dans sa propre base, et
 - **Les écritures, pas les actions** : ce qui voyage, ce sont les écritures du stockage qu'une modification a faites (`StoreOperation` : une cellule, une colonne insérée avec ses cellules, des lignes déplacées…), avec les identifiants choisis par leur auteur. Une copie qui les reçoit n'a donc rien à recalculer ni à décider.
 - **L'hôte** écrit ses modifications comme d'habitude, puis les publie, numérotées, à tous.
 - **Un invité** fait sa modification dans une transaction, en garde les écritures, puis l'annule et les envoie à l'hôte. L'hôte les applique sur sa copie à leur tour, dans une transaction, et les publie comme les siennes ; l'invité les applique quand elles lui reviennent, à leur place dans l'ordre. La modification de l'invité ne se termine qu'à ce moment-là : ce qui la suit lit bien ce qu'elle a écrit.
-- **Un conflit** : si les écritures d'un invité échouent chez l'hôte (une ligne supprimée entre-temps par un autre, par exemple), l'hôte les refuse et elles ne sont écrites nulle part ; un petit message en bas de la fenêtre prévient l'invité que sa modification n'a pas été enregistrée.
+- **Un conflit** : si les écritures d'un invité échouent chez l'hôte (une ligne supprimée entre-temps par un autre, par exemple), l'hôte les refuse et elles ne sont écrites nulle part. Ce n'est pas une erreur : la modification se termine normalement, sans rien écrire et sans entrer dans l'historique (`ExcelliumStoreThatMayRefuse`, dans le cœur), et un petit message en bas de la fenêtre prévient l'invité qu'elle n'a pas été enregistrée. Un Ctrl+Z refusé de même laisse l'étape à annuler.
+- **Fin du partage** : une modification d'un invité encore en route quand le partage s'arrête est écrite dans sa copie, qui n'appartient plus qu'à lui ; si les modifications des autres reçues entre-temps ne lui laissent plus rien à modifier, le même message le dit.
 - **Arrivée** : l'invité qui rejoint reçoit de l'hôte une copie du classeur entier (le format des fichiers `.excellium`, identifiants compris) et le numéro de la dernière modification qu'elle contient ; il remplace son classeur par elle, puis applique les modifications suivantes.
 - **Reconnexion** : une connexion perdue se refait d'elle-même, au bout de 1, 2, 5 puis 10 secondes. Un invité qui a manqué une modification redemande la copie entière ; ses modifications en attente sont renvoyées, et l'hôte reconnaît celles qu'il avait déjà appliquées. Si un autre est devenu hôte pendant l'absence de l'ancien, celui-ci lui renvoie en invité ce qu'il a modifié hors connexion.
 
@@ -613,7 +614,7 @@ L'historique repose sur des opérations inverses, pas sur des copies du classeur
 
 Pour remettre exactement en place ce qu'une suppression a retiré, le stockage sait réinsérer une feuille, une colonne (avec ses cellules), des lignes ou une vue à leur place, identifiants compris (`insertSheet`, `insertColumn`, `insertRows`, `insertView`), et relire un élément seul (`getColumn`, `getRow`, `getView`).
 
-- Une écriture qui ne change rien ne garde rien, et une étape sans écriture n'entre pas dans l'historique. Une transaction qui échoue oublie les inverses de ce qu'elle a écrit.
+- Une écriture qui ne change rien ne garde rien, et une étape sans écriture n'entre pas dans l'historique. Une transaction qui échoue, ou que le classeur partagé refuse, oublie les inverses de ce qu'elle a écrit.
 
 - Une action composée (créer une feuille avec ses colonnes et ses lignes) s'annule d'un coup.
 - Une formule ou une case de calcul tapée lettre par lettre s'annule d'un coup : les enregistrements de même clé, à moins de deux secondes d'intervalle, sont fusionnés.

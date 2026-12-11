@@ -39,25 +39,7 @@ import 'shared/providers.dart';
 
 /// On the desktop, [arguments] may name the workbook of the window
 /// (`--classeur=<id>`); in a browser, the address of the tab does.
-void main(List<String> arguments) {
-  // Flutter never calls PlatformDispatcher.onError in a browser: a zone is
-  // the way to see the errors that nothing handled.
-  runZonedGuarded(
-    () => unawaited(_startApplication(arguments)),
-    _handleUnhandledError,
-  );
-}
-
-/// An edit of a shared workbook that the host refused is expected: its error
-/// stops the edit, so that the undo history does not keep it, and the window
-/// already says so (see refusedSharedEditCountProvider). Every other error
-/// goes on as if there were no zone.
-void _handleUnhandledError(Object error, StackTrace stackTrace) {
-  if (error is SharedEditRefused) return;
-  Zone.root.handleUncaughtError(error, stackTrace);
-}
-
-Future<void> _startApplication(List<String> arguments) async {
+Future<void> main(List<String> arguments) async {
   // Like WidgetsFlutterBinding, plus the actual screen scale on Linux (125 %,
   // 150 %…).
   FractionalScaleBinding.ensureInitialized();

@@ -70,27 +70,6 @@ final class CollaborationState {
   final CollaborationEnd? end;
 }
 
-/// Thrown by an edit of a guest that the host could not apply, because it was
-/// made on a copy that missed the latest edits of the others (a row deleted
-/// meanwhile, for instance). Nothing of it was written anywhere.
-final class SharedEditRefused implements Exception {
-  const SharedEditRefused();
-
-  @override
-  String toString() =>
-      'SharedEditRefused(la modification croisait celle d\'un autre '
-      'participant)';
-}
-
-/// Thrown by an edit of a guest still waiting for the host when the session
-/// ended: it was not written anywhere.
-final class SharedEditLost implements Exception {
-  const SharedEditLost();
-
-  @override
-  String toString() => 'SharedEditLost(le partage s\'est arrêté avant)';
-}
-
 /// A code nobody guesses, easy to read aloud: no 0 and O, no 1, I and l.
 String newRoomCode() {
   const alphabet = 'abcdefghjkmnpqrstuvwxyz23456789';
@@ -206,7 +185,6 @@ final class CollaborationSession implements WorkbookSharing {
   static const _presenceInterval = Duration(milliseconds: 60);
 
   final _changes = StreamController<CollaborationState>.broadcast();
-  final _refusals = StreamController<void>.broadcast();
   late CollaborationState _state;
 
   RelaySocket? _socket;
@@ -256,10 +234,6 @@ final class CollaborationSession implements WorkbookSharing {
 
   Stream<CollaborationState> get changes => _changes.stream;
 
-  /// An event for each edit of this device that the host refused: its author
-  /// gets a [SharedEditRefused], but whoever made it should be told too.
-  Stream<void> get refusedEdits => _refusals.stream;
-
   // ---------------------------------------------------------------------------
   // WorkbookSharing
 
@@ -286,8 +260,8 @@ final class CollaborationSession implements WorkbookSharing {
   }
 
   @override
-  Future<void> submitted(List<StoreOperation> operations) {
-    if (_isEnded) return Future.error(const SharedEditLost());
+  Future<SubmittedEditOutcome> submitted(List<StoreOperation> operations) {
+    if (_isEnded) return Future.value(SubmittedEditOutcome.sharingEnded);
     final batchId = newId();
     final pending = _PendingEdit([
       for (final operation in operations) operation.toJson(),
@@ -364,7 +338,7 @@ final class CollaborationSession implements WorkbookSharing {
     _presenceThrottle?.cancel();
     _store.sharing = null;
     for (final pending in _pendingEdits.values) {
-      pending.done.completeError(const SharedEditLost());
+      pending.done.complete(SubmittedEditOutcome.sharingEnded);
     }
     _pendingEdits.clear();
     _state = CollaborationState(
@@ -381,12 +355,6 @@ final class CollaborationSession implements WorkbookSharing {
     await _subscription?.cancel();
     await socket?.close();
     await _changes.close();
-    await _refusals.close();
-  }
-
-  void _refuse(_PendingEdit pending) {
-    pending.done.completeError(const SharedEditRefused());
-    _refusals.add(null);
   }
 
   // ---------------------------------------------------------------------------
@@ -572,9 +540,11 @@ final class CollaborationSession implements WorkbookSharing {
         author: _myPeerId!,
         batchId: batchId,
         encodedOperations: pending.operations,
-        onRefused: () => _refuse(pending),
+        onRefused: () => pending.done.complete(SubmittedEditOutcome.refused),
       );
-      if (!pending.done.isCompleted) pending.done.complete();
+      if (!pending.done.isCompleted) {
+        pending.done.complete(SubmittedEditOutcome.written);
+      }
     }
   }
 
@@ -610,11 +580,15 @@ final class CollaborationSession implements WorkbookSharing {
           _orderedBeforeSnapshot.add(data);
         }
       case 'refused':
-        if (_pendingEdits.remove(data['batch']) case final pending?) {
-          _refuse(pending);
-        }
+        _pendingEdits
+            .remove(data['batch'])
+            ?.done
+            .complete(SubmittedEditOutcome.refused);
       case 'known':
-        _pendingEdits.remove(data['batch'])?.done.complete();
+        _pendingEdits
+            .remove(data['batch'])
+            ?.done
+            .complete(SubmittedEditOutcome.written);
       case 'closing' when from == _hostPeerId:
         await _end(CollaborationEnd.stoppedByHost);
     }
@@ -728,7 +702,6 @@ final class CollaborationSession implements WorkbookSharing {
       final batchId = newId();
       final pending = _PendingEdit(operations);
       _pendingEdits[batchId] = pending;
-      pending.done.future.ignore();
       _sendEdits(batchId, pending);
     }
     _publishedWhileAway.clear();
@@ -760,7 +733,10 @@ final class CollaborationSession implements WorkbookSharing {
     _lastSequence = sequence;
     if (data['batch'] case final String batchId) {
       _orderedBatchIds.add(batchId);
-      _pendingEdits.remove(batchId)?.done.complete();
+      _pendingEdits
+          .remove(batchId)
+          ?.done
+          .complete(SubmittedEditOutcome.written);
     }
   }
 
@@ -793,5 +769,5 @@ final class _PendingEdit {
 
   /// As JSON, ready to be sent again.
   final List<Map<String, Object?>> operations;
-  final Completer<void> done = Completer();
+  final Completer<SubmittedEditOutcome> done = Completer();
 }

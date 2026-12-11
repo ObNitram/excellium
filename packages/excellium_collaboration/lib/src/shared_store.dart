@@ -4,6 +4,20 @@ import 'package:excellium_core/excellium_core.dart';
 
 import 'store_operations.dart';
 
+/// What became of an edit that a guest submitted to the host.
+enum SubmittedEditOutcome {
+  /// The host ordered it, and it was written here in that order.
+  written,
+
+  /// The host could not apply it, as it was made on a copy that missed the
+  /// latest edits of the others (a row deleted meanwhile): nothing of it was
+  /// written anywhere.
+  refused,
+
+  /// The sharing ended before the host ordered it.
+  sharingEnded,
+}
+
 /// What a [SharedStore] does with the writes made on this device, once its
 /// workbook is shared. The collaboration session implements it.
 abstract interface class WorkbookSharing {
@@ -22,9 +36,9 @@ abstract interface class WorkbookSharing {
   void published(List<StoreOperation> operations);
 
   /// On a guest: sends [operations] to the host. Completes once the host has
-  /// ordered them and they were applied to this copy; throws if the host
-  /// refused them.
-  Future<void> submitted(List<StoreOperation> operations);
+  /// ordered them and they were applied to this copy, once it refused them,
+  /// or once the sharing ended.
+  Future<SubmittedEditOutcome> submitted(List<StoreOperation> operations);
 }
 
 /// The store of a workbook that may be shared with others: it wraps the store
@@ -38,12 +52,16 @@ abstract interface class WorkbookSharing {
 ///   [WorkbookSharing.submitted] to the host. The guest's copy only changes in
 ///   the order the host gives, so that it never differs from the host's. The
 ///   edit completes once its writes came back from the host and were applied:
-///   what follows reads them, as it would without sharing.
+///   what follows reads them, as it would without sharing. When the host
+///   refuses it, the edit completes all the same, with nothing written
+///   ([transactionWithOutcome]), and [refusedEdits] says so. When the sharing
+///   ends first, the copy here is this device's alone, and the edit is
+///   written in it.
 ///
 /// The writes that come from the others ([applyOrderedEdit],
 /// [applyEditOfGuest]) go straight to the store of this device, and so stay
 /// out of the undo history: each person only undoes their own edits.
-final class SharedStore implements ExcelliumStore {
+final class SharedStore implements ExcelliumStoreThatMayRefuse {
   SharedStore(this._local) {
     sheets = _SharedSheets(_local.sheets, this);
     columns = _SharedColumns(_local.columns, this);
@@ -53,6 +71,26 @@ final class SharedStore implements ExcelliumStore {
 
   final ExcelliumStore _local;
   WorkbookSharing? _sharing;
+  final _refusedEdits = StreamController<void>.broadcast();
+
+  /// An event for each edit of this device that was not written: the host
+  /// refused it, or the sharing ended before the host ordered it and the
+  /// edits of the others left it nothing to apply to here.
+  Stream<void> get refusedEdits => _refusedEdits.stream;
+
+  /// Runs [edits], made on this device, and tells whether one of them was
+  /// not written, as [refusedEdits] says: whatever showed it while it was
+  /// sent stops showing it.
+  Future<({T result, bool someEditNotWritten})> outcomeOf<T>(
+    Future<T> Function() edits,
+  ) async {
+    final editsNotWritten = _EditsNotWritten();
+    final result = await runZoned(
+      edits,
+      zoneValues: {_editsNotWrittenZoneKey: editsNotWritten},
+    );
+    return (result: result, someEditNotWritten: editsNotWritten.someEdit);
+  }
 
   /// The edits of this device and those of the others, one at a time: the
   /// host numbers them in the order they are written.
@@ -67,6 +105,9 @@ final class SharedStore implements ExcelliumStore {
   /// inside a transaction that keeps the store locked, and so the host's
   /// workbook from being written.
   final Object _localEditZoneKey = Object();
+
+  /// Holds the [_EditsNotWritten] of the [outcomeOf] in progress.
+  final Object _editsNotWrittenZoneKey = Object();
 
   @override
   late final SheetRepository sheets;
@@ -99,16 +140,29 @@ final class SharedStore implements ExcelliumStore {
   bool get _isInLocalEdit => Zone.current[_localEditZoneKey] == true;
 
   @override
-  Future<T> transaction<T>(Future<T> Function() action) {
+  Future<T> transaction<T>(Future<T> Function() action) async =>
+      (await transactionWithOutcome(action)).result;
+
+  @override
+  Future<TransactionOutcome<T>> transactionWithOutcome<T>(
+    Future<T> Function() action,
+  ) async {
     final sharing = _sharing;
     if (_operationsOfTheEditInProgress != null || _isInLocalEdit) {
-      return _local.transaction(action);
+      return (result: await _local.transaction(action), written: true);
     }
-    if (sharing == null) return _writtenLocally(action);
-    if (sharing.ordersEdits) return _writtenAsHost(sharing, action);
+    if (sharing == null) {
+      return (result: await _writtenLocally(action), written: true);
+    }
+    if (sharing.ordersEdits) {
+      return (result: await _writtenAsHost(sharing, action), written: true);
+    }
     if (!sharing.holdsSharedWorkbook) {
       // One at a time with the replacement: written before it, and dropped.
-      return _oneEditAtATime(() => _writtenLocally(action));
+      return (
+        result: await _oneEditAtATime(() => _writtenLocally(action)),
+        written: true,
+      );
     }
     return _submittedAsGuest(sharing, action);
   }
@@ -131,13 +185,14 @@ final class SharedStore implements ExcelliumStore {
     return result;
   });
 
-  Future<T> _submittedAsGuest<T>(
+  Future<TransactionOutcome<T>> _submittedAsGuest<T>(
     WorkbookSharing sharing,
     Future<T> Function() action,
   ) async {
     final operations = <StoreOperation>[];
     late T result;
     await _oneEditAtATime(() async {
+      // A transaction of the store is taken back by throwing out of it.
       try {
         await runZoned(
           () => _local.transaction(() async {
@@ -150,9 +205,37 @@ final class SharedStore implements ExcelliumStore {
         // The copy is as it was: the host decides when the edit is written.
       }
     });
-    if (operations.isNotEmpty) await sharing.submitted(operations);
-    return result;
+    if (operations.isEmpty) return (result: result, written: true);
+    final written = switch (await sharing.submitted(operations)) {
+      SubmittedEditOutcome.written => true,
+      SubmittedEditOutcome.refused => false,
+      SubmittedEditOutcome.sharingEnded => await _writtenHereAlone(operations),
+    };
+    if (!written) {
+      _refusedEdits.add(null);
+      (Zone.current[_editsNotWrittenZoneKey] as _EditsNotWritten?)?.someEdit =
+          true;
+    }
+    return (result: result, written: written);
   }
+
+  /// Once the sharing ended, the copy here is this device's alone: an edit
+  /// still waiting for the host is written in it, unless the edits of the
+  /// others written meanwhile left it nothing to apply to, which the store
+  /// says by failing.
+  Future<bool> _writtenHereAlone(List<StoreOperation> operations) =>
+      _oneEditAtATime(() async {
+        try {
+          await _local.transaction(() async {
+            for (final operation in operations) {
+              await operation.applyTo(_local);
+            }
+          });
+        } on Object {
+          return false;
+        }
+        return true;
+      });
 
   Future<T> _oneEditAtATime<T>(Future<T> Function() edit) {
     final result = _lastEdit.then((_) => edit());
@@ -257,10 +340,17 @@ final class SharedStore implements ExcelliumStore {
   });
 
   @override
-  Future<void> close() => _local.close();
+  Future<void> close() async {
+    await _refusedEdits.close();
+    await _local.close();
+  }
 }
 
 /// Thrown to take back the writes of a guest's edit once they are recorded.
+final class _EditsNotWritten {
+  bool someEdit = false;
+}
+
 final class _TakenBack implements Exception {
   const _TakenBack();
 }
