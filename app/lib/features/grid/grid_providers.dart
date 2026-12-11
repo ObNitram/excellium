@@ -437,6 +437,16 @@ final rowLabelsProvider = Provider.family<Map<RowId, String>, SheetId>((
   return {for (final row in rows) row.id: rowLabel(row, columns)};
 });
 
+/// A cell that references several rows of the sheet shows them in this order
+/// (see `rowIdsInSheetOrder`).
+final rowPositionsProvider = Provider.family<Map<RowId, int>, SheetId>((
+  ref,
+  sheetId,
+) {
+  final rows = ref.watch(rowsProvider(sheetId)).value ?? const [];
+  return {for (final row in rows) row.id: row.position};
+});
+
 /// The row the grid must bring into view once it shows it, and the column too
 /// when there is one: the row of a kanban card the user asked to see in the
 /// grid, or the cell reached with the keyboard. `null` once done.

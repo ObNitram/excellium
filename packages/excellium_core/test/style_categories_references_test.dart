@@ -371,6 +371,47 @@ void main() {
       );
     });
 
+    test('toggleReference en 1–n, dans une cellule qui garde plusieurs '
+        'lignes d\'un passage en n–n : vide seulement avec la ligne qu\'elle '
+        'montre, la première dans l\'ordre de sa feuille', () {
+      final current = ReferenceValue(const [RowId('a'), RowId('b')]);
+      const positions = {RowId('b'): 0, RowId('a'): 1};
+      expect(
+        toggleReference(
+          current,
+          const RowId('b'),
+          cardinality: Cardinality.one,
+          referencedRowPositions: positions,
+        ),
+        isNull,
+      );
+      expect(
+        toggleReference(
+          current,
+          const RowId('a'),
+          cardinality: Cardinality.one,
+          referencedRowPositions: positions,
+        ),
+        ReferenceValue(const [RowId('a')]),
+      );
+    });
+
+    test('une cellule à plusieurs valeurs les garde rangées, sans doublon, '
+        'quel que soit l\'ordre de leur saisie', () {
+      expect(
+        ReferenceValue(const [RowId('c'), RowId('a'), RowId('c')]).rowIds,
+        const [RowId('a'), RowId('c')],
+      );
+      expect(CategoryValue(['urgent', 'client', 'urgent']).categoryIds, [
+        'client',
+        'urgent',
+      ]);
+      expect(
+        ReferenceValue(const [RowId('b'), RowId('a')]),
+        ReferenceValue(const [RowId('a'), RowId('b')]),
+      );
+    });
+
     test('toggleReference en n–n : ajoute ou retire', () {
       final current = ReferenceValue(const [RowId('a')]);
       expect(

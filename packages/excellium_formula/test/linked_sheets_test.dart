@@ -198,6 +198,18 @@ void main() {
       expect(texts(tasks, 'Projets.Nom'), ['Site, Appli', 'Logo', null]);
     });
 
+    test('se lit dans l\'ordre de la feuille liée, pas dans celui de la '
+        'saisie', () {
+      final maquette = rows[tasks]![0];
+      rows[tasks]![0] = maquette.withCell(
+        ColumnId('${tasks.value}.Projets'),
+        to(projects, [1, 0]),
+      );
+
+      expect(texts(tasks, 'Projets'), ['Site, Appli', 'Logo', null]);
+      expect(texts(tasks, 'Projets.Nom'), ['Site, Appli', 'Logo', null]);
+    });
+
     test('ne se calcule pas sans être résumée', () {
       expect(
         error(tasks, 'Projets.Budget × 2'),

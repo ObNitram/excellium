@@ -811,7 +811,8 @@ void main() {
         await book.cell(1, 'Étiquettes'),
         CategoryValue(['Technique', 'Urgent']),
       );
-      expect(find.text('Étiquettes : Technique, Urgent'), findsOneWidget);
+      // In the order of the column, not in the order they were checked.
+      expect(find.text('Étiquettes : Urgent, Technique'), findsOneWidget);
     });
 
     testWidgets('la valeur sélectionnée est surlignée sur sa carte, et elle '

@@ -14,6 +14,7 @@ import '../model/style.dart';
 import '../model/view.dart';
 import '../model/workbook_content.dart';
 import 'constraints_json.dart';
+import 'references.dart';
 
 /// The Excellium file format: a whole workbook as JSON, compressed with gzip
 /// (`zcat classeur.excellium` shows the JSON).
@@ -99,11 +100,21 @@ bool _startsWithGzipMagicNumber(List<int> bytes) =>
 
 /// The JSON inside the file, before compression. Without indentation, which
 /// made the JSON of a large workbook far longer to read at each opening.
-String encodeWorkbookJson(WorkbookContent content) => jsonEncode({
-  'format': _formatName,
-  'version': workbookFileVersion,
-  'sheets': [for (final sheet in content.sheets) _encodeSheet(sheet)],
-});
+String encodeWorkbookJson(WorkbookContent content) {
+  final rowPositions = {
+    for (final sheet in content.sheets)
+      sheet.sheet.id: {
+        for (final (position, row) in sheet.rows.indexed) row.id: position,
+      },
+  };
+  return jsonEncode({
+    'format': _formatName,
+    'version': workbookFileVersion,
+    'sheets': [
+      for (final sheet in content.sheets) _encodeSheet(sheet, rowPositions),
+    ],
+  });
+}
 
 /// Throws a [WorkbookFileException] if the file is not an Excellium workbook,
 /// comes from a newer version, or does not have at least one sheet with one
@@ -139,7 +150,10 @@ WorkbookContent decodeWorkbookJson(String source) {
   return WorkbookContent(sheets);
 }
 
-Map<String, Object?> _encodeSheet(SheetContent content) {
+Map<String, Object?> _encodeSheet(
+  SheetContent content,
+  Map<SheetId, Map<RowId, int>> rowPositions,
+) {
   // Whatever is stored by column (cells, styles, filters) is written in column
   // order, so the file does not depend on the order in which the storage
   // returns it.
@@ -161,6 +175,11 @@ Map<String, Object?> _encodeSheet(SheetContent content) {
     for (final column in content.columns)
       column.id: {for (final category in column.categories) category.id},
   };
+  final referencedRowPositions = {
+    for (final column in content.columns)
+      if (column.reference?.targetSheetId case final target?)
+        column.id: rowPositions[target] ?? const <RowId, int>{},
+  };
 
   return {
     'id': content.sheet.id.value,
@@ -168,7 +187,7 @@ Map<String, Object?> _encodeSheet(SheetContent content) {
     'columns': [for (final column in content.columns) _encodeColumn(column)],
     'rows': [
       for (final row in content.rows)
-        _encodeRow(row, byColumn, definedCategoryIds),
+        _encodeRow(row, byColumn, definedCategoryIds, referencedRowPositions),
     ],
     if (content.views.isNotEmpty)
       'views': [
@@ -228,12 +247,14 @@ Map<String, Object?> _encodeRow(
   SheetRow row,
   _ByColumn byColumn,
   Map<ColumnId, Set<String>> definedCategoryIds,
+  Map<ColumnId, Map<RowId, int>> referencedRowPositions,
 ) {
   final cells = {
     for (final entry in byColumn(row.cells))
       entry.key.value: ?_encodeValue(
         entry.value,
         definedCategoryIds[entry.key] ?? const {},
+        referencedRowPositions[entry.key] ?? const {},
       ),
   };
   return {
@@ -251,9 +272,14 @@ Map<String, Object?> _encodeRow(
 /// `null` for a value that JSON cannot represent (an infinite number), and for
 /// a Category value that only holds what deleted categories left: the file
 /// does not carry the identifiers that [definedCategoryIds] lack.
+///
+/// A Category or Reference value lists what it holds in the order its cell
+/// shows it, the order of [definedCategoryIds] or [referencedRowPositions]:
+/// the file does not depend on the identifiers it holds.
 Map<String, Object?>? _encodeValue(
   CellValue value,
   Set<String> definedCategoryIds,
+  Map<RowId, int> referencedRowPositions,
 ) => switch (value) {
   TextValue(:final text) => {'type': 'text', 'value': text},
   NumberValue(:final number) =>
@@ -264,16 +290,20 @@ Map<String, Object?>? _encodeValue(
     'type': 'duration',
     'value': duration.inMicroseconds,
   },
-  CategoryValue(:final categoryIds) => switch (categoryIds
-      .where(definedCategoryIds.contains)
-      .toList()) {
+  CategoryValue(:final categoryIds) => switch ([
+    for (final id in definedCategoryIds)
+      if (categoryIds.contains(id)) id,
+  ]) {
     [] => null,
     final defined => {'type': 'category', 'value': defined},
   },
   BoolValue(:final value) => {'type': 'bool', 'value': value},
   ReferenceValue(:final rowIds) => {
     'type': 'reference',
-    'value': [for (final id in rowIds) id.value],
+    'value': [
+      for (final id in rowIdsInSheetOrder(rowIds, referencedRowPositions))
+        id.value,
+    ],
   },
 };
 

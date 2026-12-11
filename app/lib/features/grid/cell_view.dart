@@ -37,6 +37,12 @@ final class CellSources {
           if (column.reference?.targetSheetId case final target?
               when column.type == ColumnType.reference)
             column.id: ref.watch(rowLabelsProvider(target)),
+      },
+      referencedRowPositions = {
+        for (final column in columns)
+          if (column.reference?.targetSheetId case final target?
+              when column.type == ColumnType.reference)
+            column.id: ref.watch(rowPositionsProvider(target)),
       };
 
   final SheetConstraintViolations constraintViolations;
@@ -48,6 +54,8 @@ final class CellSources {
 
   /// For each Reference column, the labels of the rows it can point to.
   final Map<ColumnId, Map<RowId, String>> referencedRowLabels;
+
+  final Map<ColumnId, Map<RowId, int>> referencedRowPositions;
 }
 
 class CellView extends ConsumerWidget {
@@ -433,9 +441,13 @@ class CellView extends ConsumerWidget {
     if (value is! ReferenceValue) return const [];
     final labels =
         sources.referencedRowLabels[column.id] ?? const <RowId, String>{};
+    final inSheetOrder = rowIdsInSheetOrder(
+      value.rowIds,
+      sources.referencedRowPositions[column.id] ?? const {},
+    );
     final ids = column.reference?.cardinality == Cardinality.many
-        ? value.rowIds
-        : value.rowIds.take(1);
+        ? inSheetOrder
+        : inSheetOrder.take(1);
     return [
       for (final id in ids)
         (

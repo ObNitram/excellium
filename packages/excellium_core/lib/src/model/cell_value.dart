@@ -254,11 +254,16 @@ final class DurationValue extends CellValue {
 }
 
 /// A single-category column holds exactly one.
+///
+/// The order the categories are given in is not kept: a cell shows them in
+/// the order its column defines them.
 final class CategoryValue extends CellValue {
   CategoryValue(
     Iterable<String> categoryIds, {
     Iterable<String> namesOfNewCategories = const [],
-  }) : categoryIds = List.unmodifiable(categoryIds),
+  }) : categoryIds = List.unmodifiable(
+         categoryIds.length < 2 ? categoryIds : categoryIds.toSet().sorted(),
+       ),
        namesOfNewCategories = List.unmodifiable(namesOfNewCategories);
 
   CategoryValue.single(String categoryId) : this([categoryId]);
@@ -270,11 +275,13 @@ final class CategoryValue extends CellValue {
 
   /// See [Category.id]. One that its column does not define is that of a
   /// deleted category, left in the cell: it counts for nothing.
+  ///
+  /// Sorted, without repetition, whatever the order they are given in.
   final List<String> categoryIds;
 
   /// The categories an entry names and its column does not define yet. Only a
   /// value on its way to `WorkbookService` has some: writing it defines them,
-  /// and the stored value holds their identifiers, after [categoryIds].
+  /// in this order, and the stored value holds their identifiers.
   final List<String> namesOfNewCategories;
 
   @override
@@ -325,9 +332,16 @@ final class BoolValue extends CellValue {
 }
 
 /// The rows belong to another sheet.
+///
+/// The order the rows are given in is not kept: a cell shows them in the
+/// order of their sheet (see `rowIdsInSheetOrder`).
 final class ReferenceValue extends CellValue {
-  ReferenceValue(Iterable<RowId> rowIds) : rowIds = List.unmodifiable(rowIds);
+  ReferenceValue(Iterable<RowId> rowIds)
+    : rowIds = List.unmodifiable(
+        rowIds.length < 2 ? rowIds : rowIds.toSet().sortedBy((id) => id.value),
+      );
 
+  /// Sorted, without repetition, whatever the order they are given in.
   final List<RowId> rowIds;
 
   @override

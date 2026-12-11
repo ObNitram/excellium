@@ -6,6 +6,7 @@ import '../model/row.dart';
 import 'cell_input.dart';
 import 'clipboard_table.dart';
 import 'fill.dart';
+import 'references.dart';
 
 /// A cell a paste brings.
 sealed class PastedCell {
@@ -72,6 +73,7 @@ Paste pastedCells({
   required List<ColumnDef> columns,
   int selectedRowCount = 1,
   int selectedColumnCount = 1,
+  RowPositionsOf? rowPositionsOf,
 }) {
   final tableRowCount = table.length;
   final tableColumnCount = table.fold(
@@ -113,6 +115,7 @@ Paste pastedCells({
             ? tableRow[tableColumnIndex]
             : const PastedText(ClipboardCell.empty),
         column,
+        rowPositionsOf: rowPositionsOf,
       );
       if (landed == null) {
         unreadCellCount++;
@@ -157,18 +160,26 @@ Paste pastedCells({
 /// there. An empty cell lands as empty.
 ///
 /// A [PastedValue] is converted as the fill handle does (see
-/// [valueCarriedOver]), or else read as the text its cell showed. A
-/// [PastedText] is read like an input typed in the column (see
-/// [parseCellInput]), except in a Number or Percent column when the clipboard
-/// gives the number behind the text: `1,234.50` then reads right whatever the
-/// language of the spreadsheet it comes from.
-({CellValue? value})? pastedValueIn(PastedCell cell, ColumnDef column) =>
-    switch (cell) {
-      PastedValue(:final value, :final from, :final shownText) =>
-        valueCarriedOver(value, from: from, to: column) ??
-            _readIn(ClipboardCell(shownText), column),
-      PastedText(:final cell) => _readIn(cell, column),
-    };
+/// [valueCarriedOver], which [rowPositionsOf] is for), or else read as the
+/// text its cell showed. A [PastedText] is read like an input typed in the
+/// column (see [parseCellInput]), except in a Number or Percent column when the
+/// clipboard gives the number behind the text: `1,234.50` then reads right
+/// whatever the language of the spreadsheet it comes from.
+({CellValue? value})? pastedValueIn(
+  PastedCell cell,
+  ColumnDef column, {
+  RowPositionsOf? rowPositionsOf,
+}) => switch (cell) {
+  PastedValue(:final value, :final from, :final shownText) =>
+    valueCarriedOver(
+          value,
+          from: from,
+          to: column,
+          rowPositionsOf: rowPositionsOf,
+        ) ??
+        _readIn(ClipboardCell(shownText), column),
+  PastedText(:final cell) => _readIn(cell, column),
+};
 
 ({CellValue? value})? _readIn(ClipboardCell cell, ColumnDef column) {
   final text = cell.text.trim();

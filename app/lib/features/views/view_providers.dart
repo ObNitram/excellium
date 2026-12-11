@@ -151,14 +151,17 @@ final visibleRowsProvider = Provider.family<List<SheetRow>, SheetId>((
   );
   if (query.isEmpty) return rows;
 
-  // A sort on a Reference column uses the displayed labels.
+  // A sort on a Reference column uses the displayed labels, in the order of
+  // the rows of their sheet.
   ReferenceLabel? label;
+  var referencedRowPositions = const <RowId, int>{};
   final sortId = query.sort?.columnId;
   for (final column in columns) {
     final target = column.reference?.targetSheetId;
     if (column.id == sortId && target != null) {
       final labels = ref.watch(rowLabelsProvider(target));
       label = (id) => labels[id] ?? '';
+      referencedRowPositions = ref.watch(rowPositionsProvider(target));
     }
   }
   // A Formula column is sorted and filtered on its computed values.
@@ -168,6 +171,7 @@ final visibleRowsProvider = Provider.family<List<SheetRow>, SheetId>((
     columns,
     query,
     referenceLabel: label,
+    referencedRowPositions: referencedRowPositions,
     computed: (row, column) => formulas.cellAt(column, row),
   );
 });

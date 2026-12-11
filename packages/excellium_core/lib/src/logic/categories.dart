@@ -5,33 +5,43 @@ import '../model/column.dart';
 
 extension CategoriesOfACell on ColumnDef {
   /// The categories [value] holds among those of this column, in the order of
-  /// the value. The identifier a deleted category left in the cell is passed
+  /// the column. The identifier a deleted category left in the cell is passed
   /// over.
-  List<Category> categoriesOf(CellValue? value) => value is! CategoryValue
-      ? const []
-      : [for (final id in value.categoryIds) ?categoryOfId(id)];
+  List<Category> categoriesOf(CellValue? value) =>
+      _heldInColumnOrder(categoriesById, value);
 
   /// The names of [categoriesOf], then of the categories [value] names without
   /// this column defining them yet.
-  List<String> categoryNamesOf(CellValue? value) => value is! CategoryValue
-      ? const []
-      : [
-          for (final id in value.categoryIds) ?categoryOfId(id)?.name,
-          ...value.namesOfNewCategories,
-        ];
+  List<String> categoryNamesOf(CellValue? value) =>
+      categoryNamesAmong(categoriesById, value);
 }
 
 /// [CategoriesOfACell.categoryNamesOf] for the cells of a whole column:
-/// [categoriesById] is [ColumnDef.categoriesById], built once.
+/// [categoriesById] is [ColumnDef.categoriesById], built once, in the order of
+/// the column.
 List<String> categoryNamesAmong(
   Map<String, Category> categoriesById,
   CellValue? value,
 ) => value is! CategoryValue
     ? const []
     : [
-        for (final id in value.categoryIds) ?categoriesById[id]?.name,
+        for (final category in _heldInColumnOrder(categoriesById, value))
+          category.name,
         ...value.namesOfNewCategories,
       ];
+
+/// [categoriesById] lists the categories of the column in its order.
+List<Category> _heldInColumnOrder(
+  Map<String, Category> categoriesById,
+  CellValue? value,
+) => switch (value) {
+  CategoryValue(categoryIds: [final id]) => [?categoriesById[id]],
+  CategoryValue(:final categoryIds) when categoryIds.length > 1 => [
+    for (final category in categoriesById.values)
+      if (categoryIds.contains(category.id)) category,
+  ],
+  _ => const [],
+};
 
 /// Holds the categories of [names] that [categories] define, and names the
 /// others as new ones. `null` without any name.
@@ -56,7 +66,7 @@ CategoryValue? categoryValueNaming(
 }
 
 /// [value] once its column defines the categories it names: it holds them by
-/// the identifier [idsByName] gives them, after those it already held. `null`
+/// the identifier [idsByName] gives them, with those it already held. `null`
 /// when it is left with none.
 CellValue? withNewCategoriesHeldByIdentifier(
   CellValue? value,

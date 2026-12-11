@@ -215,6 +215,29 @@ void main() {
       expect(result.map((r) => r.position).take(2), [1, 0]);
     });
 
+    test('référence vers plusieurs lignes : trie par leurs libellés dans '
+        'l\'ordre de leur feuille, pas dans celui de leur saisie', () {
+      const alba = RowId('alba');
+      const bruno = RowId('bruno');
+      const zoe = RowId('zoe');
+      final referencing = [
+        row(0, {
+          owner: ReferenceValue([zoe, alba]),
+        }),
+        row(1, {
+          owner: ReferenceValue([bruno]),
+        }),
+      ];
+      final result = applyRowQuery(
+        referencing,
+        columns,
+        RowQuery(sort: SortSpec(owner.id)),
+        referenceLabel: (id) => id.value,
+        referencedRowPositions: {alba: 0, bruno: 1, zoe: 2},
+      );
+      expect(result.map((r) => r.position), [0, 1]);
+    });
+
     test('à égalité, l\'ordre des rangs est conservé', () {
       final tied = [
         row(0, {budget: const NumberValue(5)}),

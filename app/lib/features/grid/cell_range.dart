@@ -452,6 +452,8 @@ class _CellRangeSelectorState extends ConsumerState<CellRangeSelector>
                       ? shown.columns.sublist(to.left, from.left)
                       : const []),
             before: up || leftwards,
+            rowPositionsOf: (sheetId) =>
+                ref.read(rowPositionsProvider(sheetId)),
           ),
         );
     final activeRow = down
