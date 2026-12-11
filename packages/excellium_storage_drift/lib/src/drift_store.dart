@@ -4,21 +4,22 @@ import 'dart:math';
 import 'package:drift/drift.dart';
 import 'package:excellium_core/excellium_core.dart';
 
-import 'bulk_inserts.dart';
 import 'cell_codec.dart';
 import 'database.dart';
 import 'row_reads.dart';
+import 'sheet_tables.dart';
 import 'watched_rows.dart';
 
 final class DriftStore implements ExcelliumStore {
   /// [executor] is a file on the device in production, an in-memory database in
   /// tests.
   DriftStore(QueryExecutor executor) : _db = ExcelliumDatabase(executor) {
-    final rowReads = RowReads(_db);
+    final tables = SheetTables(_db);
+    final rowReads = RowReads(_db, tables);
     _watchedRows = WatchedRows(rowReads);
-    sheets = _Sheets(_db, _watchedRows);
-    columns = _Columns(_db, _watchedRows);
-    rows = _Rows(_db, rowReads, _watchedRows);
+    sheets = _Sheets(_db, tables, _watchedRows);
+    columns = _Columns(_db, tables, _watchedRows);
+    rows = _Rows(_db, tables, rowReads, _watchedRows);
     views = _Views(_db);
     assistantConversations = _AssistantConversations(_db);
     assistantChoice = _AssistantChoice(_db);
@@ -74,9 +75,10 @@ final class DriftStore implements ExcelliumStore {
 }
 
 final class _Sheets implements SheetRepository {
-  _Sheets(this._db, this._watchedRows);
+  _Sheets(this._db, this._tables, this._watchedRows);
 
   final ExcelliumDatabase _db;
+  final SheetTables _tables;
   final WatchedRows _watchedRows;
 
   SimpleSelectStatement<$SheetRecordsTable, SheetRecord> get _ordered =>
@@ -111,6 +113,7 @@ final class _Sheets implements SheetRepository {
               position: sheet.position,
             ),
           );
+      await _tables.createTableOf(sheet.id);
       return sheet;
     });
   }
@@ -137,6 +140,7 @@ final class _Sheets implements SheetRepository {
     return _watchedRows.written((changes) {
       changes.sheetIdsWhereAnyRowMayHaveChanged.add(id);
       return _db.transaction(() async {
+        await _tables.dropTableOf(id);
         await (_db.delete(
           _db.sheetRecords,
         )..where((t) => t.id.equals(id.value))).go();
@@ -172,14 +176,16 @@ final class _Sheets implements SheetRepository {
               position: position,
             ),
           );
+      await _tables.createTableOf(sheet.id);
     });
   }
 }
 
 final class _Columns implements ColumnRepository {
-  _Columns(this._db, this._watchedRows);
+  _Columns(this._db, this._tables, this._watchedRows);
 
   final ExcelliumDatabase _db;
+  final SheetTables _tables;
   final WatchedRows _watchedRows;
 
   SimpleSelectStatement<$ColumnRecordsTable, ColumnRecord> _ordered(
@@ -274,6 +280,7 @@ final class _Columns implements ColumnRepository {
               reference: Value(_encodeReference(column)),
             ),
           );
+      await _tables.addStorageOf(StoredColumn.of(column));
       return column;
     });
   }
@@ -295,10 +302,29 @@ final class _Columns implements ColumnRepository {
         constraints: Value(encodeColumnConstraints(column.constraints)),
       );
 
+  /// A column whose type or cardinality changes how its cells are kept moves
+  /// them to their new form: their values stay as they are, and the workbook
+  /// converts them afterwards. A value that does not fit the new form goes
+  /// among the stray cells of its row.
   @override
-  Future<void> updateColumn(ColumnDef column) => (_db.update(
-    _db.columnRecords,
-  )..where((t) => t.id.equals(column.id.value))).write(_savedFields(column));
+  Future<void> updateColumn(ColumnDef column) {
+    return _db.transaction(() async {
+      final before = await _tables.column(column.id);
+      await (_db.update(_db.columnRecords)
+            ..where((t) => t.id.equals(column.id.value)))
+          .write(_savedFields(column));
+      if (before == null) return;
+      final after = StoredColumn(
+        before.id,
+        before.sheetId,
+        StoredColumn.of(column).storage,
+      );
+      if (after.storage == before.storage) return;
+      final cells = await _tables.cellsOf(before);
+      await _tables.changeStorage(before, after);
+      await _tables.writeCells(after, cells);
+    });
+  }
 
   @override
   Future<void> reorderColumns(SheetId sheetId, List<ColumnId> orderedIds) {
@@ -316,18 +342,21 @@ final class _Columns implements ColumnRepository {
   Future<void> deleteColumn(ColumnId id) {
     return _watchedRows.written((changes) {
       return _db.transaction(() async {
-        final record = await (_db.select(
-          _db.columnRecords,
-        )..where((t) => t.id.equals(id.value))).getSingleOrNull();
-        if (record == null) return;
+        final column = await _tables.column(id);
+        if (column == null) return;
         // Its cells and styles go with it, in rows that nothing names.
-        changes.columnCellsChanges.add(
-          ColumnDeleted(SheetId(record.sheetId), id),
+        changes.columnCellsChanges.add(ColumnDeleted(column.sheetId, id));
+        await _tables.dropStorageOf(column);
+        changes.rowIds.addAll(
+          await _tables.forgetStrayCellsAndStylesOf(
+            id,
+            sheetIdOfTheColumn: column.sheetId,
+          ),
         );
         await (_db.delete(
           _db.columnRecords,
         )..where((t) => t.id.equals(id.value))).go();
-        final remaining = await _ordered(SheetId(record.sheetId)).get();
+        final remaining = await _ordered(column.sheetId).get();
         for (final (index, other) in remaining.indexed) {
           if (other.position == index) continue;
           await (_db.update(_db.columnRecords)
@@ -345,10 +374,6 @@ final class _Columns implements ColumnRepository {
     Map<RowId, CellStyle> styles = const {},
   }) {
     return _watchedRows.written((changes) {
-      final storedValues = {
-        for (final MapEntry(key: rowId, :value) in cells.entries)
-          rowId: encodeCellValue(value),
-      };
       final storedStyles = {
         for (final MapEntry(key: rowId, value: style) in styles.entries)
           rowId: ?encodeCellStyle(style),
@@ -357,77 +382,59 @@ final class _Columns implements ColumnRepository {
         ColumnCellsWritten(
           column.sheetId,
           column.id,
-          storedValues: storedValues,
+          storedValues: {
+            for (final MapEntry(key: rowId, :value) in cells.entries)
+              rowId: encodeCellValue(value),
+          },
           storedStyles: storedStyles,
         ),
       );
-      return _insertColumn(
-        column,
-        storedValues: storedValues,
-        storedStyles: storedStyles,
-      );
-    });
-  }
-
-  Future<void> _insertColumn(
-    ColumnDef column, {
-    required Map<RowId, String> storedValues,
-    required Map<RowId, String> storedStyles,
-  }) {
-    return _db.transaction(() async {
-      final sheetId = column.sheetId.value;
-      final count = await _db.columnRecords
-          .count(where: (t) => t.sheetId.equals(sheetId))
-          .getSingle();
-      final position = column.position.clamp(0, count);
-      await (_db.update(_db.columnRecords)..where(
-            (t) =>
-                t.sheetId.equals(sheetId) &
-                t.position.isBiggerOrEqualValue(position),
-          ))
-          .write(
-            ColumnRecordsCompanion.custom(
-              position: _db.columnRecords.position + const Constant(1),
+      return _db.transaction(() async {
+        final sheetId = column.sheetId.value;
+        final count = await _db.columnRecords
+            .count(where: (t) => t.sheetId.equals(sheetId))
+            .getSingle();
+        final position = column.position.clamp(0, count);
+        await (_db.update(_db.columnRecords)..where(
+              (t) =>
+                  t.sheetId.equals(sheetId) &
+                  t.position.isBiggerOrEqualValue(position),
+            ))
+            .write(
+              ColumnRecordsCompanion.custom(
+                position: _db.columnRecords.position + const Constant(1),
+              ),
+            );
+        await _db
+            .into(_db.columnRecords)
+            .insert(
+              _savedFields(column).copyWith(
+                id: Value(column.id.value),
+                sheetId: Value(sheetId),
+                position: Value(position),
+              ),
+            );
+        final stored = StoredColumn.of(column);
+        await _tables.addStorageOf(stored);
+        changes.rowIds
+          ..addAll(await _tables.writeCells(stored, cells))
+          ..addAll(
+            await _tables.writeStyles(
+              column.id,
+              storedStyles,
+              sheetIdOfTheColumn: column.sheetId,
             ),
           );
-      await _db
-          .into(_db.columnRecords)
-          .insert(
-            _savedFields(column).copyWith(
-              id: Value(column.id.value),
-              sheetId: Value(sheetId),
-              position: Value(position),
-            ),
-          );
-      await _db.batch((batch) {
-        final cells = _db.cellRecords;
-        batch.insertRecords(
-          cells,
-          [cells.rowId, cells.columnId, cells.value],
-          [
-            for (final MapEntry(key: rowId, :value) in storedValues.entries)
-              [rowId.value, column.id.value, value],
-          ],
-        );
-        final styles = _db.cellStyleRecords;
-        batch.insertRecords(
-          styles,
-          [styles.rowId, styles.columnId, styles.style],
-          [
-            for (final MapEntry(key: rowId, value: style)
-                in storedStyles.entries)
-              [rowId.value, column.id.value, style],
-          ],
-        );
       });
     });
   }
 }
 
 final class _Rows implements RowRepository {
-  _Rows(this._db, this._reads, this._watchedRows);
+  _Rows(this._db, this._tables, this._reads, this._watchedRows);
 
   final ExcelliumDatabase _db;
+  final SheetTables _tables;
   final RowReads _reads;
   final WatchedRows _watchedRows;
 
@@ -452,25 +459,14 @@ final class _Rows implements RowRepository {
 
   @override
   Future<Map<RowId, CellValue>> getCellsOfColumn(ColumnId columnId) async {
-    final records = await (_db.select(
-      _db.cellRecords,
-    )..where((t) => t.columnId.equals(columnId.value))).get();
-    return {
-      for (final record in records)
-        RowId(record.rowId): ?decodeCellValue(record.value),
-    };
+    final column = await _tables.column(columnId);
+    return column == null ? const {} : _tables.cellsOf(column);
   }
 
   @override
   Future<Map<RowId, CellStyle>> getCellStylesOfColumn(ColumnId columnId) async {
-    final records = await (_db.select(
-      _db.cellStyleRecords,
-    )..where((t) => t.columnId.equals(columnId.value))).get();
-    return {
-      for (final record in records)
-        if (decodeCellStyle(record.style) case final style when !style.isEmpty)
-          RowId(record.rowId): style,
-    };
+    final column = await _tables.column(columnId);
+    return column == null ? const {} : _tables.stylesOf(column);
   }
 
   @override
@@ -480,76 +476,49 @@ final class _Rows implements RowRepository {
         final row = SheetRow(
           id: RowId(newId()),
           sheetId: sheetId,
-          position: await _nextPosition(sheetId),
+          position: await _tables.nextPositionIn(sheetId),
         );
         changes.rowIds.add(row.id);
-        await _db
-            .into(_db.rowRecords)
-            .insert(
-              RowRecordsCompanion.insert(
-                id: row.id.value,
-                sheetId: sheetId.value,
-                position: row.position,
-              ),
-            );
+        await _db.customStatement(
+          'INSERT INTO ${sheetTableOf(sheetId)} (id, position) VALUES (?, ?)',
+          [row.id.value, row.position],
+        );
         return row;
       });
     });
   }
 
-  /// Read from the index on the rows of the sheet, where a count would go
-  /// through all of them: adding the rows of a workbook one by one would take a
-  /// time that grows with the square of their number.
-  Future<int> _nextPosition(SheetId sheetId) async {
-    final lastPosition = _db.rowRecords.position.max();
-    final last =
-        await (_db.selectOnly(_db.rowRecords)
-              ..addColumns([lastPosition])
-              ..where(_db.rowRecords.sheetId.equals(sheetId.value)))
-            .map((result) => result.read(lastPosition))
-            .getSingle();
-    return (last ?? -1) + 1;
-  }
+  /// The columns of the sheet; throws if it does not exist.
+  Future<List<StoredColumn>> _columnsOf(SheetId sheetId) async =>
+      await _tables.columnsOf(sheetId) ??
+      (throw StateError('The sheet ${sheetId.value} does not exist.'));
 
   @override
   Future<void> addRows(SheetId sheetId, List<SheetRow> rows) {
     return _watchedRows.written((changes) {
       changes.rowIds.addAll([for (final row in rows) row.id]);
       return _db.transaction(() async {
-        final first = await _nextPosition(sheetId);
-        await _db.batch((batch) {
-          _insertRowRecords(batch, [
-            for (final (index, row) in rows.indexed)
-              (row: row, sheetId: sheetId, position: first + index),
-          ]);
-          _insertCellsAndStylesOf(batch, rows);
-        });
+        final first = await _tables.nextPositionIn(sheetId);
+        await _tables.insertRows(sheetId, [
+          for (final (index, row) in rows.indexed)
+            (row: row, position: first + index),
+        ], await _columnsOf(sheetId));
       });
     });
   }
 
   @override
   Future<void> setCell(RowId rowId, ColumnId columnId, CellValue? value) {
-    return _watchedRows.written((changes) async {
+    return _watchedRows.written((changes) {
       changes.rowIds.add(rowId);
-      if (value == null) {
-        await (_db.delete(_db.cellRecords)..where(
-              (t) =>
-                  t.rowId.equals(rowId.value) &
-                  t.columnId.equals(columnId.value),
-            ))
-            .go();
-        return;
-      }
-      await _db
-          .into(_db.cellRecords)
-          .insertOnConflictUpdate(
-            CellRecordsCompanion.insert(
-              rowId: rowId.value,
-              columnId: columnId.value,
-              value: encodeCellValue(value),
-            ),
-          );
+      return _db.transaction(() async {
+        final column = await _tables.column(columnId);
+        if (column == null) {
+          await _tables.writeStrayCells(columnId, {rowId: value});
+        } else {
+          await _tables.writeCells(column, {rowId: value});
+        }
+      });
     });
   }
 
@@ -558,80 +527,54 @@ final class _Rows implements RowRepository {
     ColumnId columnId,
     Map<RowId, CellValue?> values,
   ) {
-    return _watchedRows.written((changes) async {
-      final storedValues = {
-        for (final MapEntry(key: rowId, :value) in values.entries)
-          rowId: value == null ? null : encodeCellValue(value),
-      };
-      final column = await (_db.select(
-        _db.columnRecords,
-      )..where((t) => t.id.equals(columnId.value))).getSingleOrNull();
-      if (column == null) {
-        changes.rowIds.addAll(values.keys);
-      } else {
+    return _watchedRows.written((changes) {
+      return _db.transaction(() async {
+        final column = await _tables.column(columnId);
+        if (column == null) {
+          changes.rowIds.addAll(values.keys);
+          await _tables.writeStrayCells(columnId, values);
+          return;
+        }
         changes.columnCellsChanges.add(
           ColumnCellsWritten(
-            SheetId(column.sheetId),
+            column.sheetId,
             columnId,
-            storedValues: storedValues,
+            storedValues: {
+              for (final MapEntry(key: rowId, :value) in values.entries)
+                rowId: value == null ? null : encodeCellValue(value),
+            },
           ),
         );
-      }
-      await _db.batch((batch) {
-        for (final MapEntry(key: rowId, :value) in storedValues.entries) {
-          if (value != null) continue;
-          batch.deleteWhere(
-            _db.cellRecords,
-            (t) =>
-                t.rowId.equals(rowId.value) & t.columnId.equals(columnId.value),
-          );
-        }
-        final cells = _db.cellRecords;
-        batch.insertRecords(
-          cells,
-          [cells.rowId, cells.columnId, cells.value],
-          [
-            for (final MapEntry(key: rowId, :value) in storedValues.entries)
-              if (value != null) [rowId.value, columnId.value, value],
-          ],
-          conflictKey: [cells.rowId, cells.columnId],
-        );
+        changes.rowIds.addAll(await _tables.writeCells(column, values));
       });
     });
   }
 
   @override
   Future<void> setCellStyle(RowId rowId, ColumnId columnId, CellStyle? style) {
-    return _watchedRows.written((changes) async {
+    return _watchedRows.written((changes) {
       changes.rowIds.add(rowId);
-      final encoded = style == null ? null : encodeCellStyle(style);
-      if (encoded == null) {
-        await (_db.delete(_db.cellStyleRecords)..where(
-              (t) =>
-                  t.rowId.equals(rowId.value) &
-                  t.columnId.equals(columnId.value),
-            ))
-            .go();
-        return;
-      }
-      await _db
-          .into(_db.cellStyleRecords)
-          .insertOnConflictUpdate(
-            CellStyleRecordsCompanion.insert(
-              rowId: rowId.value,
-              columnId: columnId.value,
-              style: encoded,
-            ),
-          );
+      return _db.transaction(() async {
+        final column = await _tables.column(columnId);
+        await _tables.writeStyles(columnId, {
+          rowId: style == null ? null : encodeCellStyle(style),
+        }, sheetIdOfTheColumn: column?.sheetId);
+      });
     });
   }
 
   @override
   Future<void> setRowHeight(RowId rowId, double? height) {
-    return _watchedRows.written((changes) async {
+    return _watchedRows.written((changes) {
       changes.rowIds.add(rowId);
-      await (_db.update(_db.rowRecords)..where((t) => t.id.equals(rowId.value)))
-          .write(RowRecordsCompanion(height: Value(height)));
+      return _db.transaction(() async {
+        final sheetId = (await _tables.sheetIdsOf([rowId]))[rowId];
+        if (sheetId == null) return;
+        await _db.customStatement(
+          'UPDATE ${sheetTableOf(sheetId)} SET height = ? WHERE id = ?',
+          [height, rowId.value],
+        );
+      });
     });
   }
 
@@ -639,19 +582,19 @@ final class _Rows implements RowRepository {
   Future<void> moveRowsTo(SheetId sheetId, Map<RowId, int> positions) {
     return _watchedRows.written((changes) {
       return _db.transaction(() async {
+        if (await _tables.columnsOf(sheetId) == null) return;
+        final table = sheetTableOf(sheetId);
         final previousPositions = {
           for (final result
               in await _db
                   .customSelect(
-                    'SELECT id, position FROM "rows" WHERE sheet_id = ?1 '
-                    'AND id IN (SELECT value FROM json_each(?2))',
+                    'SELECT id, position FROM $table '
+                    'WHERE id IN (SELECT value FROM json_each(?1))',
                     variables: [
-                      Variable.withString(sheetId.value),
                       Variable.withString(
                         jsonEncode([for (final id in positions.keys) id.value]),
                       ),
                     ],
-                    readsFrom: {_db.rowRecords},
                   )
                   .get())
             RowId(result.read<String>('id')): result.read<int>('position'),
@@ -677,35 +620,30 @@ final class _Rows implements RowRepository {
         // in their order, the positions the moved rows leave free there.
         await _db.customUpdate(
           'WITH RECURSIVE range_position(position) AS '
-          '(SELECT ?2 UNION ALL SELECT position + 1 FROM range_position '
-          'WHERE position < ?3), '
+          '(SELECT ?1 UNION ALL SELECT position + 1 FROM range_position '
+          'WHERE position < ?2), '
           'free_position(position, rank) AS '
           '(SELECT position, ROW_NUMBER() OVER (ORDER BY position) '
           'FROM range_position '
-          'WHERE position NOT IN (SELECT value FROM json_each(?4))), '
+          'WHERE position NOT IN (SELECT value FROM json_each(?3))), '
           'staying_row(id, rank) AS '
-          '(SELECT id, ROW_NUMBER() OVER (ORDER BY position) FROM "rows" '
-          'WHERE sheet_id = ?1 AND position BETWEEN ?2 AND ?3 '
-          'AND id NOT IN (SELECT key FROM json_each(?4))) '
-          'UPDATE "rows" SET position = free_position.position '
+          '(SELECT id, ROW_NUMBER() OVER (ORDER BY position) FROM $table '
+          'WHERE position BETWEEN ?1 AND ?2 '
+          'AND id NOT IN (SELECT key FROM json_each(?3))) '
+          'UPDATE $table AS t SET position = free_position.position '
           'FROM staying_row JOIN free_position USING (rank) '
-          'WHERE "rows".id = staying_row.id '
-          'AND "rows".position <> free_position.position',
+          'WHERE t.id = staying_row.id '
+          'AND t.position <> free_position.position',
           variables: [
-            Variable.withString(sheetId.value),
             Variable.withInt(positionsLeftOrTaken.reduce(min)),
             Variable.withInt(positionsLeftOrTaken.reduce(max)),
             movedAsJson,
           ],
-          updates: {_db.rowRecords},
-          updateKind: UpdateKind.update,
         );
         await _db.customUpdate(
-          'UPDATE "rows" SET position = moved.value '
-          'FROM json_each(?1) AS moved WHERE "rows".id = moved.key',
+          'UPDATE $table AS t SET position = moved.value '
+          'FROM json_each(?1) AS moved WHERE t.id = moved.key',
           variables: [movedAsJson],
-          updates: {_db.rowRecords},
-          updateKind: UpdateKind.update,
         );
         changes.rowMoves.add((sheetId: sheetId, positions: moved));
       });
@@ -719,38 +657,27 @@ final class _Rows implements RowRepository {
   Future<void> deleteRows(Iterable<RowId> ids) {
     return _watchedRows.written((changes) {
       return _db.transaction(() async {
-        final idsToDelete = [for (final id in ids) id.value];
-        final sheetIdsToRenumber = <String>{};
-        for (
-          var start = 0;
-          start < idsToDelete.length;
-          start += RowReads.rowIdsPerStatement
-        ) {
-          final deleted =
-              await (_db.delete(_db.rowRecords)..where(
-                    (t) => t.id.isIn(
-                      idsToDelete.skip(start).take(RowReads.rowIdsPerStatement),
-                    ),
-                  ))
-                  .goAndReturn();
-          sheetIdsToRenumber.addAll([
-            for (final record in deleted) record.sheetId,
-          ]);
-        }
-        for (final sheetId in sheetIdsToRenumber) {
-          changes.sheetIdsWithAnotherRowOrder.add(SheetId(sheetId));
+        final idsToDelete = ids.toSet();
+        if (idsToDelete.isEmpty) return;
+        for (final MapEntry(key: sheetId, value: columns)
+            in (await _tables.columnsOfEverySheet()).entries) {
+          final deleted = await _tables.deleteRowsOfSheet(
+            sheetId,
+            columns,
+            idsToDelete,
+          );
+          if (deleted == 0) continue;
+          changes.sheetIdsWithAnotherRowOrder.add(sheetId);
+          final table = sheetTableOf(sheetId);
           // A single statement, whatever the number of rows that follow the
           // deleted ones: one statement per row to move takes minutes in a
           // large sheet.
           await _db.customUpdate(
-            'UPDATE "rows" SET position = renumbered.new_position '
+            'UPDATE $table AS t SET position = renumbered.new_position '
             'FROM (SELECT id, ROW_NUMBER() OVER (ORDER BY position) - 1 '
-            'AS new_position FROM "rows" WHERE sheet_id = ?1) AS renumbered '
-            'WHERE "rows".id = renumbered.id '
-            'AND "rows".position <> renumbered.new_position',
-            variables: [Variable.withString(sheetId)],
-            updates: {_db.rowRecords},
-            updateKind: UpdateKind.update,
+            'AS new_position FROM $table) AS renumbered '
+            'WHERE t.id = renumbered.id '
+            'AND t.position <> renumbered.new_position',
           );
         }
       });
@@ -775,79 +702,29 @@ final class _Rows implements RowRepository {
     return _db.transaction(() async {
       for (final MapEntry(key: sheetId, value: inserted)
           in insertedBySheet.entries) {
+        final columns = await _columnsOf(sheetId);
         // The new order is worked out here, then only the rows whose position
         // changes are written: shifting the following rows once per inserted
         // row would take a time that grows with the square of their number.
-        final existing =
-            await (_db.select(_db.rowRecords)
-                  ..where((t) => t.sheetId.equals(sheetId.value))
-                  ..orderBy([(t) => OrderingTerm.asc(t.position)]))
-                .get();
-        final ordered = <String>[for (final record in existing) record.id];
+        final existing = await _reads.rowOrderOf(sheetId);
+        final ordered = <RowId>[for (final (:id, position: _) in existing) id];
         for (final row in inserted) {
-          ordered.insert(row.position.clamp(0, ordered.length), row.id.value);
+          ordered.insert(row.position.clamp(0, ordered.length), row.id);
         }
         final positions = {
           for (final (index, id) in ordered.indexed) id: index,
         };
-        await _db.batch((batch) {
-          for (final record in existing) {
-            final position = positions[record.id]!;
-            if (position == record.position) continue;
-            batch.update(
-              _db.rowRecords,
-              RowRecordsCompanion(position: Value(position)),
-              where: (t) => t.id.equals(record.id),
-            );
-          }
-          _insertRowRecords(batch, [
-            for (final row in inserted)
-              (row: row, sheetId: sheetId, position: positions[row.id.value]!),
-          ]);
-          _insertCellsAndStylesOf(batch, inserted);
+        await _tables.setPositions(sheetId, {
+          for (final (:id, :position) in existing)
+            if (positions[id]! case final newPosition
+                when newPosition != position)
+              id: newPosition,
         });
+        await _tables.insertRows(sheetId, [
+          for (final row in inserted) (row: row, position: positions[row.id]!),
+        ], columns);
       }
     });
-  }
-
-  void _insertRowRecords(
-    Batch batch,
-    List<({SheetRow row, SheetId sheetId, int position})> placedRows,
-  ) {
-    final records = _db.rowRecords;
-    batch.insertRecords(
-      records,
-      [records.id, records.sheetId, records.position, records.height],
-      [
-        for (final (:row, :sheetId, :position) in placedRows)
-          [row.id.value, sheetId.value, position, row.height],
-      ],
-    );
-  }
-
-  void _insertCellsAndStylesOf(Batch batch, List<SheetRow> rows) {
-    final cells = _db.cellRecords;
-    batch.insertRecords(
-      cells,
-      [cells.rowId, cells.columnId, cells.value],
-      [
-        for (final row in rows)
-          for (final MapEntry(key: columnId, :value) in row.cells.entries)
-            [row.id.value, columnId.value, encodeCellValue(value)],
-      ],
-    );
-    final styles = _db.cellStyleRecords;
-    batch.insertRecords(
-      styles,
-      [styles.rowId, styles.columnId, styles.style],
-      [
-        for (final row in rows)
-          for (final MapEntry(key: columnId, value: style)
-              in row.styles.entries)
-            if (encodeCellStyle(style) case final encoded?)
-              [row.id.value, columnId.value, encoded],
-      ],
-    );
   }
 }
 

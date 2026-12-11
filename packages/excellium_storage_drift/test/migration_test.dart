@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:drift/native.dart';
@@ -207,6 +208,68 @@ INSERT INTO cell_styles VALUES ('r2', 'c1', '{"bold":true}');
 PRAGMA user_version = 12;
 ''';
 
+/// Before each sheet had its table: every cell of the workbook was a row of
+/// the `cells` table. The values of `r1` fit the type of their column, those
+/// of `r2` do not, or cannot be read.
+const _schemaV13 = '''
+CREATE TABLE sheets (id TEXT NOT NULL, name TEXT NOT NULL, position INTEGER NOT NULL, PRIMARY KEY (id));
+CREATE TABLE columns (id TEXT NOT NULL, sheet_id TEXT NOT NULL REFERENCES sheets (id) ON DELETE CASCADE, name TEXT NOT NULL, type TEXT NOT NULL, position INTEGER NOT NULL, width REAL NOT NULL, reference TEXT NULL, style TEXT NULL, options TEXT NULL, formula TEXT NULL, group_calc TEXT NULL, calc_cells TEXT NULL, quantity_unit TEXT NULL, constraints TEXT NULL, pill_colors TEXT NULL, PRIMARY KEY (id));
+CREATE TABLE "rows" (id TEXT NOT NULL, sheet_id TEXT NOT NULL REFERENCES sheets (id) ON DELETE CASCADE, position INTEGER NOT NULL, height REAL NULL, PRIMARY KEY (id));
+CREATE INDEX rows_by_sheet ON "rows" (sheet_id, position);
+CREATE TABLE cells (row_id TEXT NOT NULL REFERENCES "rows" (id) ON DELETE CASCADE, column_id TEXT NOT NULL REFERENCES columns (id) ON DELETE CASCADE, value TEXT NOT NULL, PRIMARY KEY (row_id, column_id)) WITHOUT ROWID;
+CREATE TABLE cell_styles (row_id TEXT NOT NULL REFERENCES "rows" (id) ON DELETE CASCADE, column_id TEXT NOT NULL REFERENCES columns (id) ON DELETE CASCADE, style TEXT NOT NULL, PRIMARY KEY (row_id, column_id)) WITHOUT ROWID;
+CREATE TABLE views (id TEXT NOT NULL, sheet_id TEXT NOT NULL REFERENCES sheets (id) ON DELETE CASCADE, name TEXT NOT NULL, position INTEGER NOT NULL, spec TEXT NOT NULL, is_default INTEGER NOT NULL DEFAULT 0 CHECK (is_default IN (0, 1)), PRIMARY KEY (id));
+CREATE TABLE assistant_conversations (id TEXT NOT NULL, title TEXT NOT NULL, last_message_at INTEGER NOT NULL, model_id TEXT NOT NULL, transcript TEXT NOT NULL, model_memory TEXT NOT NULL, PRIMARY KEY (id));
+CREATE TABLE assistant_choice (id INTEGER NOT NULL, model_id TEXT NOT NULL, effort TEXT NULL, PRIMARY KEY (id));
+INSERT INTO sheets VALUES ('s1', 'Tâches', 0);
+INSERT INTO sheets VALUES ('s2', 'Clients', 1);
+INSERT INTO columns VALUES ('title', 's1', 'Titre', 'text', 0, 150.0, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL);
+INSERT INTO columns VALUES ('budget', 's1', 'Budget', 'number', 1, 150.0, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL);
+INSERT INTO columns VALUES ('progress', 's1', 'Avancement', 'percent', 2, 150.0, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL);
+INSERT INTO columns VALUES ('due', 's1', 'Échéance', 'date', 3, 150.0, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL);
+INSERT INTO columns VALUES ('period', 's1', 'Période', 'event', 4, 150.0, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL);
+INSERT INTO columns VALUES ('length', 's1', 'Durée', 'duration', 5, 150.0, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL);
+INSERT INTO columns VALUES ('done', 's1', 'Fait', 'boolean', 6, 150.0, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL);
+INSERT INTO columns VALUES ('status', 's1', 'Statut', 'singleCategory', 7, 150.0, NULL, NULL, '[{"id":"a1","name":"À faire"},{"id":"a2","name":"Fait"}]', NULL, NULL, NULL, NULL, NULL, NULL);
+INSERT INTO columns VALUES ('tags', 's1', 'Étiquettes', 'multiCategory', 8, 150.0, NULL, NULL, '[{"id":"t2","name":"Urgent"},{"id":"t1","name":"Client"}]', NULL, NULL, NULL, NULL, NULL, NULL);
+INSERT INTO columns VALUES ('client', 's1', 'Client', 'reference', 9, 150.0, '{"target":"s2","cardinality":"one","search":[]}', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL);
+INSERT INTO columns VALUES ('contacts', 's1', 'Contacts', 'reference', 10, 150.0, '{"target":"s2","cardinality":"many","search":[]}', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL);
+INSERT INTO columns VALUES ('calc', 's1', 'Calcul', 'formula', 11, 150.0, NULL, NULL, NULL, 'Budget * 2', NULL, NULL, NULL, NULL, NULL);
+INSERT INTO columns VALUES ('name', 's2', 'Nom', 'text', 0, 150.0, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL);
+INSERT INTO "rows" VALUES ('r1', 's1', 0, 44.0);
+INSERT INTO "rows" VALUES ('r2', 's1', 1, NULL);
+INSERT INTO "rows" VALUES ('r3', 's1', 2, NULL);
+INSERT INTO "rows" VALUES ('k1', 's2', 0, NULL);
+INSERT INTO "rows" VALUES ('k2', 's2', 1, NULL);
+INSERT INTO "rows" VALUES ('k3', 's2', 2, NULL);
+INSERT INTO cells VALUES ('r1', 'title', '{"t":"text","v":"Maquette « accueil »"}');
+INSERT INTO cells VALUES ('r1', 'budget', '{"t":"number","v":0.30000000000000004}');
+INSERT INTO cells VALUES ('r1', 'progress', '{"t":"number","v":12}');
+INSERT INTO cells VALUES ('r1', 'due', '{"t":"date","v":"2026-12-11"}');
+INSERT INTO cells VALUES ('r1', 'period', '{"t":"event","v":"2026-12-03T09:00/2026-12-03T11:30"}');
+INSERT INTO cells VALUES ('r1', 'length', '{"t":"duration","v":5400000000}');
+INSERT INTO cells VALUES ('r1', 'done', '{"t":"bool","v":true}');
+INSERT INTO cells VALUES ('r1', 'status', '{"t":"category","v":["a2"]}');
+INSERT INTO cells VALUES ('r1', 'tags', '{"t":"category","v":["t2","t1","t2"]}');
+INSERT INTO cells VALUES ('r1', 'client', '{"t":"reference","v":["k2"]}');
+INSERT INTO cells VALUES ('r1', 'contacts', '{"t":"reference","v":["k3","k1"]}');
+INSERT INTO cells VALUES ('r2', 'title', '{"t":"number","v":3.0}');
+INSERT INTO cells VALUES ('r2', 'budget', '{"t":"text","v":"abc"}');
+INSERT INTO cells VALUES ('r2', 'due', 'pas du JSON');
+INSERT INTO cells VALUES ('r2', 'period', '{"t":"event","v":"2026-12-01/2026-12-04"}');
+INSERT INTO cells VALUES ('r2', 'done', '{"t":"bool","v":false}');
+INSERT INTO cells VALUES ('r2', 'status', '{"t":"category","v":["a1","a2"]}');
+INSERT INTO cells VALUES ('r2', 'client', '{"t":"reference","v":["k1","k2"]}');
+INSERT INTO cells VALUES ('r2', 'contacts', '{"t":"text","v":"x"}');
+INSERT INTO cells VALUES ('r2', 'calc', '{"t":"number","v":7.0}');
+INSERT INTO cells VALUES ('r2', 'name', '{"t":"text","v":"ailleurs"}');
+INSERT INTO cells VALUES ('k1', 'name', '{"t":"text","v":"Dupont"}');
+INSERT INTO cell_styles VALUES ('r3', 'title', '{"bold":true}');
+INSERT INTO cell_styles VALUES ('r3', 'budget', 'pas du JSON');
+INSERT INTO cell_styles VALUES ('r1', 'contacts', '{"italic":true}');
+PRAGMA user_version = 13;
+''';
+
 /// A version 8 database that a version 7 build opened: Drift lowered its
 /// version without removing the index.
 const _schemaV8LoweredTo7 =
@@ -227,14 +290,7 @@ void main() {
 
     final sheet = (await store.sheets.getSheets()).single;
     expect(await store.rows.getRows(sheet.id), hasLength(2));
-    expect(
-      raw.select(
-        "SELECT name FROM sqlite_master WHERE type = 'index' AND "
-        "tbl_name = 'rows' AND name = 'rows_by_sheet'",
-      ),
-      hasLength(1),
-    );
-    expect(raw.select('PRAGMA user_version').single.values.single, 13);
+    expect(raw.select('PRAGMA user_version').single.values.single, 14);
   });
 
   test('une base ouverte en dernier par une version plus récente de '
@@ -245,7 +301,7 @@ void main() {
     final file = File('${directory.path}/excellium.sqlite');
     sqlite3.open(file.path)
       ..execute(_schemaV8LoweredTo7)
-      ..execute('PRAGMA user_version = 14')
+      ..execute('PRAGMA user_version = 15')
       ..close();
 
     // Like the application, which opens its database in a background isolate.
@@ -254,20 +310,20 @@ void main() {
       store.open(),
       throwsA(
         isA<StoreFromNewerVersionException>()
-            .having((error) => error.storedVersion, 'storedVersion', 14)
-            .having((error) => error.supportedVersion, 'supportedVersion', 13),
+            .having((error) => error.storedVersion, 'storedVersion', 15)
+            .having((error) => error.supportedVersion, 'supportedVersion', 14),
       ),
     );
     await store.close();
 
     final raw = sqlite3.open(file.path);
     addTearDown(raw.close);
-    expect(raw.select('PRAGMA user_version').single.values.single, 14);
+    expect(raw.select('PRAGMA user_version').single.values.single, 15);
     expect(raw.select('SELECT id FROM "rows"'), hasLength(2));
   });
 
-  test('une base en version 7 reçoit l\'index des lignes de chaque feuille, '
-      'et les lignes ajoutées vont toujours à la fin', () async {
+  test('une base en version 7 garde l\'ordre de ses lignes, et les lignes '
+      'ajoutées vont toujours à la fin', () async {
     final raw = sqlite3.openInMemory()..execute(_schemaV7);
     final store = DriftStore(NativeDatabase.opened(raw));
     addTearDown(store.close);
@@ -283,11 +339,11 @@ void main() {
     expect(
       raw.select(
         "SELECT name FROM sqlite_master WHERE type = 'index' AND "
-        "tbl_name = 'rows' AND name = 'rows_by_sheet'",
+        "tbl_name = 'sheet_s1' AND name = 'sheet_s1_position'",
       ),
       hasLength(1),
     );
-    expect(raw.select('PRAGMA user_version').single.values.single, 13);
+    expect(raw.select('PRAGMA user_version').single.values.single, 14);
   });
 
   test('une base en version 10 reçoit de quoi garder la vue par défaut de '
@@ -306,11 +362,127 @@ void main() {
     await store.views.setDefaultView(sheet.id, views.last.id);
     views = await store.views.getViews(sheet.id);
     expect(views.map((view) => view.isDefault), [false, true]);
-    expect(raw.select('PRAGMA user_version').single.values.single, 13);
+    expect(raw.select('PRAGMA user_version').single.values.single, 14);
   });
 
-  test('une base en version 12 range les cases et leurs styles par leur clé, '
-      'sans perdre de données', () async {
+  test('une base en version 13 range chaque feuille dans sa table, chaque '
+      'valeur dans la forme de sa colonne, et les autres à part, sans perdre '
+      'de données', () async {
+    final raw = sqlite3.openInMemory()..execute(_schemaV13);
+    final store = DriftStore(NativeDatabase.opened(raw));
+    addTearDown(store.close);
+
+    final [tasks, clients] = await store.sheets.getSheets();
+    const title = ColumnId('title');
+    const budget = ColumnId('budget');
+    const period = ColumnId('period');
+    const done = ColumnId('done');
+    const status = ColumnId('status');
+    const tags = ColumnId('tags');
+    const client = ColumnId('client');
+    const contacts = ColumnId('contacts');
+    final [r1, r2, r3] = await store.rows.getRows(tasks.id);
+    expect(r1.height, 44);
+    expect(r1.cells, {
+      title: const TextValue('Maquette « accueil »'),
+      budget: const NumberValue(0.1 + 0.2),
+      const ColumnId('progress'): const NumberValue(12),
+      const ColumnId('due'): DateValue(2026, 12, 11),
+      period: EventValue.timed(
+        DateTime(2026, 12, 3, 9),
+        DateTime(2026, 12, 3, 11, 30),
+      ),
+      const ColumnId('length'): const DurationValue(
+        Duration(hours: 1, minutes: 30),
+      ),
+      done: const BoolValue(true),
+      status: CategoryValue.single('a2'),
+      tags: CategoryValue(['t1', 't2']),
+      client: ReferenceValue(const [RowId('k2')]),
+      contacts: ReferenceValue(const [RowId('k1'), RowId('k3')]),
+    });
+    expect(r1.styles, {contacts: const CellStyle(italic: true)});
+    expect(r2.cells, {
+      title: const NumberValue(3),
+      budget: const TextValue('abc'),
+      period: EventValue.allDay(DateValue(2026, 12, 1), DateValue(2026, 12, 4)),
+      done: const BoolValue(false),
+      status: CategoryValue(['a1', 'a2']),
+      client: ReferenceValue(const [RowId('k1'), RowId('k2')]),
+      contacts: const TextValue('x'),
+      const ColumnId('calc'): const NumberValue(7),
+      const ColumnId('name'): const TextValue('ailleurs'),
+    });
+    expect(r3.cells, isEmpty);
+    expect(r3.styles, {title: const CellStyle(bold: true)});
+    expect(
+      [for (final row in await store.rows.getRows(clients.id)) row.id],
+      const [RowId('k1'), RowId('k2'), RowId('k3')],
+    );
+
+    final stored = raw.select(
+      'SELECT id, typeof(c_budget) AS budget, c_period_start, c_period_end, '
+      'c_done, c_status, c_tags, c_client, stray_cells '
+      'FROM sheet_s1 ORDER BY position',
+    );
+    expect(stored[0], {
+      'id': 'r1',
+      'budget': 'real',
+      'c_period_start': '2026-12-03T09:00',
+      'c_period_end': '2026-12-03T11:30',
+      'c_done': 1,
+      'c_status': 'a2',
+      'c_tags': '["t1","t2"]',
+      'c_client': 'k2',
+      'stray_cells': null,
+    });
+    expect(stored[1]['c_done'], 0);
+    expect(
+      (jsonDecode(stored[1]['stray_cells'] as String) as Map).keys,
+      unorderedEquals([
+        'title',
+        'budget',
+        'status',
+        'client',
+        'contacts',
+        'calc',
+        'name',
+      ]),
+    );
+    expect(
+      raw
+          .select('SELECT row_id, target_id FROM link_contacts')
+          .map((link) => '${link['row_id']} ${link['target_id']}'),
+      ['r1 k1', 'r1 k3'],
+    );
+    expect(
+      raw.select(
+        "SELECT name FROM sqlite_master WHERE name IN ('rows', 'cells', "
+        "'cell_styles', 'rows_by_sheet')",
+      ),
+      isEmpty,
+    );
+    expect(raw.select('PRAGMA user_version').single.values.single, 14);
+
+    // The tables keep working.
+    await store.rows.setCell(
+      r3.id,
+      contacts,
+      ReferenceValue(const [RowId('k2')]),
+    );
+    final added = await store.rows.addRow(tasks.id);
+    expect(added.position, 3);
+    await store.rows.deleteRow(r1.id);
+    expect(
+      raw
+          .select('SELECT row_id, target_id FROM link_contacts')
+          .map((link) => '${link['row_id']} ${link['target_id']}'),
+      ['r3 k2'],
+    );
+  });
+
+  test('une base en version 12 garde ses cases, leurs styles et la hauteur '
+      'de ses lignes', () async {
     final raw = sqlite3.openInMemory()..execute(_schemaV12);
     final store = DriftStore(NativeDatabase.opened(raw));
     addTearDown(store.close);
@@ -326,36 +498,7 @@ void main() {
     expect(rows[1].cells, {title.id: const TextValue('Recette')});
     expect(rows[1].styles, {title.id: const CellStyle(bold: true)});
     expect(status.categories, const [Category(id: 'a1', name: 'À faire')]);
-
-    for (final table in ['cells', 'cell_styles']) {
-      expect(
-        raw.select('SELECT sql FROM sqlite_master WHERE name = ?', [
-          table,
-        ]).single['sql'],
-        contains('WITHOUT ROWID'),
-        reason: table,
-      );
-    }
-    expect(
-      raw.select(
-        "SELECT name FROM sqlite_master WHERE type = 'index' AND "
-        "tbl_name IN ('cells', 'cell_styles')",
-      ),
-      isEmpty,
-    );
-    expect(raw.select('PRAGMA user_version').single.values.single, 13);
-
-    // The new tables keep their links to the rows and the columns.
-    await store.rows.deleteRow(rows[1].id);
-    await store.columns.deleteColumn(status.id);
-    expect(raw.select('SELECT row_id, column_id FROM cell_styles'), isEmpty);
-    expect(
-      [
-        for (final cell in raw.select('SELECT row_id, column_id FROM cells'))
-          '${cell['row_id']} ${cell['column_id']}',
-      ],
-      ['r1 c1'],
-    );
+    expect(raw.select('PRAGMA user_version').single.values.single, 14);
   });
 
   test('une base en version 11 donne à chaque catégorie son nom pour '
@@ -382,7 +525,7 @@ void main() {
       raw.select("SELECT options FROM columns WHERE id = 'c2'").single.values,
       ['pas du JSON'],
     );
-    expect(raw.select('PRAGMA user_version').single.values.single, 13);
+    expect(raw.select('PRAGMA user_version').single.values.single, 14);
   });
 
   test('une base en version 9 reçoit de quoi garder les couleurs des puces, '
@@ -406,7 +549,7 @@ void main() {
     expect((await store.columns.getColumns(sheet.id)).single.pillColors, {
       'À faire': 0xFFFFD4CF,
     });
-    expect(raw.select('PRAGMA user_version').single.values.single, 13);
+    expect(raw.select('PRAGMA user_version').single.values.single, 14);
   });
 
   test('une base en version 6 reçoit de quoi garder l\'unité des colonnes '
@@ -436,7 +579,7 @@ void main() {
     final quantity = (await store.columns.getColumns(sheet.id)).single;
     expect(quantity.type, ColumnType.quantity);
     expect(quantity.quantityUnit, QuantityUnit.kilometer);
-    expect(raw.select('PRAGMA user_version').single.values.single, 13);
+    expect(raw.select('PRAGMA user_version').single.values.single, 14);
   });
 
   test('une base en version 5 reçoit de quoi garder le choix de '
@@ -458,7 +601,7 @@ void main() {
     const choice = AssistantChoice(modelId: 'claude-opus-5-5', effort: 'high');
     await store.assistantChoice.saveChoice(choice);
     expect(await store.assistantChoice.getChoice(), choice);
-    expect(raw.select('PRAGMA user_version').single.values.single, 13);
+    expect(raw.select('PRAGMA user_version').single.values.single, 14);
   });
 
   test('une base en version 4 déclare sur chaque colonne les catégories que '
@@ -483,7 +626,7 @@ void main() {
       (await store.assistantConversations.getConversations()).single.title,
       'Titre',
     );
-    expect(raw.select('PRAGMA user_version').single.values.single, 13);
+    expect(raw.select('PRAGMA user_version').single.values.single, 14);
   });
 
   test('une base en version 3 reçoit de quoi garder les conversations, sans '
