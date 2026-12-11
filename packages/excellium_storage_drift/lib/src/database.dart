@@ -103,6 +103,11 @@ class CellRecords extends Table {
 
   @override
   Set<Column<Object>> get primaryKey => {rowId, columnId};
+
+  /// Stored by its key: otherwise SQLite adds an index of the key, a second
+  /// copy of both identifiers of every cell, nearly as large as the table.
+  @override
+  bool get withoutRowId => true;
 }
 
 /// Kept apart from the values: an empty cell may have a style.
@@ -119,6 +124,10 @@ class CellStyleRecords extends Table {
 
   @override
   Set<Column<Object>> get primaryKey => {rowId, columnId};
+
+  /// Stored by its key, as [CellRecords].
+  @override
+  bool get withoutRowId => true;
 }
 
 @DataClassName('ViewRecord')
@@ -226,8 +235,11 @@ class ExcelliumDatabase extends _$ExcelliumDatabase {
   ///
   /// Version 12: a category has an identifier, which cells, filters and pill
   /// colors cite instead of its name.
+  ///
+  /// Version 13: the cells and their styles are stored by their key, without
+  /// a separate index of it.
   @override
-  int get schemaVersion => 12;
+  int get schemaVersion => 13;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -288,6 +300,13 @@ class ExcelliumDatabase extends _$ExcelliumDatabase {
       }
       if (from < 12) {
         await _giveCategoriesTheirNameAsIdentifier();
+      }
+      // SQLite cannot change how a table is stored: Drift copies each one into
+      // a new table. The space of the old one is reused by later writes rather
+      // than given back.
+      if (from < 13) {
+        await m.alterTable(TableMigration(cellRecords));
+        await m.alterTable(TableMigration(cellStyleRecords));
       }
     },
     beforeOpen: (details) async {
