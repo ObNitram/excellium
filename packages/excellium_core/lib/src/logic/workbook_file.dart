@@ -275,11 +275,12 @@ Map<String, Object?> _encodeRow(
 ///
 /// A Category or Reference value lists what it holds in the order its cell
 /// shows it, the order of [definedCategoryIds] or [referencedRowPositions]:
-/// the file does not depend on the identifiers it holds.
+/// the file does not depend on the identifiers it holds. Without them, the
+/// value is written as it is, every identifier in its own order.
 Map<String, Object?>? _encodeValue(
   CellValue value,
-  Set<String> definedCategoryIds,
-  Map<RowId, int> referencedRowPositions,
+  Set<String>? definedCategoryIds,
+  Map<RowId, int>? referencedRowPositions,
 ) => switch (value) {
   TextValue(:final text) => {'type': 'text', 'value': text},
   NumberValue(:final number) =>
@@ -291,8 +292,11 @@ Map<String, Object?>? _encodeValue(
     'value': duration.inMicroseconds,
   },
   CategoryValue(:final categoryIds) => switch ([
-    for (final id in definedCategoryIds)
-      if (categoryIds.contains(id)) id,
+    if (definedCategoryIds == null)
+      ...categoryIds
+    else
+      for (final id in definedCategoryIds)
+        if (categoryIds.contains(id)) id,
   ]) {
     [] => null,
     final defined => {'type': 'category', 'value': defined},
@@ -301,7 +305,10 @@ Map<String, Object?>? _encodeValue(
   ReferenceValue(:final rowIds) => {
     'type': 'reference',
     'value': [
-      for (final id in rowIdsInSheetOrder(rowIds, referencedRowPositions))
+      for (final id
+          in referencedRowPositions == null
+              ? rowIds
+              : rowIdsInSheetOrder(rowIds, referencedRowPositions))
         id.value,
     ],
   },
@@ -373,6 +380,44 @@ Map<String, Object?> _encodeFilter(FilterSpec filter) => switch (filter) {
     'values': [for (final id in rowIds) id.value],
   },
 };
+
+/// The JSON forms the file gives the parts of a workbook, for what sends them
+/// one at a time rather than in a whole file: the edits of a workbook shared
+/// with others. Unlike the file, they keep every identifier a value holds, in
+/// its own order. A column and a row are written without their sheet nor their
+/// position, which the caller writes beside them.
+Map<String, Object?> encodeColumnJson(ColumnDef column) =>
+    _encodeColumn(column);
+
+/// `null` for a column without an identifier.
+ColumnDef? decodeColumnJson(
+  Object? source, {
+  required SheetId sheetId,
+  required int position,
+}) => source is Map<String, Object?>
+    ? _decodeColumn(source, sheetId, position)
+    : null;
+
+/// `null` for a value that JSON cannot represent: an infinite number.
+Map<String, Object?>? encodeCellValueJson(CellValue value) =>
+    _encodeValue(value, null, null);
+
+/// `null` for an unreadable value.
+CellValue? decodeCellValueJson(Object? source) => _decodeValue(source);
+
+Map<String, Object?> encodeCellStyleJson(CellStyle style) =>
+    _encodeStyle(style);
+
+CellStyle decodeCellStyleJson(Object? source) => _decodeStyle(source);
+
+Map<String, Object?> encodeViewSpecJson(ViewSpec spec) => _encodeViewSpec(
+  spec,
+  <V>(map) => map.entries.toList(),
+  spec.hiddenColumnIds.toList(),
+);
+
+/// An unreadable view falls back to the full view.
+ViewSpec decodeViewSpecJson(Object? source) => _decodeViewSpec(source);
 
 /// `null` for an unusable sheet: without an identifier, or without a column.
 SheetContent? _decodeSheet(Map<String, Object?> map, int position) {

@@ -1,3 +1,4 @@
+import 'package:excellium_collaboration/excellium_collaboration.dart';
 import 'package:excellium_core/excellium_core.dart';
 import 'package:flutter/foundation.dart' show precisionErrorTolerance;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -13,6 +14,7 @@ import '../../shared/drag_data.dart';
 import '../../shared/french_lists.dart';
 import '../../shared/popover.dart';
 import '../../shared/providers.dart';
+import '../collaboration/collaboration.dart';
 import '../columns/column_header.dart';
 import '../views/view_providers.dart';
 import 'calc_pane.dart';
@@ -39,6 +41,50 @@ class SheetGrid extends ConsumerStatefulWidget {
 
   @override
   ConsumerState<SheetGrid> createState() => _SheetGridState();
+}
+
+/// What the grid draws of the selection of another participant of a shared
+/// workbook: a line around the cells, and the cell they stand on.
+typedef _RemoteSelection = ({
+  Color color,
+  String name,
+  Set<RowId> rowIds,
+  Set<ColumnId> columnIds,
+  SharedCellAt? cursor,
+});
+
+_RemoteSelection? _remoteSelectionOf(
+  Participant participant,
+  List<RowId> shownRowIds,
+  List<ColumnId> shownColumnIds,
+) {
+  final (
+    Set<RowId> rowIds,
+    Set<ColumnId> columnIds,
+    SharedCellAt? cursor,
+  ) = switch (participant.selection) {
+    null => (const <RowId>{}, const <ColumnId>{}, null),
+    SharedCell(:final rowId, :final columnId) => (
+      {rowId},
+      {columnId},
+      (rowId: rowId, columnId: columnId),
+    ),
+    SharedCellRange(:final anchor, :final extent) => (
+      shownFromTo(shownRowIds, anchor.rowId, extent.rowId).toSet(),
+      shownFromTo(shownColumnIds, anchor.columnId, extent.columnId).toSet(),
+      anchor,
+    ),
+    SharedRows(:final rowIds) => (rowIds, shownColumnIds.toSet(), null),
+    SharedColumns(:final columnIds) => (shownRowIds.toSet(), columnIds, null),
+  };
+  if (rowIds.isEmpty || columnIds.isEmpty) return null;
+  return (
+    color: colorOf(participant),
+    name: displayedNameOf(participant),
+    rowIds: rowIds,
+    columnIds: columnIds,
+    cursor: cursor,
+  );
 }
 
 sealed class _TableListItem {
@@ -305,6 +351,10 @@ class _SheetGridState extends ConsumerState<SheetGrid> {
             fillPreview.from.columnId,
             fillPreview.to.columnId,
           ).toSet();
+    final remoteSelections = [
+      for (final participant in ref.watch(othersInSheetProvider(sheet.id)))
+        ?_remoteSelectionOf(participant, shownRowIds, shownColumnIds),
+    ];
 
     /// The lines around the rectangle of [rowIds] × [columnIds] that the cell
     /// at [itemIndex] in [columnIndex] draws, in [line]. A cell draws its
@@ -609,6 +659,32 @@ class _SheetGridState extends ConsumerState<SheetGrid> {
                         columnIndex,
                         headersFrameIt: true,
                       ),
+                      remoteSelectionLines: remoteSelections.isEmpty
+                          ? const []
+                          : [
+                              for (final remote in remoteSelections)
+                                ?linesAround(
+                                  remote.rowIds,
+                                  remote.columnIds,
+                                  Line(remote.color),
+                                  index,
+                                  columnIndex,
+                                ),
+                            ],
+                      remoteCursor: switch (remoteSelections
+                          .where(
+                            (remote) =>
+                                remote.cursor ==
+                                (rowId: row.id, columnId: column.id),
+                          )
+                          .firstOrNull) {
+                        null => null,
+                        final remote => (
+                          color: remote.color,
+                          name: remote.name,
+                          nameAbove: index > 0,
+                        ),
+                      },
                       sources: cellSources,
                     ),
                   ),

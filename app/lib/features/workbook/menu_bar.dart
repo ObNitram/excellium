@@ -1,3 +1,5 @@
+import 'package:excellium_collaboration/excellium_collaboration.dart'
+    show CollaborationStatus;
 import 'package:excellium_core/excellium_core.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -11,6 +13,8 @@ import '../../shared/providers.dart';
 import '../assistant/api_key_dialog.dart';
 import '../assistant/assistant_chat.dart';
 import '../clipboard/cell_clipboard.dart';
+import '../collaboration/collaboration.dart';
+import '../collaboration/collaboration_dialogs.dart';
 import '../columns/delete_column.dart';
 import '../files/drive_file_actions.dart';
 import '../files/google_drive.dart';
@@ -184,6 +188,7 @@ List<Widget> _file(
   final isSavedOnDrive = watch.watch(workbookDriveFileProvider) != null;
   final driveAccount = watch.watch(driveAccountProvider).value;
   final autoSaveIsOffered = !kIsWeb || driveIsOffered;
+  final collaboration = watch.watch(collaborationProvider);
   return [
     _item(
       label: 'Nouveau classeur',
@@ -215,6 +220,31 @@ List<Widget> _file(
       close: close,
       onTap: () => act.read(renamingWorkbookProvider.notifier).start(),
     ),
+    if (act.read(collaborationProvider.notifier).isOffered) ...[
+      _divider,
+      if (collaboration == null ||
+          collaboration.status == CollaborationStatus.ended)
+        _item(
+          label: 'Partager le classeur…',
+          icon: AppIcons.people,
+          close: close,
+          onTap: () => shareWorkbook(screen, act),
+        )
+      else
+        _item(
+          label: collaboration.isHost
+              ? 'Arrêter le partage'
+              : 'Quitter le partage',
+          icon: AppIcons.people,
+          close: close,
+          onTap: () => act.read(collaborationProvider.notifier).leave(),
+        ),
+      _item(
+        label: 'Rejoindre un classeur partagé…',
+        close: close,
+        onTap: () => joinSharedWorkbook(screen, act),
+      ),
+    ],
     if (driveIsOffered) ...[
       _divider,
       _item(

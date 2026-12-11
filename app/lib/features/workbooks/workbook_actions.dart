@@ -75,12 +75,13 @@ Future<WorkbookEntry> createWorkbook(
 Future<void> showInNewWindow(
   BuildContext context,
   WidgetRef ref,
-  WorkbookEntry workbook,
-) async {
+  WorkbookEntry workbook, {
+  SharedWorkbookInvitation? invitation,
+}) async {
   final windows = ref.read(workbookWindowsProvider);
   final bool opened;
   try {
-    opened = await windows.open(workbook.id);
+    opened = await windows.open(workbook.id, invitation: invitation);
   } on Object catch (error) {
     if (!context.mounted) return;
     await showMessage(
@@ -128,7 +129,7 @@ Future<void> showInNewWindow(
         FilledButton(
           autofocus: true,
           onPressed: () {
-            windows.open(workbook.id);
+            windows.open(workbook.id, invitation: invitation);
             Navigator.of(dialogContext).pop();
           },
           child: const Text('Ouvrir dans un nouvel onglet'),

@@ -4,7 +4,7 @@ Un tableur à colonnes typées (texte, nombre, pourcentage, quantité avec unit�
 
 ## Organisation
 
-Le dépôt est un espace de travail Dart composé de huit paquets. Les dépendances ne vont que dans un sens : l'application et le stockage dépendent du cœur, jamais l'inverse.
+Le dépôt est un espace de travail Dart composé de neuf paquets, plus un relais en .NET (`relay/`, voir « Édition à plusieurs »). Les dépendances ne vont que dans un sens : l'application et le stockage dépendent du cœur, jamais l'inverse.
 
 | Paquet | Rôle | Dépend de |
 |---|---|---|
@@ -14,6 +14,7 @@ Le dépôt est un espace de travail Dart composé de huit paquets. Les dépendan
 | `packages/excellium_store_contract` | Suite de tests que tout moteur de stockage doit réussir | `excellium_core`, `test` |
 | `packages/excellium_assistant` | Assistant en Dart pur : les outils par lesquels un modèle lit et modifie le classeur, et l'interface `AssistantEngine` du moteur qui les lui présente | `excellium_core` |
 | `packages/excellium_assistant_genkit` | Moteur de l'assistant : implémente `AssistantEngine` avec Genkit et les modèles d'Anthropic | `excellium_assistant`, `genkit`, `genkit_anthropic` |
+| `packages/excellium_collaboration` | Édition à plusieurs en Dart pur : les écritures du classeur en messages, le stockage partagé (`SharedStore`), la session qui les échange par le relais et la présence des participants | `excellium_core` |
 | `app` | Interface Flutter et état (Riverpod) | `excellium_core`, `excellium_assistant`, et les moteurs concrets (stockage, formules, assistant, presse-papiers) **uniquement** dans `lib/bootstrap/` |
 | `tools/benchmark` | Mesure des opérations de base dans plusieurs versions du dépôt, et rapport qui les compare (voir son `README.md`) | `args` ; compile l'application de chaque version |
 
@@ -566,6 +567,46 @@ L'application garde plusieurs classeurs, chacun dans sa propre base, et en affic
 
 Le code est dans `app/lib/features/workbooks/` : la liste des classeurs (`WorkbookCatalog`), leurs bases et leurs verrous (`WorkbookStorage`), l'ouverture d'un onglet ou d'une fenêtre (`WorkbookWindows`), trois interfaces dont `lib/bootstrap/` fournit les implémentations, et que les tests remplacent par des fausses ; le choix du classeur au lancement (`lockWorkbookToOpen`). Dans un navigateur, un onglet ne s'ouvre que pendant un clic, ou peu après : un classeur créé d'un fichier long à lire, ou après un choix de fichier qui a pris du temps, peut trouver le nouvel onglet bloqué. Un message propose alors un bouton qui l'ouvre.
 
+## Édition à plusieurs
+
+Plusieurs personnes modifient le même classeur en même temps, chacune dans sa fenêtre ou son onglet, et chacune voit où sont les autres : la case où se tient chaque participant est encadrée de sa couleur, avec son nom au-dessus, et sa sélection (plage, lignes ou colonnes entières) est entourée d'un trait de la même couleur.
+
+- **Fichier → Partager le classeur…** demande le nom sous lequel les autres vous verront, puis partage le classeur ouvert. Le bouton des participants, dans la barre de titre, ouvre un panneau qui donne le code du partage et, dans un navigateur, l'adresse qui l'ouvre (`?partage=<code>`), chacun avec un bouton qui le copie.
+- **Fichier → Rejoindre un classeur partagé…** demande le code, ou l'adresse, et votre nom, puis ouvre dans un nouvel onglet ou une nouvelle fenêtre un nouveau classeur qui reçoit le contenu et le nom de celui de l'hôte. Sur le bureau, `--partage=<code>` et `--nom=<nom>` sur la ligne de commande font de même au lancement.
+- **Le bouton des participants** montre la pastille de chacun, de sa couleur, avec ses initiales ; son infobulle dit l'état du partage (connexion, réception du classeur, connexion perdue). Dans son panneau, un clic sur un participant montre sa feuille et sa case. « Arrêter le partage » (l'hôte) termine le partage pour tous ; « Quitter le partage » (un invité) le quitte seul. Chacun garde sa copie du classeur.
+- **Chacun annule ses propres modifications** : Ctrl+Z ne défait que ce que vous avez fait, jamais ce qu'un autre a écrit entre-temps.
+
+### Le relais
+
+Le relais (`relay/`, ASP.NET Core) ne fait que mettre les participants en relation : il reçoit les connexions WebSocket d'une salle (`/rooms/<code>`), dit à chacun qui est là et qui est l'hôte, et transmet les messages sans les lire. Il ne garde aucun classeur et ne vérifie aucune modification : la cohérence est l'affaire de l'hôte, le participant qui a partagé le classeur.
+
+- L'hôte ouvre la salle (`?role=host`) ; une salle qui a déjà un hôte refuse un second hôte (code de fermeture 4409), et une salle inconnue refuse un invité (4404).
+- Un message va à l'hôte (`"to": "host"`), à tous les autres (`"all"`) ou à un participant ; le relais l'enveloppe avec son expéditeur. Il garde l'ordre des messages d'une salle, que tous reçoivent dans le même ordre.
+- Si l'hôte se déconnecte sans arrêter le partage (connexion perdue), le participant arrivé le plus tôt devient l'hôte ; l'ancien hôte revient en invité. La salle disparaît avec son dernier participant.
+
+```bash
+cd relay && dotnet run
+```
+
+Il écoute sur `http://localhost:5180` (réglé dans `relay/appsettings.json`, ou avec `--urls`). L'application s'y connecte par défaut ; une autre adresse se donne à la compilation :
+
+```bash
+cd app && flutter run -d chrome --dart-define=EXCELLIUM_RELAY=wss://relais.exemple.fr
+```
+
+### La cohérence
+
+Chaque participant garde une copie complète du classeur dans sa propre base, et toutes les écritures passent par un stockage partagé (`SharedStore`, `excellium_collaboration`) qui enveloppe le stockage habituel. C'est l'hôte qui décide de l'ordre des modifications ; les copies restent identiques parce qu'elles appliquent toutes les mêmes écritures dans cet ordre.
+
+- **Les écritures, pas les actions** : ce qui voyage, ce sont les écritures du stockage qu'une modification a faites (`StoreOperation` : une cellule, une colonne insérée avec ses cellules, des lignes déplacées…), avec les identifiants choisis par leur auteur. Une copie qui les reçoit n'a donc rien à recalculer ni à décider.
+- **L'hôte** écrit ses modifications comme d'habitude, puis les publie, numérotées, à tous.
+- **Un invité** fait sa modification dans une transaction, en garde les écritures, puis l'annule et les envoie à l'hôte. L'hôte les applique sur sa copie à leur tour, dans une transaction, et les publie comme les siennes ; l'invité les applique quand elles lui reviennent, à leur place dans l'ordre. La modification de l'invité ne se termine qu'à ce moment-là : ce qui la suit lit bien ce qu'elle a écrit.
+- **Un conflit** : si les écritures d'un invité échouent chez l'hôte (une ligne supprimée entre-temps par un autre, par exemple), l'hôte les refuse et elles ne sont écrites nulle part.
+- **Arrivée** : l'invité qui rejoint reçoit de l'hôte une copie du classeur entier (le format des fichiers `.excellium`, identifiants compris) et le numéro de la dernière modification qu'elle contient ; il remplace son classeur par elle, puis applique les modifications suivantes.
+- **Reconnexion** : une connexion perdue se refait d'elle-même, au bout de 1, 2, 5 puis 10 secondes. Un invité qui a manqué une modification redemande la copie entière ; ses modifications en attente sont renvoyées, et l'hôte reconnaît celles qu'il avait déjà appliquées. Si un autre est devenu hôte pendant l'absence de l'ancien, celui-ci lui renvoie en invité ce qu'il a modifié hors connexion.
+
+Limites actuelles : pas de compte ni de mot de passe, le code suffit pour entrer ; une modification refusée par l'hôte disparaît sans message ; une modification de l'hôte en route au moment où il perd la connexion peut être perdue pour les autres ; les conversations de l'assistant et l'historique des modifications restent propres à chacun ; le relais refuse les messages de plus de 128 Mo (`Relay:MaximumMessageBytes`), si bien qu'un classeur dont la copie compressée dépasse environ 96 Mo ne peut pas être rejoint.
+
 ## Annuler et rétablir
 
 L'historique repose sur des opérations inverses, pas sur des copies du classeur. `WorkbookService` écrit à travers le `recordingStore` de son `UndoHistory` (`excellium_core`) : à chaque écriture, ce stockage enregistreur (`RecordingStore`) lit ce qu'elle va remplacer et garde l'écriture inverse (remettre l'ancienne valeur d'une cellule, réinsérer une ligne supprimée avec son identifiant, ses cellules et sa place…). Les écritures d'une modification forment une étape, nommée pour l'utilisateur (« Saisie dans « Budget », ligne 3 »). Annuler applique ses inverses, de la dernière à la première, dans une transaction ; les inverses de ces écritures-là, gardées au passage, servent à rétablir. Le coût d'une étape est donc celui de ce qu'elle change, et non celui du classeur entier.
@@ -773,6 +814,7 @@ Fait :
 - enregistrer un classeur sur Google Drive, l'y réécrire à la main ou automatiquement, le rouvrir depuis un autre appareil, et choisir quelle version garder quand le fichier a changé ailleurs (voir « Google Drive ») ;
 - persistance SQLite, avec migration du schéma, sur le bureau comme dans un navigateur ;
 - schéma du classeur : diagramme UML des feuilles, de leurs colonnes et des liens entre feuilles, dont on déplace les tables, que l'on zoome, et où l'on renomme une table ou une colonne et change le type d'une colonne (voir « Schéma du classeur ») ;
+- édition à plusieurs par un relais qui ne fait que transmettre, l'un des participants gardant la cohérence, avec le curseur, la sélection et le nom de chacun dans la grille (voir « Édition à plusieurs ») ;
 - assistant : conversation avec un modèle d'Anthropic qui décrit le classeur, crée, renomme et supprime feuilles, colonnes et lignes, lie une colonne à une autre feuille et remplit ses cellules, modifie et met en forme des cellules, écrit des formules et des cases de calcul, trie, filtre et regroupe la vue ; il tient compte de la sélection et demande confirmation avant de supprimer ; les conversations sont gardées, se reprennent et se suppriment (voir « Assistant »).
 
 Pas encore fait :
@@ -786,4 +828,5 @@ Pas encore fait :
 - import et export vers d'autres formats (CSV, tableur) ;
 - Google Drive : vérifié contre un faux Drive et un faux serveur de Google, pas encore avec un vrai compte, faute d'identifiants (voir « Relier Excellium à Google ») ; pas de choix du dossier (le fichier est créé à la racine de « Mon Drive »), pas d'ouverture d'un fichier déposé à la main ou partagé, pas d'édition à plusieurs ni de fusion de deux versions ; dans un navigateur, la connexion est à refaire toutes les heures ;
 - assistant : pas d'outil pour déplacer ou masquer des colonnes, changer d'affichage (kanban, calendrier, chronologie) ni écrire le calcul des lignes de regroupement ; les réponses s'affichent en texte brut ;
+- édition à plusieurs : vérifiée sur un vrai relais dans deux fenêtres de Chrome sur la même machine, et entre des copies en Dart (arrivée, modifications croisées, annulation, troisième participant, départ et changement d'hôte), pas encore sur deux machines ni dans l'application de bureau ; pas de test automatique ; pas d'accès protégé au relais ; les participants n'apparaissent ni dans les onglets des feuilles, ni dans le kanban, le calendrier ou la chronologie ;
 - schéma du classeur : on n'y ajoute ni ne supprime de table ou de colonne ; la disposition des tables n'est pas enregistrée d'une session à l'autre, et le diagramme ne s'exporte pas en image.

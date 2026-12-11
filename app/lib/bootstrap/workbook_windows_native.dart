@@ -6,13 +6,33 @@ import 'package:flutter/services.dart';
 import '../features/workbooks/workbook_windows.dart';
 
 const _workbookArgument = '--classeur=';
+const _roomArgument = '--partage=';
+const _participantNameArgument = '--nom=';
+
+String? _valueOf(List<String> arguments, String prefix) => arguments
+    .where((argument) => argument.startsWith(prefix))
+    .map((argument) => argument.substring(prefix.length))
+    .where((value) => value.isNotEmpty)
+    .firstOrNull;
 
 /// `null` when the application is started without naming a workbook.
-String? requestedWorkbookId(List<String> arguments) => arguments
-    .where((argument) => argument.startsWith(_workbookArgument))
-    .map((argument) => argument.substring(_workbookArgument.length))
-    .where((id) => id.isNotEmpty)
-    .firstOrNull;
+String? requestedWorkbookId(List<String> arguments) =>
+    _valueOf(arguments, _workbookArgument);
+
+/// The shared workbook the window joins (`--partage=<code>`, and optionally
+/// `--nom=<name>`); `null` without one.
+SharedWorkbookInvitation? requestedInvitation(List<String> arguments) =>
+    switch (_valueOf(arguments, _roomArgument)) {
+      null => null,
+      final room => (
+        room: room,
+        participantName: _valueOf(arguments, _participantNameArgument),
+      ),
+    };
+
+/// Only a browser opens an address: on a computer, the others type the code
+/// of the room.
+Uri? invitationAddress(String room) => null;
 
 /// Only a browser shows it, in the address of the tab.
 void showWorkbookAddress(String workbookId) {}
@@ -29,9 +49,17 @@ final class SystemWorkbookWindows implements WorkbookWindows {
   /// Another process of the application, which keeps running once this one
   /// ends.
   @override
-  Future<bool> open(String workbookId) async {
+  Future<bool> open(
+    String workbookId, {
+    SharedWorkbookInvitation? invitation,
+  }) async {
     await Process.start(Platform.resolvedExecutable, [
       '$_workbookArgument$workbookId',
+      if (invitation != null) ...[
+        '$_roomArgument${invitation.room}',
+        if (invitation.participantName case final name?)
+          '$_participantNameArgument$name',
+      ],
     ], mode: ProcessStartMode.detached);
     return true;
   }

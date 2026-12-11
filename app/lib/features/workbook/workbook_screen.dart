@@ -22,6 +22,7 @@ import '../assistant/assistant_panel.dart';
 import '../calendar/calendar_view.dart';
 import '../clipboard/cell_clipboard.dart';
 import '../clipboard/system_clipboard.dart';
+import '../collaboration/collaboration_button.dart';
 import '../files/auto_saver.dart';
 import '../files/save_workbook_button.dart';
 import '../files/workbook_file_actions.dart';
@@ -411,6 +412,8 @@ class _TitleBar extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 8),
+          const CollaborationButton(),
+          const SizedBox(width: 4),
           const ConstraintViolationsButton(),
           const SizedBox(width: 4),
           _SchemaButton(showsLabel: !isNarrow),

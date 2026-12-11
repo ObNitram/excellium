@@ -58,6 +58,54 @@ final class CellSources {
   final Map<ColumnId, Map<RowId, int>> referencedRowPositions;
 }
 
+/// Where another participant of a shared workbook stands. Their name sticks
+/// out above the cell, unless [nameAbove] is false: the first row has the
+/// column headers above it, which would hide it.
+typedef RemoteCursor = ({Color color, String name, bool nameAbove});
+
+/// The name of another participant, on the top right corner of the cell they
+/// stand on, in their color, as in a shared spreadsheet.
+class RemoteCursorName extends StatelessWidget {
+  const RemoteCursorName({
+    super.key,
+    required this.color,
+    required this.name,
+    required this.above,
+  });
+
+  final Color color;
+  final String name;
+  final bool above;
+
+  static const double height = 14;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    height: height,
+    constraints: const BoxConstraints(maxWidth: 120),
+    padding: const EdgeInsets.symmetric(horizontal: 4),
+    decoration: BoxDecoration(
+      color: color,
+      borderRadius: above
+          ? const BorderRadius.vertical(top: Radius.circular(3))
+          : const BorderRadius.only(bottomLeft: Radius.circular(3)),
+    ),
+    child: Text(
+      name,
+      maxLines: 1,
+      softWrap: false,
+      overflow: TextOverflow.ellipsis,
+      style: const TextStyle(
+        fontFamily: AppFonts.sans,
+        fontSize: 10,
+        height: height / 10,
+        fontWeight: FontWeight.w600,
+        color: AppColors.surface,
+      ),
+    ),
+  );
+}
+
 class CellView extends ConsumerWidget {
   const CellView({
     super.key,
@@ -71,6 +119,8 @@ class CellView extends ConsumerWidget {
     this.activeInRange = false,
     this.rangeLines,
     this.fillPreviewLines,
+    this.remoteSelectionLines = const [],
+    this.remoteCursor,
     required this.sources,
   });
 
@@ -96,6 +146,14 @@ class CellView extends ConsumerWidget {
 
   /// Likewise, around what the fill handle being dragged is about to fill.
   final Edges? fillPreviewLines;
+
+  /// The parts of the lines around the selections of the other participants
+  /// of a shared workbook that lie on the grid lines of this cell, each in the
+  /// color of its participant.
+  final List<Edges> remoteSelectionLines;
+
+  /// Set when another participant of a shared workbook stands on this cell.
+  final RemoteCursor? remoteCursor;
 
   final CellSources sources;
 
@@ -137,13 +195,17 @@ class CellView extends ConsumerWidget {
               CellBorder.bottom => const Edges(bottom: Line(AppColors.text)),
               CellBorder.box => const Edges.all(Line(AppColors.text)),
             },
+            ...remoteSelectionLines,
+            if (remoteCursor case (:final color, name: _, nameAbove: _))
+              Edges.all(Line(color, 2)),
             ?fillPreviewLines,
             ?rangeLines,
             if (selected) refused ? refusedFrame : selectionFrame,
             if (activeInRange) selectionFrame,
           ],
-          child: _withConstraintMark(
+          child: _withCornerMarks(
             brokenConstraints,
+            remoteCursor,
             SizedBox(
               width: width,
               height: height,
@@ -210,15 +272,26 @@ class CellView extends ConsumerWidget {
     );
   }
 
-  /// The mark lies over the top right corner of [cell], which does not move.
-  /// Always a stack: otherwise the cell, and its input field, would be
-  /// rebuilt from scratch, losing the focus, when the mark comes or goes.
-  static Widget _withConstraintMark(
+  /// The marks lie over the corners of [cell], which does not move. Always a
+  /// stack: otherwise the cell, and its input field, would be rebuilt from
+  /// scratch, losing the focus, when a mark comes or goes.
+  static Widget _withCornerMarks(
     BrokenConstraints? brokenConstraints,
+    RemoteCursor? remoteCursor,
     Widget cell,
   ) => Stack(
+    // The name of a participant standing on the cell sticks out above it.
+    clipBehavior: Clip.none,
     children: [
       cell,
+      if (remoteCursor case (:final color, :final name, :final nameAbove))
+        Positioned(
+          top: nameAbove ? -RemoteCursorName.height : 0,
+          // On the right, where the text of the cell above, mostly on the
+          // left, is less often.
+          right: 0,
+          child: RemoteCursorName(color: color, name: name, above: nameAbove),
+        ),
       if (brokenConstraints case (:final severity, :final text))
         Positioned(
           top: 0,

@@ -12,6 +12,7 @@ workspace:
   - packages/excellium_formula
   - packages/excellium_assistant
   - packages/excellium_assistant_genkit
+  - packages/excellium_collaboration
   - app
   - tools/benchmark
 

@@ -24,3 +24,6 @@ client_secret_*.json
 
 tmp
 maquette
+# .NET
+relay/bin/
+relay/obj/
