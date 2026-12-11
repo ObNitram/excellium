@@ -30,9 +30,15 @@ CellValue? decodeCellValue(String source) {
   } on FormatException {
     return null;
   }
-  if (decoded is! Map<String, Object?>) return null;
-  final v = decoded['v'];
-  return switch (decoded['t']) {
+  return cellValueFromDecodedJson(decoded);
+}
+
+/// [json] is what [jsonDecode] gives for a text that [encodeCellValue] wrote,
+/// alone or within a larger JSON. Returns `null` as [decodeCellValue] does.
+CellValue? cellValueFromDecodedJson(Object? json) {
+  if (json is! Map<String, Object?>) return null;
+  final v = json['v'];
+  return switch (json['t']) {
     'text' when v is String => TextValue(v),
     'number' when v is num => NumberValue(v.toDouble()),
     'date' when v is String => DateValue.tryParseIso(v),
@@ -100,9 +106,14 @@ String? encodeCellStyle(CellStyle style) => style.isEmpty
         if (style.decimals != null) 'decimals': style.decimals,
       });
 
-CellStyle decodeCellStyle(String? source) {
-  final map = _decodeMap(source);
-  if (map == null) return CellStyle.none;
+CellStyle decodeCellStyle(String? source) =>
+    cellStyleFromDecodedJson(_decodeMap(source));
+
+/// [json] is what [jsonDecode] gives for a text that [encodeCellStyle] wrote,
+/// alone or within a larger JSON.
+CellStyle cellStyleFromDecodedJson(Object? json) {
+  if (json is! Map<String, Object?>) return CellStyle.none;
+  final map = json;
   bool? flag(String key) => map[key] is bool ? map[key]! as bool : null;
   int? whole(String key) => map[key] is int ? map[key]! as int : null;
   return CellStyle(
