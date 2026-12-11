@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:math';
+
 import 'package:drift/drift.dart';
 import 'package:excellium_core/excellium_core.dart';
 
@@ -633,29 +636,78 @@ final class _Rows implements RowRepository {
   }
 
   @override
-  Future<void> reorderRows(SheetId sheetId, List<RowId> orderedIds) {
+  Future<void> moveRowsTo(SheetId sheetId, Map<RowId, int> positions) {
     return _watchedRows.written((changes) {
-      changes.sheetIdsWithAnotherRowOrder.add(sheetId);
       return _db.transaction(() async {
-        final currentPositions = {
-          for (final record in await (_db.select(
-            _db.rowRecords,
-          )..where((t) => t.sheetId.equals(sheetId.value))).get())
-            record.id: record.position,
+        final previousPositions = {
+          for (final result
+              in await _db
+                  .customSelect(
+                    'SELECT id, position FROM "rows" WHERE sheet_id = ?1 '
+                    'AND id IN (SELECT value FROM json_each(?2))',
+                    variables: [
+                      Variable.withString(sheetId.value),
+                      Variable.withString(
+                        jsonEncode([for (final id in positions.keys) id.value]),
+                      ),
+                    ],
+                    readsFrom: {_db.rowRecords},
+                  )
+                  .get())
+            RowId(result.read<String>('id')): result.read<int>('position'),
         };
-        // Only the rows that change places are written, and all at once: a
-        // row moved far in a large sheet moves every row in between.
-        await _db.batch((batch) {
-          for (final (index, id) in orderedIds.indexed) {
-            final position = currentPositions[id.value];
-            if (position == null || position == index) continue;
-            batch.update(
-              _db.rowRecords,
-              RowRecordsCompanion(position: Value(index)),
-              where: (t) => t.id.equals(id.value),
-            );
-          }
-        });
+        final moved = {
+          for (final id in previousPositions.keys) id: positions[id]!,
+        };
+        if (moved.keys.every((id) => moved[id] == previousPositions[id])) {
+          return;
+        }
+        final positionsLeftOrTaken = [
+          ...previousPositions.values,
+          ...moved.values,
+        ];
+        final movedAsJson = Variable.withString(
+          jsonEncode({
+            for (final MapEntry(key: id, value: position) in moved.entries)
+              id.value: position,
+          }),
+        );
+        // The rows of the sheet before the lowest of these positions or after
+        // the highest keep theirs. Those in between that do not move take,
+        // in their order, the positions the moved rows leave free there.
+        await _db.customUpdate(
+          'WITH RECURSIVE range_position(position) AS '
+          '(SELECT ?2 UNION ALL SELECT position + 1 FROM range_position '
+          'WHERE position < ?3), '
+          'free_position(position, rank) AS '
+          '(SELECT position, ROW_NUMBER() OVER (ORDER BY position) '
+          'FROM range_position '
+          'WHERE position NOT IN (SELECT value FROM json_each(?4))), '
+          'staying_row(id, rank) AS '
+          '(SELECT id, ROW_NUMBER() OVER (ORDER BY position) FROM "rows" '
+          'WHERE sheet_id = ?1 AND position BETWEEN ?2 AND ?3 '
+          'AND id NOT IN (SELECT key FROM json_each(?4))) '
+          'UPDATE "rows" SET position = free_position.position '
+          'FROM staying_row JOIN free_position USING (rank) '
+          'WHERE "rows".id = staying_row.id '
+          'AND "rows".position <> free_position.position',
+          variables: [
+            Variable.withString(sheetId.value),
+            Variable.withInt(positionsLeftOrTaken.reduce(min)),
+            Variable.withInt(positionsLeftOrTaken.reduce(max)),
+            movedAsJson,
+          ],
+          updates: {_db.rowRecords},
+          updateKind: UpdateKind.update,
+        );
+        await _db.customUpdate(
+          'UPDATE "rows" SET position = moved.value '
+          'FROM json_each(?1) AS moved WHERE "rows".id = moved.key',
+          variables: [movedAsJson],
+          updates: {_db.rowRecords},
+          updateKind: UpdateKind.update,
+        );
+        changes.rowMoves.add((sheetId: sheetId, positions: moved));
       });
     });
   }

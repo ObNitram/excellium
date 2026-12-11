@@ -764,17 +764,49 @@ final class WorkbookService {
         ? 'Déplacement d\'une ligne'
         : 'Déplacement de ${moved.length} lignes',
     () async {
-      final reordered = _gatheredAtTargetOrNullIfUnchanged(
-        await _store.rows.getRowIds(sheetId),
+      final positions = await _positionsOfRowsGatheredAtTargetOrNullIfUnchanged(
+        sheetId,
         moved,
         grabbed: grabbed,
         target: target,
       );
-      if (reordered != null) {
-        await _store.rows.reorderRows(sheetId, reordered);
-      }
+      if (positions != null) await _store.rows.moveRowsTo(sheetId, positions);
     },
   );
+
+  /// Reads only [moved] and [target], not the order of the whole sheet, which
+  /// takes long in a large one.
+  Future<Map<RowId, int>?> _positionsOfRowsGatheredAtTargetOrNullIfUnchanged(
+    SheetId sheetId,
+    Set<RowId> moved, {
+    required RowId grabbed,
+    required RowId target,
+  }) async {
+    if (!moved.contains(grabbed) || moved.contains(target)) return null;
+    final previousPositions = {
+      for (final row in await _store.rows.getRowsById({...moved, target}))
+        if (row.sheetId == sheetId) row.id: row.position,
+    };
+    final targetPosition = previousPositions.remove(target);
+    final grabbedPosition = previousPositions[grabbed];
+    if (targetPosition == null || grabbedPosition == null) return null;
+    final movedBeforeTarget = previousPositions.values
+        .where((position) => position < targetPosition)
+        .length;
+    final firstPosition =
+        targetPosition -
+        movedBeforeTarget +
+        (grabbedPosition < targetPosition ? 1 : 0);
+    final movedInOrder = previousPositions.keys.sortedBy<num>(
+      (id) => previousPositions[id]!,
+    );
+    final positions = {
+      for (final (index, id) in movedInOrder.indexed) id: firstPosition + index,
+    };
+    return positions.keys.every((id) => positions[id] == previousPositions[id])
+        ? null
+        : positions;
+  }
 
   /// An empty name restores the letter. If the name is unchanged, the history
   /// is left untouched.

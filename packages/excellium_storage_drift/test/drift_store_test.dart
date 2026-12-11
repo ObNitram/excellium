@@ -152,7 +152,9 @@ void main() {
         selects.statements.where((sql) => sql.contains('json_group_object'));
 
     Iterable<String> rowOrderReads() => selects.statements.where(
-      (sql) => sql.startsWith('SELECT id, position FROM "rows"'),
+      (sql) => sql.startsWith(
+        'SELECT id, position FROM "rows" WHERE sheet_id = ?1 ORDER BY',
+      ),
     );
 
     /// Runs [write], then waits until the watched sheet emits its rows again.
@@ -220,18 +222,27 @@ void main() {
       expect(emissions.last, await store.rows.getRows(sheet.id));
     });
 
-    test('des lignes déplacées ou supprimées : leur ordre seul ; des lignes '
-        'remises : elles seules', () async {
-      final order = await store.rows.getRowIds(sheet.id);
+    test('des lignes déplacées : aucune ligne ; des lignes supprimées : leur '
+        'ordre seul ; des lignes remises : elles seules', () async {
       final deleted = await store.rows.getRowsById([rowAt(10), rowAt(20)]);
       selects.statements.clear();
 
       await emittedAfter(
-        () => store.rows.reorderRows(sheet.id, order.reversed.toList()),
+        () => store.rows.moveRowsTo(sheet.id, {rowAt(50): 0, rowAt(3): 98}),
       );
+      expect(rowReads(), isEmpty);
+      expect(rowOrderReads(), isEmpty);
+      expect(emissions.last.map((row) => row.id).take(3), [
+        rowAt(50),
+        rowAt(0),
+        rowAt(1),
+      ]);
+      expect(emissions.last, await store.rows.getRows(sheet.id));
+      selects.statements.clear();
+
       await emittedAfter(() => store.rows.deleteRows([rowAt(10), rowAt(20)]));
       expect(rowReads(), isEmpty);
-      expect(rowOrderReads(), hasLength(2));
+      expect(rowOrderReads(), hasLength(1));
 
       await emittedAfter(
         () => store.rows.insertRows(

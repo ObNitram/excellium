@@ -133,8 +133,15 @@ abstract interface class RowRepository {
   /// `null` restores the default height.
   Future<void> setRowHeight(RowId rowId, double? height);
 
-  /// [orderedIds] must contain every identifier of the sheet.
-  Future<void> reorderRows(SheetId sheetId, List<RowId> orderedIds);
+  /// Moves each row of [positions] to its position in the sheet; the other
+  /// rows keep their order and take the positions left free. The positions
+  /// must differ and lie within the sheet. Identifiers of rows that are not
+  /// in the sheet are ignored.
+  ///
+  /// Only the rows between the lowest and the highest position a moved row
+  /// leaves or takes are written: moving a row next to its neighbour in a
+  /// large sheet writes two rows, not every row of the sheet.
+  Future<void> moveRowsTo(SheetId sheetId, Map<RowId, int> positions);
 
   /// Also deletes its cells.
   Future<void> deleteRow(RowId id);

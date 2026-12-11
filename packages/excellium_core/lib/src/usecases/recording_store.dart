@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:collection/collection.dart';
 
 import '../model/cell_value.dart';
@@ -537,15 +539,40 @@ final class _RecordingRows implements RowRepository {
     );
   }
 
+  /// Moving the rows back to the positions they left puts the others back in
+  /// theirs: those keep their order either way. Only the moved rows are read,
+  /// not the order of the whole sheet.
   @override
-  Future<void> reorderRows(SheetId sheetId, List<RowId> orderedIds) async {
-    if (!_journal.isRecording) return _inner.reorderRows(sheetId, orderedIds);
-    final before = await _inner.getRowIds(sheetId);
-    await _inner.reorderRows(sheetId, orderedIds);
-    if (const ListEquality<RowId>().equals(before, orderedIds)) return;
+  Future<void> moveRowsTo(SheetId sheetId, Map<RowId, int> positions) async {
+    if (!_journal.isRecording) return _inner.moveRowsTo(sheetId, positions);
+    final previousPositions = {
+      for (final row in await _inner.getRowsById(positions.keys))
+        if (row.sheetId == sheetId) row.id: row.position,
+    };
+    await _inner.moveRowsTo(sheetId, positions);
+    if (previousPositions.keys.every(
+      (id) => previousPositions[id] == positions[id],
+    )) {
+      return;
+    }
     _journal.keep((store, {required laterChangesKept}) async {
-      final current = await store.rows.getRowIds(sheetId);
-      await store.rows.reorderRows(sheetId, _reorderedLike(current, before));
+      if (!laterChangesKept) {
+        return store.rows.moveRowsTo(sheetId, previousPositions);
+      }
+      // Rows deleted since may leave a position past the end: as when a
+      // deletion is undone, the row then goes last.
+      final rowIds = await store.rows.getRowIds(sheetId);
+      final stillInTheSheet = rowIds.toSet();
+      final movedBack = previousPositions.keys
+          .where(stillInTheSheet.contains)
+          .sortedBy<num>((id) => previousPositions[id]!);
+      await store.rows.moveRowsTo(sheetId, {
+        for (final (index, id) in movedBack.indexed)
+          id: min(
+            previousPositions[id]!,
+            rowIds.length - movedBack.length + index,
+          ),
+      });
     });
   }
 
