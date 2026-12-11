@@ -1,0 +1,410 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Édition à plusieurs : copie locale ou serveur seul</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root {
+  /* Same colors, faces and one-column layout as "Architecture cible d'Excellium". */
+  --bg: #F4F5F7;
+  --surface: #FFFFFF;
+  --ink: #1C2026;
+  --ink-subtle: #3A414C;
+  --muted: #5A6270;
+  --line: #E3E6EA;
+  --line-strong: #B9BFC9;
+  --accent: #3D4FD6;
+  --accent-tint: #E4E6F9;
+  --accent-ink: #2A389F;
+  --font-body: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --bg: #14161B;
+    --surface: #1D2027;
+    --ink: #E9EBF0;
+    --ink-subtle: #C5CAD3;
+    --muted: #9AA2AF;
+    --line: #2B3039;
+    --line-strong: #4A515E;
+    --accent: #8C9AF2;
+    --accent-tint: #262C5A;
+    --accent-ink: #C3CAFA;
+  }
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-body);
+  font-size: 15px;
+  line-height: 1.55;
+}
+main {
+  max-width: 1160px;
+  margin: 0 auto;
+  padding: 40px 24px 72px;
+  display: flex;
+  flex-direction: column;
+  gap: 44px;
+}
+header, section { display: flex; flex-direction: column; gap: 14px; }
+h1 { margin: 0; font-size: 28px; line-height: 1.2; font-weight: 600; letter-spacing: -0.01em; text-wrap: balance; }
+h2 { margin: 0; font-size: 19px; line-height: 1.3; font-weight: 600; text-wrap: balance; }
+p, ul, ol { margin: 0; max-width: 68ch; color: var(--ink-subtle); }
+ul, ol { padding-left: 20px; display: flex; flex-direction: column; gap: 6px; }
+.status { color: var(--muted); font-size: 13px; }
+.lead { font-size: 16px; color: var(--ink); }
+strong { font-weight: 600; color: var(--ink); }
+code, .mono { font-family: var(--font-mono); font-size: 0.9em; }
+
+figure { margin: 0; display: flex; flex-direction: column; gap: 10px; }
+.card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 20px;
+  overflow-x: auto;
+}
+figcaption, .note { max-width: 76ch; color: var(--muted); font-size: 13.5px; }
+
+svg { display: block; width: 100%; height: auto; min-width: 900px; font-family: var(--font-body); }
+.box { fill: var(--surface); stroke: var(--line-strong); stroke-width: 1; }
+.engine { fill: var(--accent-tint); stroke: var(--accent); stroke-width: 1.5; }
+.t { font-size: 12.5px; fill: var(--ink-subtle); }
+.th { font-size: 13.5px; font-weight: 600; fill: var(--ink); }
+.tm { font-size: 12px; fill: var(--muted); }
+.ta { fill: var(--accent-ink); }
+.panel { font-size: 14px; font-weight: 600; fill: var(--ink); }
+.arrow { stroke: var(--ink); stroke-width: 1.25; fill: none; }
+.back { stroke-dasharray: 5 4; }
+.ah { fill: var(--ink); }
+.num { fill: var(--ink); }
+.numt { fill: var(--surface); font-size: 11px; font-weight: 600; }
+
+.tablecard { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-size: 13px; }
+th, td { text-align: left; padding: 8px 14px; border-top: 1px solid var(--line); vertical-align: top; }
+thead th { background: var(--bg); font-weight: 600; color: var(--ink); border-top: none; }
+td { color: var(--ink-subtle); }
+td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+tbody th { font-weight: 600; color: var(--ink); white-space: nowrap; }
+.best { color: var(--accent-ink); font-weight: 600; }
+.minor { color: var(--muted); font-weight: 400; }
+td.verdict { text-align: right; }
+@media (max-width: 640px) {
+  main { padding: 28px 16px 56px; }
+  th, td { padding: 8px 10px; }
+  tbody th { white-space: normal; }
+}
+</style>
+</head>
+<body>
+<main>
+
+<header>
+  <h1>Édition à plusieurs : copie locale ou serveur seul</h1>
+  <p class="status">Comparatif du 11 décembre 2026. Aucune des deux options n'est construite.</p>
+  <p class="lead">Les deux options commencent par la même marche : chaque action part au serveur, qui la numérote. Elles se séparent sur qui l'exécute. Avec une copie locale, le réseau et le serveur ne portent presque rien et chaque geste reste immédiat, mais le système plafonne là où l'application plafonne aujourd'hui : à l'aise à 10 000 lignes, pénible à 50 000, à la limite à 100 000. Avec le serveur seul, 100 000 lignes tiennent et un million aussi côté base, au prix d'une refonte, d'un aller-retour réseau par geste et d'un serveur qui calcule tout.</p>
+</header>
+
+<section>
+  <h2>Ce qui voyage à chaque modification</h2>
+  <figure>
+    <div class="card">
+      <svg viewBox="0 0 1080 300" role="img" aria-label="Option 1, copie locale. L'utilisateur A envoie son action au serveur, 252 octets. Le serveur la numérote, répond son numéro à A, 44 octets, et la rediffuse aux autres utilisateurs, 264 octets chacun. Chaque application l'applique sur sa propre copie complète du classeur.">
+        <defs>
+          <marker id="m1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker>
+        </defs>
+        <text class="panel" x="20" y="22">Option 1 · chaque utilisateur a sa copie</text>
+
+        <rect class="engine" x="20" y="40" width="250" height="240" rx="8"/>
+        <text class="th ta" x="36" y="68">Utilisateur A</text>
+        <text class="tm" x="36" y="86">application ou navigateur</text>
+        <text class="t" x="36" y="212" font-weight="600">Garde et calcule</text>
+        <text class="t" x="36" y="230">tout le classeur, dans SQLite</text>
+        <text class="t" x="36" y="248">formules, tris, filtres</text>
+
+        <rect class="box" x="415" y="40" width="250" height="240" rx="8"/>
+        <text class="th" x="431" y="68">Serveur</text>
+        <text class="tm" x="431" y="86">ne lit pas le classeur</text>
+        <text class="t" x="431" y="212" font-weight="600">Garde</text>
+        <text class="t" x="431" y="230">la suite numérotée des actions</text>
+        <text class="t" x="431" y="248">une copie de départ par classeur</text>
+
+        <rect class="engine" x="810" y="40" width="250" height="240" rx="8"/>
+        <text class="th ta" x="826" y="68">Utilisateur B</text>
+        <text class="tm" x="826" y="86">application ou navigateur</text>
+        <text class="t" x="826" y="212" font-weight="600">Garde et calcule</text>
+        <text class="t" x="826" y="230">tout le classeur, dans SQLite</text>
+        <text class="t" x="826" y="248">formules, tris, filtres</text>
+
+        <circle class="num" cx="284" cy="112" r="9"/><text class="numt" x="284" y="116" text-anchor="middle">1</text>
+        <text class="t" x="299" y="116">action · 252 o</text>
+        <line class="arrow" x1="270" y1="128" x2="413" y2="128" marker-end="url(#m1)"/>
+
+        <circle class="num" cx="284" cy="158" r="9"/><text class="numt" x="284" y="162" text-anchor="middle">2</text>
+        <text class="t" x="299" y="162">numéro · 44 o</text>
+        <line class="arrow back" x1="415" y1="174" x2="272" y2="174" marker-end="url(#m1)"/>
+
+        <circle class="num" cx="679" cy="158" r="9"/><text class="numt" x="679" y="162" text-anchor="middle">2</text>
+        <text class="t" x="694" y="162">numérotée · 264 o</text>
+        <line class="arrow" x1="665" y1="174" x2="808" y2="174" marker-end="url(#m1)"/>
+
+        <circle class="num" cx="46" cy="128" r="9"/><text class="numt" x="46" y="132" text-anchor="middle">3</text>
+        <text class="t" x="62" y="132">applique sur sa copie</text>
+        <circle class="num" cx="836" cy="128" r="9"/><text class="numt" x="836" y="132" text-anchor="middle">3</text>
+        <text class="t" x="852" y="132">applique sur sa copie</text>
+      </svg>
+    </div>
+    <div class="card">
+      <svg viewBox="0 0 1080 300" role="img" aria-label="Option 2, serveur seul. L'utilisateur A envoie son action, 252 octets. Le serveur l'exécute dans sa base et répond accepté, 44 octets. Il annonce à l'utilisateur B quelles lignes ont changé, 108 octets. B redemande ce qu'il affiche et reçoit une ligne, 0,2 kilooctet, ou une page de 200 lignes, 15 kilooctets compressés.">
+        <defs>
+          <marker id="m2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker>
+        </defs>
+        <text class="panel" x="20" y="22">Option 2 · seul le serveur a le classeur</text>
+
+        <rect class="box" x="20" y="40" width="250" height="240" rx="8"/>
+        <text class="th" x="36" y="68">Utilisateur A</text>
+        <text class="tm" x="36" y="86">application ou navigateur</text>
+        <text class="t" x="36" y="230" font-weight="600">Garde seulement</text>
+        <text class="t" x="36" y="248">la structure, les pages affichées</text>
+
+        <rect class="engine" x="415" y="40" width="250" height="240" rx="8"/>
+        <text class="th ta" x="431" y="68">Serveur</text>
+        <text class="tm" x="431" y="86">moteur du classeur et SQLite</text>
+        <text class="t" x="431" y="230" font-weight="600">Garde et calcule</text>
+        <text class="t" x="431" y="248">tout le classeur, pour tous</text>
+
+        <rect class="box" x="810" y="40" width="250" height="240" rx="8"/>
+        <text class="th" x="826" y="68">Utilisateur B</text>
+        <text class="tm" x="826" y="86">application ou navigateur</text>
+        <text class="t" x="826" y="230" font-weight="600">Garde seulement</text>
+        <text class="t" x="826" y="248">la structure, les pages affichées</text>
+
+        <circle class="num" cx="292" cy="108" r="9"/><text class="numt" x="292" y="112" text-anchor="middle">1</text>
+        <text class="t" x="308" y="112">action · 252 o</text>
+        <line class="arrow" x1="270" y1="124" x2="413" y2="124" marker-end="url(#m2)"/>
+
+        <circle class="num" cx="292" cy="156" r="9"/><text class="numt" x="292" y="160" text-anchor="middle">2</text>
+        <text class="t" x="308" y="160">accepté · 44 o</text>
+        <line class="arrow back" x1="415" y1="172" x2="272" y2="172" marker-end="url(#m2)"/>
+
+        <circle class="num" cx="687" cy="108" r="9"/><text class="numt" x="687" y="112" text-anchor="middle">3</text>
+        <text class="t" x="703" y="112">annonce · 108 o</text>
+        <line class="arrow" x1="665" y1="124" x2="808" y2="124" marker-end="url(#m2)"/>
+
+        <circle class="num" cx="687" cy="156" r="9"/><text class="numt" x="687" y="160" text-anchor="middle">4</text>
+        <text class="t" x="703" y="160">redemande</text>
+        <line class="arrow" x1="810" y1="172" x2="667" y2="172" marker-end="url(#m2)"/>
+
+        <circle class="num" cx="687" cy="198" r="9"/><text class="numt" x="687" y="202" text-anchor="middle">5</text>
+        <text class="t" x="703" y="202">0,2 à 15 ko</text>
+        <line class="arrow back" x1="665" y1="214" x2="808" y2="214" marker-end="url(#m2)"/>
+      </svg>
+    </div>
+    <figcaption>Les boîtes bleues sont celles qui gardent tout le classeur et le calculent. Trait plein : un message. Tirets : sa réponse. Les tailles sont celles de messages JSON écrits pour ce comparatif, avec les identifiants de 36 caractères de l'application ; un format plus serré les diviserait par deux ou trois sans changer les ordres de grandeur.</figcaption>
+  </figure>
+</section>
+
+<section>
+  <h2>Le verdict, critère par critère</h2>
+  <div class="tablecard">
+    <table>
+      <thead><tr><th>Critère</th><th>Option 1 · copie locale</th><th>Option 2 · serveur seul</th></tr></thead>
+      <tbody>
+        <tr><th>Débit par modification</th><td><span class="best">0,26 ko par autre utilisateur connecté.</span> Rien pendant le défilement, le tri ou le filtre.</td><td>0,1 ko d'annonce, puis 0,2 ko si l'écran relit une ligne, 15 ko s'il relit sa page. 15 ko de plus à chaque écran défilé.</td></tr>
+        <tr><th>À l'ouverture</th><td>Tout le classeur : 0,5 à 0,8 Mo pour 10 000 lignes, 5 à 8 Mo pour 100 000, puis son enregistrement sur l'appareil.</td><td><span class="best">La structure et une page de 15 ko</span>, quelle que soit la taille.</td></tr>
+        <tr><th>Difficulté</th><td><span class="best">Modérée.</span> Un protocole à écrire ; l'interface, les formules et le stockage restent.</td><td>Forte. Stockage, formules, vues et interface sont à réécrire, et presque tous les tests avec.</td></tr>
+        <tr><th>Pression sur le serveur</th><td><span class="best">Très faible.</span> Il numérote, range et rediffuse 264 octets par action.</td><td>Il exécute chaque lecture et chaque écriture de chaque utilisateur, et garde chaque classeur ouvert.</td></tr>
+        <tr><th>Réactivité de sa propre saisie</th><td><span class="best">Immédiate, sans réseau</span> : 0,1 à 0,4 s à l'écran aujourd'hui.</td><td>Un aller-retour réseau par geste, plus 0,2 ms en base.</td></tr>
+        <tr><th>Réactivité sur un grand classeur</th><td>Celle d'aujourd'hui : ouvrir 100 000 lignes prend 7 s sous Linux et 15 s dans Chrome.</td><td><span class="best">Indépendante de la taille</span> : une page triée de 100 000 lignes sort en 11 ms.</td></tr>
+        <tr><th>Nombre de lignes</th><td>10 000 à l'aise, 50 000 pénible, 100 000 à la limite.</td><td><span class="best">100 000 à l'aise ; un million tient côté base.</span></td></tr>
+        <tr><th>Sans réseau</th><td><span class="best">On continue de travailler</span> ; les actions partent au retour du réseau.</td><td>Un classeur partagé est inaccessible.</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section>
+  <h2>Débit : négligeable avec la copie locale, modeste avec le serveur seul</h2>
+  <div class="tablecard">
+    <table>
+      <thead><tr><th>Message</th><th class="n">Taille</th><th class="n">Compressé</th><th>Option</th></tr></thead>
+      <tbody>
+        <tr><th>Action « saisir une valeur »</th><td class="n">252 o</td><td class="n minor">sans gain</td><td>1 et 2, du client au serveur</td></tr>
+        <tr><th>Action « coller 100 cases »</th><td class="n">3,3 ko</td><td class="n">1,7 ko</td><td>1 et 2</td></tr>
+        <tr><th>Action « supprimer une colonne »</th><td class="n">252 o</td><td class="n minor">sans gain</td><td>1 et 2</td></tr>
+        <tr><th>Action numérotée, rediffusée</th><td class="n">264 o</td><td class="n minor">sans gain</td><td>1, à chaque autre utilisateur</td></tr>
+        <tr><th>Réponse à l'auteur : son numéro, ou « accepté »</th><td class="n">44 o</td><td class="n minor">sans gain</td><td>1 et 2</td></tr>
+        <tr><th>Annonce « cette ligne a changé »</th><td class="n">108 o</td><td class="n minor">sans gain</td><td>2, à chaque autre utilisateur</td></tr>
+        <tr><th>Une ligne relue</th><td class="n">0,23 ko</td><td class="n">0,18 ko</td><td>2, si la ligne est à l'écran</td></tr>
+        <tr><th>Une page de 200 lignes</th><td class="n">46 ko</td><td class="n">15 ko</td><td>2, à chaque écran défilé ou relu</td></tr>
+        <tr><th>Le classeur entier, 10 000 lignes</th><td class="n">11 Mo</td><td class="n">0,5 à 0,8 Mo</td><td>1, à la première ouverture</td></tr>
+        <tr><th>Le classeur entier, 100 000 lignes</th><td class="n">110 Mo</td><td class="n">4,9 à 8,4 Mo</td><td>1, à la première ouverture</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p>Dans l'option 2, une saisie peut déplacer une ligne dans une vue triée, la faire sortir d'un filtre, et change les totaux : l'écran doit alors relire sa page, pas seulement la ligne. Exemple calculé, cinq personnes qui saisissent chacune une valeur toutes les trois secondes :</p>
+  <div class="tablecard">
+    <table>
+      <thead><tr><th>Cinq personnes, une saisie toutes les 3 s chacune</th><th class="n">Option 1</th><th class="n">Option 2, ligne relue</th><th class="n">Option 2, page relue</th></tr></thead>
+      <tbody>
+        <tr><th>Reçu par chaque utilisateur</th><td class="n best">0,37 ko/s</td><td class="n">0,46 ko/s</td><td class="n">21 ko/s</td></tr>
+        <tr><th>Envoyé par le serveur</th><td class="n best">1,8 ko/s</td><td class="n">2,3 ko/s</td><td class="n">103 ko/s</td></tr>
+        <tr><th>Lectures de page exécutées par le serveur</th><td class="n best">aucune</td><td class="n">aucune</td><td class="n">6,7 par seconde</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p>Aucun de ces débits ne gêne une connexion ordinaire. Ce qui pèse dans l'option 2 n'est pas le réseau mais les 6,7 lectures par seconde : 7 % d'un cœur avec une table par feuille, 170 % avec la table <code>cells</code> d'aujourd'hui. Il faudrait donc regrouper les relectures, par exemple une par demi-seconde.</p>
+</section>
+
+<section>
+  <h2 id="lignes">Réactivité et nombre de lignes</h2>
+  <p><strong>Option 1.</strong> Chaque appareil fait le travail que l'application fait aujourd'hui, donc ses durées sont celles déjà mesurées. Linux, puis Chrome :</p>
+  <div class="tablecard">
+    <table>
+      <thead><tr><th>Option 1 · mesuré dans l'application</th><th class="n">10 000 lignes</th><th class="n">50 000 lignes</th><th class="n">100 000 lignes</th></tr></thead>
+      <tbody>
+        <tr><th>Fichier à télécharger la première fois</th><td class="n">0,5 à 0,8 Mo</td><td class="n">2,4 à 4,2 Mo</td><td class="n">4,9 à 8,4 Mo</td></tr>
+        <tr><th>L'enregistrer sur l'appareil</th><td class="n">1,2 s · 1,9 s</td><td class="n">5,0 s · 11 s</td><td class="n">12 s · 24 s</td></tr>
+        <tr><th>Rouvrir la feuille</th><td class="n">0,8 s · 3,3 s</td><td class="n">3,9 s · 8,4 s</td><td class="n">7,3 s · 15 s</td></tr>
+        <tr><th>Saisir une valeur</th><td class="n">0,11 s · 0,43 s</td><td class="n">0,16 s · 0,26 s</td><td class="n">0,25 s · 0,37 s</td></tr>
+        <tr><th>Trier par un nombre</th><td class="n">0,39 s · 0,48 s</td><td class="n">1,6 s · 1,6 s</td><td class="n">1,4 s · 0,6 s</td></tr>
+        <tr><th>Supprimer une colonne</th><td class="n">1,0 s · 1,6 s</td><td class="n">3,8 s · 14 s</td><td class="n">7,1 s · 20 s</td></tr>
+        <tr><th>Changer le type d'une colonne</th><td class="n">0,9 s · 1,9 s</td><td class="n">4,7 s · 11 s</td><td class="n">9,3 s · 22 s</td></tr>
+        <tr><th>Verdict</th><td class="verdict best">À l'aise</td><td class="verdict">Possible dans l'application, pénible dans Chrome</td><td class="verdict">À la limite</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p class="note">Rapport avant/après de la branche de la PR #9. Les deux dernières lignes datent d'avant le dernier commit, qui annonce 1,9 s et 3,8 s sous Linux à 100 000 lignes. Une opération lourde lancée par une personne s'exécute sur l'appareil de chacune : supprimer une colonne occupe la base de chaque navigateur connecté pendant ces durées.</p>
+
+  <p><strong>Option 2.</strong> L'écran ne fait plus que demander des pages. Ce que la base met à répondre, avec une table par feuille :</p>
+  <div class="tablecard">
+    <table>
+      <thead><tr><th>Option 2 · mesuré dans SQLite seul</th><th class="n">10 000</th><th class="n">50 000</th><th class="n">100 000</th><th class="n">1 000 000</th></tr></thead>
+      <tbody>
+        <tr><th>Fichier de la base</th><td class="n">2,8 Mo</td><td class="n">14 Mo</td><td class="n">28,5 Mo</td><td class="n">288 Mo</td></tr>
+        <tr><th>Page de 200 lignes</th><td class="n">0,3 ms</td><td class="n">0,6 ms</td><td class="n">0,9 ms</td><td class="n">8,5 ms</td></tr>
+        <tr><th>Page triée par un nombre, sans index</th><td class="n">3,0 ms</td><td class="n">7,2 ms</td><td class="n">11 ms</td><td class="n">78 ms</td></tr>
+        <tr><th>Page filtrée et triée</th><td class="n">2,2 ms</td><td class="n">6,4 ms</td><td class="n">10 ms</td><td class="n">79 ms</td></tr>
+        <tr><th>Somme d'une colonne</th><td class="n">0,6 ms</td><td class="n">3,0 ms</td><td class="n">5,9 ms</td><td class="n">63 ms</td></tr>
+        <tr><th>Somme par catégorie</th><td class="n">1,7 ms</td><td class="n">9,2 ms</td><td class="n">23 ms</td><td class="n">272 ms</td></tr>
+        <tr><th>Écrire une case</th><td class="n">0,2 ms</td><td class="n">0,2 ms</td><td class="n">0,2 ms</td><td class="n">0,2 ms</td></tr>
+        <tr><th>Supprimer une colonne</th><td class="n">14 ms</td><td class="n">48 ms</td><td class="n">91 ms</td><td class="n">0,96 s</td></tr>
+        <tr><th>Verdict</th><td class="verdict best">À l'aise</td><td class="verdict best">À l'aise</td><td class="verdict best">À l'aise</td><td class="verdict">Tient côté base</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p class="note">À ces durées s'ajoutent l'aller-retour réseau de chaque geste et l'affichage, que je n'ai pas mesurés. Les requêtes mesurées sont simples : le tri des textes selon les règles du français, le tri sur une colonne Formule et les fonctions Dart appelées par SQLite coûteront plus.</p>
+
+  <p><strong>Et le nombre de colonnes.</strong> Vous avez demandé « colonnes » avec des tailles de 10 000 à 100 000 : j'ai compris « lignes ». Pour les colonnes, une table par feuille est plafonnée à <strong>2 000 colonnes par feuille</strong>, limite par défaut de SQLite, réglable à la compilation jusqu'à 32 767. Les autres représentations n'ont pas de plafond. Rien n'a été mesuré au-delà de 13 colonnes.</p>
+</section>
+
+<section>
+  <h2>Pression sur le serveur</h2>
+  <div class="tablecard">
+    <table>
+      <thead><tr><th></th><th>Option 1 · copie locale</th><th>Option 2 · serveur seul</th></tr></thead>
+      <tbody>
+        <tr><th>Par action</th><td>Donner un numéro, ranger 264 octets, rediffuser.</td><td>Lire la saisie, appliquer les règles, écrire en base, vérifier les contraintes, annoncer.</td></tr>
+        <tr><th>Par lecture</th><td>Rien : chacun lit sa copie.</td><td>Une requête par écran défilé, par tri, par filtre et par relecture, pour chaque utilisateur.</td></tr>
+        <tr><th>Disque, classeur de 100 000 lignes</th><td>5 à 8 Mo de copie de départ, plus 264 octets par action.</td><td>28,5 Mo avec une table par feuille, 253 Mo avec la table <code>cells</code> d'aujourd'hui.</td></tr>
+        <tr><th>Mémoire</th><td>Une connexion par utilisateur.</td><td>Une connexion par utilisateur, plus la base de chaque classeur ouvert et son cache.</td></tr>
+        <tr><th>Écriture longue</th><td>Elle occupe chaque appareil, pas le serveur.</td><td>La file du classeur fait attendre toutes les autres écritures.</td></tr>
+        <tr><th>Panne du serveur</th><td>Chacun continue sur sa copie.</td><td>Plus personne ne peut lire ni écrire.</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p>L'option 1 a pourtant besoin d'une copie de départ à jour pour chaque nouvel arrivant, sinon il rejouerait toutes les actions depuis l'origine. Soit une application la dépose de temps en temps, soit le serveur fait tourner le moteur en tâche de fond pour la produire. Dans le second cas il lit le classeur, sans que personne n'attende sa réponse.</p>
+</section>
+
+<section>
+  <h2 id="difficulte">Difficulté : ce qu'il faut écrire</h2>
+  <div class="tablecard">
+    <table>
+      <thead><tr><th></th><th>À faire</th><th>Ce qui existe déjà</th></tr></thead>
+      <tbody>
+        <tr><th>Commun aux deux</th><td>Transformer en messages la cinquantaine d'actions d'écriture. Faire choisir les identifiants des nouvelles lignes, colonnes et feuilles par l'auteur de l'action, et non par le stockage. Un serveur avec des comptes, une connexion ouverte par utilisateur et un numéro d'ordre par classeur.</td><td>Toute écriture passe déjà par <code>WorkbookService</code>, sous forme d'actions : <code>enterText</code>, <code>moveRows</code>, <code>deleteRows</code>… Aucune ne lit l'horloge.</td></tr>
+        <tr><th>Option 1 en plus</th><td>Appliquer les actions des autres dans l'ordre du serveur. Afficher sa propre action tout de suite, puis la défaire et la rejouer si une autre est passée avant. Rattraper après une coupure. Fournir la copie de départ. Détecter une copie qui a divergé. Imposer la même version du moteur à tous. Annuler ses propres actions seulement.</td><td>Le journal d'actions inverses de l'annulation (<code>UndoHistory</code>) sait déjà défaire une action. L'interface, les formules, le stockage et leurs tests restent tels quels.</td></tr>
+        <tr><th>Option 2 en plus</th><td>Réécrire le stockage, avec des tables créées à la volée que Drift ne sait pas décrire. Traduire en SQL le moteur de formules, environ 6 000 lignes. Compiler notre propre worker pour appeler des fonctions Dart depuis SQLite dans Chrome. Refaire en requêtes le tri, les filtres, les groupes, le kanban, le calendrier, la chronologie, les calculs et les contraintes. Refaire la grille par pages, avec la sélection et la copie de colonnes entières sans les données. Migrer les classeurs et le format de fichier.</td><td>Le découpage en paquets et les lectures partielles de la PR #9. Les suites de tests (512, 98 et 1 330) sont en grande partie à refaire.</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p>Risques propres à chacune :</p>
+  <ul>
+    <li><strong>Option 1.</strong> La même action doit donner exactement le même classeur dans l'application Linux et dans Chrome, où les nombres de Dart ne se comportent pas toujours de la même façon. Et chaque utilisateur détient tout le classeur : on ne peut pas lui cacher une feuille ou une colonne.</li>
+    <li><strong>Option 2.</strong> Tout arrive d'un coup : rien ne marche tant que le stockage, les formules et l'interface ne sont pas tous passés. Et chaque geste dépend du réseau.</li>
+  </ul>
+</section>
+
+<section>
+  <h2 id="base">Les représentations de la base</h2>
+  <p>Même feuille de 100 000 lignes et 1,07 million de cases, rangée de quatre façons. Le meilleur résultat de chaque ligne est en bleu.</p>
+  <div class="tablecard">
+    <table>
+      <thead><tr><th>100 000 lignes · SQLite seul</th><th class="n">Une ligne par case<br><span class="minor">aujourd'hui</span></th><th class="n">Une ligne par case<br><span class="minor">sans rowid</span></th><th class="n">Un JSON<br><span class="minor">par ligne</span></th><th class="n">Une table<br><span class="minor">par feuille</span></th></tr></thead>
+      <tbody>
+        <tr><th>Taille du fichier</th><td class="n">253 Mo</td><td class="n">167 Mo</td><td class="n">113 Mo</td><td class="n best">28,5 Mo</td></tr>
+        <tr><th>Écrire toute la feuille</th><td class="n">2,5 s</td><td class="n">2,5 s</td><td class="n">0,47 s</td><td class="n best">0,30 s</td></tr>
+        <tr><th>Lire toute la feuille</th><td class="n">0,94 s</td><td class="n">0,81 s</td><td class="n best">0,07 s</td><td class="n">0,15 s</td></tr>
+        <tr><th>Lire une page de 200 lignes</th><td class="n">3,0 ms</td><td class="n">2,7 ms</td><td class="n">1,6 ms</td><td class="n best">0,9 ms</td></tr>
+        <tr><th>Page triée par un nombre</th><td class="n">254 ms</td><td class="n">228 ms</td><td class="n">127 ms</td><td class="n best">11 ms</td></tr>
+        <tr><th>Page filtrée et triée</th><td class="n">267 ms</td><td class="n">216 ms</td><td class="n">129 ms</td><td class="n best">10 ms</td></tr>
+        <tr><th>Somme d'une colonne</th><td class="n">74 ms</td><td class="n">76 ms</td><td class="n">121 ms</td><td class="n best">5,9 ms</td></tr>
+        <tr><th>Somme par catégorie</th><td class="n">321 ms</td><td class="n">144 ms</td><td class="n">374 ms</td><td class="n best">23 ms</td></tr>
+        <tr><th>Écrire une case</th><td class="n">0,2 ms</td><td class="n">0,2 ms</td><td class="n">0,2 ms</td><td class="n">0,2 ms</td></tr>
+        <tr><th>Changer le type d'une colonne</th><td class="n">1,0 s</td><td class="n">1,6 s</td><td class="n">0,72 s</td><td class="n best">0,10 s</td></tr>
+        <tr><th>Supprimer une colonne</th><td class="n">1,6 s</td><td class="n">1,3 s</td><td class="n">0,66 s</td><td class="n best">0,09 s</td></tr>
+        <tr><th>Page triée, avec un index</th><td class="n">1,8 ms</td><td class="n">1,9 ms</td><td class="n best">0,1 ms</td><td class="n">0,4 ms</td></tr>
+        <tr><th>Poids de cet index</th><td class="n">66 Mo<br><span class="minor">toutes les colonnes</span></td><td class="n">103 Mo<br><span class="minor">toutes les colonnes</span></td><td class="n">1,7 Mo<br><span class="minor">par colonne triée</span></td><td class="n">1,7 Mo<br><span class="minor">par colonne triée</span></td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="tablecard">
+    <table>
+      <thead><tr><th>Représentation</th><th>Ce qu'elle apporte</th><th>Ce qu'elle coûte</th><th>Va avec</th></tr></thead>
+      <tbody>
+        <tr><th>Une ligne par case</th><td>Rien à migrer. Ajouter une colonne ne touche pas au schéma. Aucune limite de colonnes. Une version ou un auteur par case se range naturellement.</td><td>La plus lourde : chaque case porte 72 octets d'identifiants, rangés deux fois. Calculer en SQL demande une jointure par colonne.</td><td>Ni l'une ni l'autre à grande taille.</td></tr>
+        <tr><th>La même, sans rowid</th><td>Un tiers de fichier en moins, pour deux lignes de code et une migration.</td><td>Les durées ne changent presque pas.</td><td>Un palier pour l'option 1.</td></tr>
+        <tr><th>Un JSON par ligne</th><td>Charge toute la feuille 13 fois plus vite et l'écrit 5 fois plus vite. Aucune limite de colonnes.</td><td>Réécrit le JSON de la ligne à chaque case modifiée. Calculer en SQL reste 12 à 20 fois plus lent qu'avec de vraies colonnes.</td><td>L'option 1, où l'appareil charge tout.</td></tr>
+        <tr><th>Une table par feuille</th><td>Le plus petit fichier, et le seul où la base trie, filtre et additionne à pleine vitesse.</td><td>Des tables créées et modifiées à la volée, hors de ce que Drift décrit. 2 000 colonnes au plus. Les valeurs à plusieurs éléments (catégories multiples, références n – n, périodes) demandent un codage à part. Les styles de case restent dans leur table.</td><td>L'option 2, ou tout moteur qui calcule en SQL.</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p><strong>Un JSON par ligne n'est pas exclu par l'édition à plusieurs.</strong> Dans les deux options, c'est l'ordre donné par le serveur qui règle les conflits : deux personnes qui modifient deux cases de la même ligne produisent deux actions, appliquées l'une après l'autre, et aucune n'efface l'autre. Garder une ligne par case ne devient nécessaire que si les appareils s'échangent des états de cases à fusionner, ce qui n'est aucune des deux options.</p>
+  <p><strong>La représentation et l'option sont deux choix séparés.</strong> Dans l'option 1, seules les actions voyagent : chaque appareil range sa copie comme il veut, y compris avec une table par feuille.</p>
+</section>
+
+<section>
+  <h2 id="conseil">Ce que je conseille</h2>
+  <ol>
+    <li><strong>Commencer par la marche commune</strong> : les actions en messages, les identifiants choisis par l'auteur, le serveur qui numérote. Elle sert aux deux options et ne préjuge pas du choix.</li>
+    <li><strong>Prendre l'option 1 pour l'édition à plusieurs.</strong> Elle est la moins chère à construire, la plus réactive, et ne demande presque rien au réseau ni au serveur. Elle tient aujourd'hui jusqu'à 10 000 lignes à l'aise.</li>
+    <li><strong>Traiter le nombre de lignes à part</strong>, par la représentation. Si 50 000 lignes suffisent, un JSON par ligne est le plus court chemin. Si 100 000 lignes et plus sont un vrai besoin, viser la table par feuille et l'affichage par pages, d'abord sur la copie locale.</li>
+    <li><strong>Garder l'option 2 pour plus tard</strong> : une fois le moteur capable de servir des pages depuis SQLite, le faire tourner sur le serveur devient un déploiement de plus, pas une seconde refonte.</li>
+  </ol>
+  <p>Ce qui ferait choisir l'option 2 d'emblée : des classeurs de 100 000 lignes à ouvrir dans un navigateur ou sur un téléphone, ou le besoin de cacher des feuilles ou des colonnes à certains utilisateurs.</p>
+</section>
+
+<section>
+  <h2>D'où viennent les chiffres</h2>
+  <ul>
+    <li><strong>Durées de l'application</strong> : rapport avant/après du 10 décembre sur la branche de la PR #9, en mode profile, sous Linux et dans Chrome.</li>
+    <li><strong>Représentations de la base</strong> : mesurées pour ce comparatif avec SQLite 3.54 natif sur un Mac, piloté en Python, sur des données calquées sur le grand classeur de test (12 colonnes rangées, identifiants de 36 caractères). Médiane de 5 passes, cache chaud, cache SQLite par défaut. Les tailles retrouvent celles de l'autre session : 253, 167 et 113 Mo. Ce sont des durées de base seule, sans Dart, sans Drift et sans Chrome.</li>
+    <li><strong>Taille du classeur à télécharger</strong> : 4,9 Mo pour le fichier produit par <code>large_workbook.dart</code> à 100 000 lignes, dont les identifiants sont courts ; 8,4 Mo avec les identifiants de 36 caractères d'un vrai classeur.</li>
+    <li><strong>Non mesuré</strong> : le temps d'un aller-retour réseau, la mémoire d'un téléphone, le tri de textes en français et les formules en SQL, une feuille de plus de 13 colonnes.</li>
+  </ul>
+</section>
+
+</main>
+</body>
+</html>
