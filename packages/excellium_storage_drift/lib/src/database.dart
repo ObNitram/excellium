@@ -70,66 +70,6 @@ class ColumnRecords extends Table {
   Set<Column<Object>> get primaryKey => {id};
 }
 
-@DataClassName('RowRecord')
-@TableIndex(name: 'rows_by_sheet', columns: {#sheetId, #position})
-class RowRecords extends Table {
-  @override
-  String get tableName => 'rows';
-
-  TextColumn get id => text()();
-  TextColumn get sheetId =>
-      text().references(SheetRecords, #id, onDelete: KeyAction.cascade)();
-  IntColumn get position => integer()();
-
-  /// `null` means the default height.
-  RealColumn get height => real().nullable()();
-
-  @override
-  Set<Column<Object>> get primaryKey => {id};
-}
-
-@DataClassName('CellRecord')
-class CellRecords extends Table {
-  @override
-  String get tableName => 'cells';
-
-  TextColumn get rowId =>
-      text().references(RowRecords, #id, onDelete: KeyAction.cascade)();
-  TextColumn get columnId =>
-      text().references(ColumnRecords, #id, onDelete: KeyAction.cascade)();
-
-  /// In JSON (see `cell_codec.dart`).
-  TextColumn get value => text()();
-
-  @override
-  Set<Column<Object>> get primaryKey => {rowId, columnId};
-
-  /// Stored by its key: otherwise SQLite adds an index of the key, a second
-  /// copy of both identifiers of every cell, nearly as large as the table.
-  @override
-  bool get withoutRowId => true;
-}
-
-/// Kept apart from the values: an empty cell may have a style.
-@DataClassName('CellStyleRecord')
-class CellStyleRecords extends Table {
-  @override
-  String get tableName => 'cell_styles';
-
-  TextColumn get rowId =>
-      text().references(RowRecords, #id, onDelete: KeyAction.cascade)();
-  TextColumn get columnId =>
-      text().references(ColumnRecords, #id, onDelete: KeyAction.cascade)();
-  TextColumn get style => text()();
-
-  @override
-  Set<Column<Object>> get primaryKey => {rowId, columnId};
-
-  /// Stored by its key, as [CellRecords].
-  @override
-  bool get withoutRowId => true;
-}
-
 @DataClassName('ViewRecord')
 class ViewRecords extends Table {
   @override
@@ -196,9 +136,6 @@ class AssistantChoiceRecords extends Table {
   tables: [
     SheetRecords,
     ColumnRecords,
-    RowRecords,
-    CellRecords,
-    CellStyleRecords,
     ViewRecords,
     AssistantConversationRecords,
     AssistantChoiceRecords,
@@ -238,8 +175,12 @@ class ExcelliumDatabase extends _$ExcelliumDatabase {
   ///
   /// Version 13: the cells and their styles are stored by their key, without
   /// a separate index of it.
+  ///
+  /// Version 14: each sheet has its table, with a column per column of the
+  /// sheet (see `sheet_tables.dart`), in place of the `rows`, `cells` and
+  /// `cell_styles` tables.
   @override
-  int get schemaVersion => 13;
+  int get schemaVersion => 14;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -257,8 +198,14 @@ class ExcelliumDatabase extends _$ExcelliumDatabase {
       if (from < 2) {
         await m.addColumn(columnRecords, columnRecords.style);
         await m.addColumn(columnRecords, columnRecords.options);
-        await m.addColumn(rowRecords, rowRecords.height);
-        await m.createTable(cellStyleRecords);
+        // In SQL: Drift no longer describes these tables, gone in version 14.
+        await customStatement('ALTER TABLE "rows" ADD COLUMN height REAL');
+        await customStatement(
+          'CREATE TABLE cell_styles (row_id TEXT NOT NULL '
+          'REFERENCES "rows" (id) ON DELETE CASCADE, column_id TEXT NOT NULL '
+          'REFERENCES "columns" (id) ON DELETE CASCADE, style TEXT NOT NULL, '
+          'PRIMARY KEY (row_id, column_id))',
+        );
         await m.createTable(viewRecords);
       }
       if (from < 3) {
@@ -301,12 +248,13 @@ class ExcelliumDatabase extends _$ExcelliumDatabase {
       if (from < 12) {
         await _giveCategoriesTheirNameAsIdentifier();
       }
-      // SQLite cannot change how a table is stored: Drift copies each one into
-      // a new table. The space of the old one is reused by later writes rather
-      // than given back.
-      if (from < 13) {
-        await m.alterTable(TableMigration(cellRecords));
-        await m.alterTable(TableMigration(cellStyleRecords));
+      // Version 13 changed how the cells and their styles were stored, in
+      // tables that version 14 replaces: nothing is left to do for it.
+      //
+      // The space of the tables dropped is reused by later writes rather than
+      // given back.
+      if (from < 14) {
+        await _moveCellsIntoOneTablePerSheet();
       }
     },
     beforeOpen: (details) async {
@@ -377,6 +325,211 @@ class ExcelliumDatabase extends _$ExcelliumDatabase {
       ]);
     }
   }
+
+  /// Until version 13, the `rows`, `cells` and `cell_styles` tables held the
+  /// rows and the cells of every sheet. Each sheet gets its table, a value
+  /// taking the form that fits the type of its column, and going among the
+  /// stray cells of its row otherwise. Written with the names and the forms of
+  /// version 14: a migration must not follow the later changes of the schema.
+  Future<void> _moveCellsIntoOneTablePerSheet() async {
+    final columnsBySheet = <String, List<({String id, String storage})>>{
+      for (final sheet in await customSelect('SELECT id FROM sheets').get())
+        sheet.read<String>('id'): [],
+    };
+    final columns = await customSelect(
+      'SELECT id, sheet_id, type, reference FROM "columns" ORDER BY position',
+    ).get();
+    for (final column in columns) {
+      columnsBySheet[column.read<String>('sheet_id')]?.add((
+        id: column.read<String>('id'),
+        storage: _storageInVersion14(
+          column.read<String>('type'),
+          column.readNullable<String>('reference'),
+        ),
+      ));
+    }
+    for (final MapEntry(key: sheetId, value: columns)
+        in columnsBySheet.entries) {
+      await _createTableOfSheetInVersion14(sheetId, columns);
+      final sqlColumns = <String>[];
+      final sqlValues = <String>[];
+      for (final (:id, :storage) in columns) {
+        final values = _cellValuesInVersion14(storage);
+        for (final (index, value) in values.indexed) {
+          sqlColumns.add(
+            _quoted(_sqlColumnNamesInVersion14(id, storage)[index]),
+          );
+          sqlValues.add(
+            '(SELECT $value FROM cells c WHERE c.row_id = r.id '
+            'AND c.column_id = ${_sqlText(id)} '
+            'AND ${_cellFitsInVersion14(storage)})',
+          );
+        }
+      }
+      final fitsItsColumn = columns.isEmpty
+          ? '0'
+          : 'CASE c.column_id ${[for (final (:id, :storage) in columns) 'WHEN ${_sqlText(id)} THEN ${_cellFitsInVersion14(storage)}'].join(' ')} ELSE 0 END';
+      await customStatement(
+        'INSERT INTO ${_quoted('sheet_$sheetId')} '
+        '(id, position, height, styles, stray_cells'
+        '${[for (final column in sqlColumns) ', $column'].join()}) '
+        'SELECT r.id, r.position, r.height, '
+        '(SELECT nullif(json_group_object(s.column_id, json(s.style)), '
+        "'{}') FROM cell_styles s WHERE s.row_id = r.id "
+        'AND json_valid(s.style)), '
+        '(SELECT nullif(json_group_object(c.column_id, json(c.value)), '
+        "'{}') FROM cells c WHERE c.row_id = r.id "
+        'AND json_valid(c.value) AND NOT ($fitsItsColumn))'
+        '${[for (final value in sqlValues) ', $value'].join()} '
+        'FROM "rows" r WHERE r.sheet_id = ?',
+        [sheetId],
+      );
+      for (final (:id, :storage) in columns) {
+        if (storage != 'manyReferences') continue;
+        await customStatement(
+          'INSERT OR IGNORE INTO ${_quoted('link_$id')} (row_id, target_id) '
+          'SELECT c.row_id, j.value FROM cells c '
+          'JOIN "rows" r ON r.id = c.row_id, '
+          "json_each(CASE WHEN ${_cellFitsInVersion14(storage)} "
+          r"THEN c.value END, '$.v') j "
+          "WHERE c.column_id = ? AND r.sheet_id = ? AND j.type = 'text'",
+          [id, sheetId],
+        );
+      }
+    }
+    await customStatement('DROP TABLE cell_styles');
+    await customStatement('DROP TABLE cells');
+    await customStatement('DROP TABLE "rows"');
+  }
+
+  Future<void> _createTableOfSheetInVersion14(
+    String sheetId,
+    List<({String id, String storage})> columns,
+  ) async {
+    final table = _quoted('sheet_$sheetId');
+    await customStatement(
+      'CREATE TABLE $table (id TEXT NOT NULL PRIMARY KEY, '
+      'position INTEGER NOT NULL, height REAL, styles TEXT, stray_cells TEXT'
+      '${[for (final (:id, :storage) in columns)
+        for (final name in _sqlColumnNamesInVersion14(id, storage)) ', ${_quoted(name)}'].join()})',
+    );
+    await customStatement(
+      'CREATE INDEX ${_quoted('sheet_${sheetId}_position')} '
+      'ON $table (position)',
+    );
+    for (final (:id, :storage) in columns) {
+      if (storage == 'oneReference') {
+        await customStatement(
+          'CREATE INDEX ${_quoted('c_${id}_index')} '
+          'ON $table (${_quoted('c_$id')})',
+        );
+      } else if (storage == 'manyReferences') {
+        final links = _quoted('link_$id');
+        await customStatement(
+          'CREATE TABLE $links (row_id TEXT NOT NULL, target_id TEXT NOT NULL, '
+          'PRIMARY KEY (row_id, target_id)) WITHOUT ROWID',
+        );
+        await customStatement(
+          'CREATE INDEX ${_quoted('link_${id}_target')} ON $links (target_id)',
+        );
+      }
+    }
+  }
+
+  /// An unknown type, written by a newer version, is read as Text.
+  static String _storageInVersion14(String type, String? reference) =>
+      switch (type) {
+        'number' || 'percent' || 'quantity' => 'number',
+        'date' ||
+        'event' ||
+        'duration' ||
+        'boolean' ||
+        'singleCategory' ||
+        'multiCategory' ||
+        'formula' => type,
+        'reference' =>
+          _referenceCardinalityInVersion14(reference) == 'many'
+              ? 'manyReferences'
+              : 'oneReference',
+        _ => 'text',
+      };
+
+  static String? _referenceCardinalityInVersion14(String? reference) {
+    if (reference == null) return null;
+    try {
+      return switch (jsonDecode(reference)) {
+        {'cardinality': final String cardinality} => cardinality,
+        _ => null,
+      };
+    } on FormatException {
+      return null;
+    }
+  }
+
+  static List<String> _sqlColumnNamesInVersion14(String id, String storage) =>
+      switch (storage) {
+        'event' => ['c_${id}_start', 'c_${id}_end'],
+        'manyReferences' || 'formula' => const [],
+        _ => ['c_$id'],
+      };
+
+  /// True when the cell `c` of the `cells` table, its value encoded by
+  /// `cell_codec.dart`, fits a column of [storage] in version 14.
+  static String _cellFitsInVersion14(String storage) {
+    String tagged(String tag, String condition) =>
+        "CASE WHEN json_valid(c.value) THEN json_extract(c.value, '\$.t') = "
+        "'$tag' AND $condition ELSE 0 END";
+    const valueType = r"json_type(c.value, '$.v')";
+    const holdsAText =
+        "$valueType = 'array' AND EXISTS (SELECT 1 FROM "
+        r"json_each(c.value, '$.v') WHERE type = 'text')";
+    const holdsOneText =
+        "$valueType = 'array' AND json_array_length(c.value, '\$.v') = 1 "
+        r"AND json_type(c.value, '$.v[0]') = 'text'";
+    return switch (storage) {
+      'text' => tagged('text', "$valueType = 'text'"),
+      'number' => tagged('number', "$valueType IN ('integer', 'real')"),
+      'date' => tagged('date', "$valueType = 'text'"),
+      'event' => tagged(
+        'event',
+        "$valueType = 'text' AND instr(json_extract(c.value, '\$.v'), '/') > 0",
+      ),
+      'duration' => tagged('duration', "$valueType = 'integer'"),
+      'boolean' => tagged('bool', "$valueType IN ('true', 'false')"),
+      'singleCategory' => tagged('category', holdsOneText),
+      'multiCategory' => tagged('category', holdsAText),
+      'oneReference' => tagged('reference', holdsOneText),
+      'manyReferences' => tagged('reference', holdsAText),
+      _ => '0',
+    };
+  }
+
+  /// What the columns of [storage] hold in version 14, read from the cell `c`
+  /// of the `cells` table, which fits them.
+  static List<String> _cellValuesInVersion14(String storage) {
+    const value = r"json_extract(c.value, '$.v')";
+    return switch (storage) {
+      'number' => ['CAST($value AS REAL)'],
+      'text' || 'date' || 'duration' || 'boolean' => [value],
+      'event' => [
+        "substr($value, 1, instr($value, '/') - 1)",
+        "substr($value, instr($value, '/') + 1)",
+      ],
+      'singleCategory' ||
+      'oneReference' => [r"json_extract(c.value, '$.v[0]')"],
+      'multiCategory' => [
+        '(SELECT json_group_array(value) FROM (SELECT DISTINCT value '
+            r"FROM json_each(c.value, '$.v') WHERE type = 'text' "
+            'ORDER BY value))',
+      ],
+      _ => const [],
+    };
+  }
+
+  static String _quoted(String identifier) =>
+      '"${identifier.replaceAll('"', '""')}"';
+
+  static String _sqlText(String text) => "'${text.replaceAll("'", "''")}'";
 
   /// `null` when [options] are not a list of names: nothing to migrate from.
   static List<String>? _categoryNamesUntilVersion11(String? options) {
