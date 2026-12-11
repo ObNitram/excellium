@@ -1622,7 +1622,7 @@ void runStoreContractTests(
         expect(shape(reopened), shape(file));
         expect(reopened, isNot(file));
         expect(reopened, contains('"Suivi"'));
-        expect(reopened, contains('"default": true'));
+        expect(reopened, contains('"default":true'));
 
         // Undoing gives the previous workbook back.
         await otherService.undo();

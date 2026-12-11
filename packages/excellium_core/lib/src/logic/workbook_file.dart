@@ -97,13 +97,13 @@ WorkbookContent decodeWorkbookFile(List<int> bytes) {
 bool _startsWithGzipMagicNumber(List<int> bytes) =>
     bytes.length >= 2 && bytes[0] == 0x1f && bytes[1] == 0x8b;
 
-/// The JSON inside the file, before compression.
-String encodeWorkbookJson(WorkbookContent content) =>
-    const JsonEncoder.withIndent(' ').convert({
-      'format': _formatName,
-      'version': workbookFileVersion,
-      'sheets': [for (final sheet in content.sheets) _encodeSheet(sheet)],
-    });
+/// The JSON inside the file, before compression. Without indentation, which
+/// made the JSON of a large workbook far longer to read at each opening.
+String encodeWorkbookJson(WorkbookContent content) => jsonEncode({
+  'format': _formatName,
+  'version': workbookFileVersion,
+  'sheets': [for (final sheet in content.sheets) _encodeSheet(sheet)],
+});
 
 /// Throws a [WorkbookFileException] if the file is not an Excellium workbook,
 /// comes from a newer version, or does not have at least one sheet with one
