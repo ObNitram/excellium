@@ -1,6 +1,6 @@
 # Stockage : une table par feuille
 
-Statut : proposition, non implémentée (11 décembre 2026).
+Statut : niveau 1 implémenté, schéma v14 (11 décembre 2026). Niveau 2 à faire.
 
 ## Objectif
 
@@ -26,6 +26,26 @@ SQLite seul, 100 000 lignes, 1,07 million de cases. Source : `docs/architecture/
 | Changer le type d'une colonne | 1,6 s | 0,10 s |
 | Supprimer une colonne | 1,3 s | 0,09 s |
 
+Niveau 1, mesuré par `DriftStore` : 100 000 lignes, 12 colonnes de tous les types, base dans un fichier et un isolate comme dans l'application, SQLite 3.54.1, macOS ; moyenne de 2 passes.
+
+| Opération | v13 | v14 |
+|---|---|---|
+| Taille du fichier | 172 Mo | 43 Mo |
+| Ajouter les lignes (`addRows`) | 2,1 s | 1,1 s |
+| Lire toute la feuille (`getRows`) | 1,39 s | 0,92 s |
+| Lire 200 lignes (`getRowsById`) | 4,3 ms | 3,3 ms |
+| Lire une ligne (`getRow`) | 0,1 ms | 0,2 ms |
+| Écrire une case (`setCell`) | 0,3 ms | 0,4 ms |
+| Écrire toute une colonne (`setCellsOfColumn`) | 0,59 s | 0,28 s |
+| Changer le type d'une colonne, Texte → Nombre | 0,59 s | 0,69 s |
+| Supprimer une colonne | 0,54 s | 0,09 s |
+| Déplacer la dernière ligne en tête | 0,21 s | 0,24 s |
+| Supprimer 100 lignes | 0,14 s | 0,18 s |
+
+- Lire une ligne, écrire une case : une requête de plus, qui lit la forme des colonnes.
+- Déplacer, supprimer des lignes : la renumérotation réécrit des lignes plus larges.
+- Changer de type : la colonne est écrite deux fois, par le stockage puis par la conversion.
+
 ## Identifiants
 
 - UUID v7 (`newId()`), forme texte de 36 caractères, rangés en `TEXT`.
@@ -41,16 +61,18 @@ SQLite seul, 100 000 lignes, 1,07 million de cases. Source : `docs/architecture/
 
 ```sql
 CREATE TABLE "sheet_<feuille>" (
-  id       TEXT PRIMARY KEY,
-  position INTEGER NOT NULL,
-  height   REAL,
-  styles   TEXT,          -- JSON {colonne: style}, NULL sans style
+  id          TEXT NOT NULL PRIMARY KEY,
+  position    INTEGER NOT NULL,
+  height      REAL,
+  styles      TEXT,       -- JSON {colonne: style}, NULL sans style
+  stray_cells TEXT,       -- JSON {colonne: valeur}, valeurs hors forme
   "c_<colonne>",          -- une par colonne Excellium, sans type déclaré
   "c_<période>_start",
   "c_<période>_end",
   "c_<étiquettes>"        -- catégories multiples : tableau JSON trié
 );
 CREATE INDEX "sheet_<feuille>_position" ON "sheet_<feuille>" (position);
+CREATE INDEX "c_<référence 1–n>_index" ON "sheet_<feuille>" ("c_<référence 1–n>");
 
 CREATE TABLE "link_<colonne>" (             -- références n–n
   row_id TEXT NOT NULL, target_id TEXT NOT NULL,
@@ -64,7 +86,8 @@ CREATE INDEX "link_<colonne>_target" ON "link_<colonne>" (target_id);
 - Tables de liaison pour les seules références n–n, sans colonne d'ordre.
 - Définition des colonnes (nom, type, largeur, catégories, couleurs des pastilles, feuille cible, unité, formule, contraintes) : table `columns`, inchangée.
 - Tables créées et modifiées en SQL direct, hors description Drift.
-- Lire une feuille : une requête sur sa table (`ORDER BY position`), puis une par table de liaison (`ORDER BY row_id, target_id`).
+- Lire une feuille : une requête sur sa table (`ORDER BY position`). Les références n–n y sont lues par une sous-requête `json_group_array` sur leur table de liaison.
+- Lire des lignes de feuilles inconnues (`getRow`, `getRowsById`) : une requête, `UNION ALL` des tables des feuilles.
 
 ## Types
 
@@ -87,6 +110,19 @@ CREATE INDEX "link_<colonne>_target" ON "link_<colonne>" (target_id);
 - Case vide : `NULL`. Pour une période, les deux bornes sont à `NULL`. Pour des catégories multiples, `NULL`, jamais `[]`. Pour une référence n–n, aucune ligne de liaison.
 - Case à cocher : `NULL` (case vide) ≠ `0` (case décochée).
 - Période : l'heure se déduit de la forme du texte. Le tri textuel est correct : un jour sans heure passe avant les heures de ce jour.
+
+## Valeurs hors forme
+
+- Le contrat accepte toute valeur dans toute colonne : un nombre dans une colonne Texte, par exemple le temps d'une conversion de type.
+- Une valeur qui n'a pas la forme de sa colonne va dans `stray_cells`, encodée par `cell_codec.dart` (`{"t": …, "v": …}`) :
+  - valeur d'un autre type ;
+  - plusieurs catégories dans une colonne Catégorie simple, plusieurs lignes dans une référence 1–n ;
+  - liste vide de catégories ou de références ;
+  - valeur écrite dans une colonne Formule ;
+  - case d'une colonne d'une autre feuille.
+- Écrire une valeur dans sa forme retire son entrée de `stray_cells`, et inversement.
+- Changer de type ou de cardinalité : le stockage relit la colonne, change ses colonnes SQL, puis réécrit chaque valeur dans sa nouvelle forme ou dans `stray_cells`. Le service convertit ensuite les valeurs.
+- Une colonne SQL commune aux deux formes est gardée : Texte → Nombre n'exécute pas de `DROP COLUMN`.
 
 ## Valeurs multiples
 
@@ -157,7 +193,12 @@ Une catégorie supprimée laisse son identifiant dans les cases, où il ne compt
 | Passer de 1–n à n–n | déplacer les valeurs de la colonne vers la table de liaison |
 | Passer de n–n à 1–n | garder la première ligne affichée ; annulable ; repasser en n–n ne rend pas les autres (aujourd'hui, elles restent cachées dans la case) |
 | Déplacer des lignes | `UPDATE position` des seules lignes situées entre les places quittées et les places prises |
-| Migrer de v13 à v14 | un `INSERT … SELECT` par feuille depuis `cells` |
+| Migrer de v13 à v14 | un `INSERT … SELECT` par feuille depuis `cells`, plus un par table de liaison |
+
+Niveau 1 :
+- les changements de type et de cardinalité passent par Dart : relire la colonne, puis la réécrire ;
+- n–n vers 1–n garde les autres lignes visées dans `stray_cells`, cachées, comme avant ;
+- la place libérée par la migration est réutilisée par les écritures suivantes, pas rendue : le fichier garde sa taille jusqu'à un `VACUUM`.
 
 ## Limites
 
