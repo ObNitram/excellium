@@ -47,15 +47,10 @@ CREATE TABLE "sheet_<feuille>" (
   styles   TEXT,          -- JSON {colonne: style}, NULL sans style
   "c_<colonne>",          -- une par colonne Excellium, sans type déclaré
   "c_<période>_start",
-  "c_<période>_end"
+  "c_<période>_end",
+  "c_<étiquettes>"        -- catégories multiples : tableau JSON trié
 );
 CREATE INDEX "sheet_<feuille>_position" ON "sheet_<feuille>" (position);
-
-CREATE TABLE "multi_<colonne>" (            -- catégories multiples
-  row_id TEXT NOT NULL, category_id TEXT NOT NULL,
-  PRIMARY KEY (row_id, category_id)
-) WITHOUT ROWID;
-CREATE INDEX "multi_<colonne>_category" ON "multi_<colonne>" (category_id);
 
 CREATE TABLE "link_<colonne>" (             -- références n–n
   row_id TEXT NOT NULL, target_id TEXT NOT NULL,
@@ -66,10 +61,10 @@ CREATE INDEX "link_<colonne>_target" ON "link_<colonne>" (target_id);
 
 - Colonne SQL nommée d'après l'identifiant de la colonne : la renommer n'écrit rien.
 - Colonnes sans type déclaré (affinité BLOB, aucune conversion) : changer de type revient à un `UPDATE`.
-- Tables de liaison sans colonne d'ordre.
+- Tables de liaison pour les seules références n–n, sans colonne d'ordre.
 - Définition des colonnes (nom, type, largeur, catégories, couleurs des pastilles, feuille cible, unité, formule, contraintes) : table `columns`, inchangée.
 - Tables créées et modifiées en SQL direct, hors description Drift.
-- Lire une feuille : une requête sur sa table (`ORDER BY position`), puis une par table de liaison (`ORDER BY row_id, …`).
+- Lire une feuille : une requête sur sa table (`ORDER BY position`), puis une par table de liaison (`ORDER BY row_id, target_id`).
 
 ## Types
 
@@ -84,19 +79,19 @@ CREATE INDEX "link_<colonne>_target" ON "link_<colonne>" (target_id);
 | Durée | `INTEGER`, en microsecondes | `5400000000` pour 1 h 30 |
 | Case à cocher | `INTEGER` 0 ou 1 | `1` |
 | Catégorie simple | `TEXT` : identifiant de la catégorie | `'k3f9…'` |
-| Catégories multiples | `"multi_<colonne>"(row_id, category_id)` | une ligne par catégorie |
+| Catégories multiples | `TEXT` : tableau JSON des identifiants, trié | `'["0193a5c2-…","0193a5c9-…"]'` |
 | Référence 1–n | `TEXT` indexé : identifiant de la ligne visée | `'0193a…'` |
 | Référence n–n | `"link_<colonne>"(row_id, target_id)` | une ligne par ligne visée |
 | Formule | aucune colonne : calculée en Dart | — |
 
-- Case vide : `NULL`. Pour une période, les deux bornes sont à `NULL`. Pour une case à plusieurs valeurs, aucune ligne de liaison.
+- Case vide : `NULL`. Pour une période, les deux bornes sont à `NULL`. Pour des catégories multiples, `NULL`, jamais `[]`. Pour une référence n–n, aucune ligne de liaison.
 - Case à cocher : `NULL` (case vide) ≠ `0` (case décochée).
 - Période : l'heure se déduit de la forme du texte. Le tri textuel est correct : un jour sans heure passe avant les heures de ce jour.
 
 ## Valeurs multiples
 
 - Aucun ordre stocké. `CategoryValue` et `ReferenceValue` rangent leurs identifiants triés, sans doublon (en place depuis `0379e71`).
-- Lire dans l'ordre de la clé donne directement l'ordre du modèle.
+- Le tableau JSON est écrit trié ; une table de liaison se lit dans l'ordre de sa clé. Les deux donnent directement l'ordre du modèle.
 - L'ordre affiché est calculé à l'affichage :
   - catégories : ordre défini dans la colonne ;
   - références : ordre des lignes de la feuille visée.
@@ -106,6 +101,36 @@ CREATE INDEX "link_<colonne>_target" ON "link_<colonne>" (target_id);
   - cocher une ligne en 1–n ;
   - catégories multiples vers catégorie simple.
 - Fichier de classeur : valeurs écrites dans l'ordre affiché.
+
+### Catégories multiples : JSON dans la colonne, pas de table de liaison
+
+- Forme : tableau JSON trié dans `"c_<colonne>"`. En SQL, `json_each` le lit comme une table, avec une ligne par élément.
+- Filtrer : `WHERE EXISTS (SELECT 1 FROM json_each(t."c_<colonne>") WHERE value IN (…))`.
+- Compter par catégorie : `SELECT je.value, COUNT(*) FROM "sheet_<feuille>" t, json_each(t."c_<colonne>") je GROUP BY je.value`.
+
+Mesure : SQLite 3.54.1 seul, 100 000 lignes, de 0 à 3 catégories parmi 8 par ligne, plus une 9ᵉ sur 1 % des lignes ; médianes.
+
+| Opération | JSON dans la colonne | Table de liaison indexée |
+|---|---|---|
+| Taille du fichier | 18,2 Mo | 35,7 Mo |
+| Lire toute la feuille | 48 ms (1 requête) | 77 ms (2 requêtes) |
+| 1ʳᵉ page de 200 lignes, catégorie courante (19 %) | 0,2 ms | 0,45 à 13,6 ms, selon la requête |
+| 1ʳᵉ page de 200 lignes, catégorie rare (1 %) | 2,4 ms | 1,2 à 28 ms, selon la requête |
+| Compter les lignes d'une catégorie | 12 ms | 0,02 à 0,2 ms |
+| Compter par catégorie | 37 ms | 4,6 ms |
+
+Pourquoi le JSON :
+- deux fois plus compact, et une requête de moins pour lire la feuille ;
+- une colonne Excellium reste une colonne SQL : pas de table à créer, à supprimer ou à remplir lors d'un changement de type ;
+- seuls les comptages perdent l'index, et ils restent sous 40 ms à 100 000 lignes ;
+- une colonne a peu de catégories, donc les filtres sont peu sélectifs, et un index y aide peu ;
+- avec une table de liaison, la bonne forme de requête dépend de la rareté de la catégorie.
+
+Pourquoi garder une table de liaison pour les références n–n :
+- supprimer une ligne de la feuille visée oblige à trouver les cases qui pointent vers elle (`workbook_service.dart:495`) ;
+- les formules suivent aussi les lignes qui pointent vers une ligne ;
+- l'index sur `target_id` répond à ces deux recherches, alors qu'en JSON chacune relirait toutes les feuilles liées ;
+- les lignes visées sont nombreuses et chacune est rare : c'est le cas où un index sert.
 
 ## Intégrité
 
@@ -122,12 +147,13 @@ Une catégorie supprimée laisse son identifiant dans les cases, où il ne compt
 | Opération | SQL |
 |---|---|
 | Créer une feuille | `CREATE TABLE` |
-| Supprimer une feuille | `DROP TABLE`, avec ses tables de liaison |
-| Ajouter une colonne | `ADD COLUMN` (deux pour une période), ou `CREATE TABLE` de liaison |
-| Supprimer une colonne | `DROP COLUMN` (deux pour une période), ou `DROP TABLE` de liaison |
+| Supprimer une feuille | `DROP TABLE`, avec les tables de liaison de ses références n–n |
+| Ajouter une colonne | `ADD COLUMN` (deux pour une période), ou `CREATE TABLE` de liaison pour une référence n–n |
+| Supprimer une colonne | `DROP COLUMN` (deux pour une période), ou `DROP TABLE` de liaison pour une référence n–n |
 | Changer de type entre types à une colonne | `UPDATE` |
 | Changer de type vers ou depuis Période | ajouter ou supprimer la deuxième colonne |
-| Changer de type vers ou depuis un type à plusieurs valeurs | déplacer les valeurs entre la colonne et la table de liaison |
+| Passer de catégorie simple à catégories multiples | `UPDATE … SET "c_<colonne>" = json_array("c_<colonne>") WHERE "c_<colonne>" IS NOT NULL` |
+| Passer de catégories multiples à catégorie simple | `UPDATE` : chaque case garde la première catégorie affichée, calculée en Dart |
 | Passer de 1–n à n–n | déplacer les valeurs de la colonne vers la table de liaison |
 | Passer de n–n à 1–n | garder la première ligne affichée ; annulable ; repasser en n–n ne rend pas les autres (aujourd'hui, elles restent cachées dans la case) |
 | Déplacer des lignes | `UPDATE position` des seules lignes situées entre les places quittées et les places prises |
@@ -135,7 +161,7 @@ Une catégorie supprimée laisse son identifiant dans les cases, où il ne compt
 
 ## Limites
 
-- 2 000 colonnes SQL par table : limite par défaut de SQLite, réglable à la compilation jusqu'à 32 767. Une période compte pour 2 ; une colonne à plusieurs valeurs ou une formule, pour 0.
+- 2 000 colonnes SQL par table : limite par défaut de SQLite, réglable à la compilation jusqu'à 32 767. Une période compte pour 2 ; une référence n–n ou une formule, pour 0.
 - `DROP COLUMN` réécrit toute la table : 0,09 s à 100 000 lignes, deux fois pour une période.
 
 ## Niveau 2 : points à résoudre
@@ -147,6 +173,7 @@ Une catégorie supprimée laisse son identifiant dans les cases, où il ne compt
   - Solution envisagée : stocker une clé de tri normalisée.
 - **Tri par une case à cocher :** une case vide sur une ligne non vide se trie comme décochée.
 - **Tri par une référence n–n :** jointure sur la position des lignes de la feuille visée.
+- **Filtres et comptages sur des catégories multiples :** `json_each` sans index, qui relit toute la feuille (12 à 37 ms à 100 000 lignes).
 - **Tri par des catégories :** leur ordre est dans le JSON de la colonne. Une table `categories(column_id, id, name, position)` le rendrait accessible en SQL.
 - **Calendrier et chronologie :** chevauchement de périodes avec `start <= :fin AND end >= :debut` et un index sur `start`. Une période avec heure qui finit à 00:00 n'occupe pas le jour qui commence alors.
 - **Filtres :** une ligne entièrement vide est masquée dès qu'un filtre est actif.
