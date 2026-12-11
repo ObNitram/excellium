@@ -19,5 +19,8 @@ dependencies:
   meta: ^1.19.0
 
 dev_dependencies:
+  drift: ^2.35.4
+  excellium_storage_drift:
+    path: ../excellium_storage_drift
   lints: ^6.1.0
   test: ^1.25.0

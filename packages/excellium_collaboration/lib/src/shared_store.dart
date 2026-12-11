@@ -346,11 +346,11 @@ final class SharedStore implements ExcelliumStoreThatMayRefuse {
   }
 }
 
-/// Thrown to take back the writes of a guest's edit once they are recorded.
 final class _EditsNotWritten {
   bool someEdit = false;
 }
 
+/// Thrown to take back the writes of a guest's edit once they are recorded.
 final class _TakenBack implements Exception {
   const _TakenBack();
 }

@@ -40,11 +40,14 @@ Uri roomAddress(Uri relay, String room, {required bool asHost}) =>
 /// same place. Without any of them, `wss://`, the scheme of a relay on the
 /// internet (`relais.exemple.fr`). `null` when [typed] names no server.
 Uri? relayAddressFrom(String typed) {
-  final trimmed = typed.trim().replaceFirst(RegExp(r'/+$'), '');
-  final address = Uri.tryParse(
+  final trimmed = typed.trim();
+  final parsed = Uri.tryParse(
     trimmed.contains('://') ? trimmed : '$_usualRelayScheme://$trimmed',
   );
-  if (address == null || address.host.isEmpty) return null;
+  if (parsed == null || parsed.host.isEmpty) return null;
+  final address = parsed.replace(
+    path: parsed.path.replaceFirst(RegExp(r'/+$'), ''),
+  );
   return switch (address.scheme) {
     'ws' || 'wss' => address,
     'http' => address.replace(scheme: 'ws'),
