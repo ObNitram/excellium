@@ -232,6 +232,34 @@ void main() {
       }
     }, variant: desktop);
 
+    testWidgets('une ligne qui change de place garde la saisie en cours', (
+      tester,
+    ) async {
+      await open(tester);
+      await click(tester, cell('A2'));
+      tester.testTextInput.enterText('Export');
+      await tester.pump();
+      EditableTextState stateOf(EditableText field) =>
+          tester.state(find.byWidget(field));
+      double topOf(EditableText field) =>
+          tester.getTopLeft(find.byWidget(field)).dy;
+      final typedIn = focusedField(tester)!;
+      final stateTypedIn = stateOf(typedIn);
+      final topBefore = topOf(typedIn);
+
+      // Import CSV, the second row, goes last.
+      final [first, second, third] = await book.store.rows.getRowIds(
+        book.tasks.id,
+      );
+      await book.store.rows.reorderRows(book.tasks.id, [first, third, second]);
+      await tester.pumpAndSettle();
+
+      final field = focusedField(tester)!;
+      expect(stateOf(field), same(stateTypedIn));
+      expect(field.controller.text, 'Export');
+      expect(topOf(field), greaterThan(topBefore));
+    }, variant: desktop);
+
     testWidgets('ce qu\'on tape dans la case se voit dans la barre', (
       tester,
     ) async {

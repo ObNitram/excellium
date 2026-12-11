@@ -164,6 +164,49 @@ INSERT INTO views VALUES ('v2', 's1', 'Agenda', 1, '{"layout":"calendar","key":n
 PRAGMA user_version = 10;
 ''';
 
+/// Before categories had an identifier: cells and pill colors cite their name.
+const _schemaV11 = '''
+CREATE TABLE sheets (id TEXT NOT NULL, name TEXT NOT NULL, position INTEGER NOT NULL, PRIMARY KEY (id));
+CREATE TABLE columns (id TEXT NOT NULL, sheet_id TEXT NOT NULL REFERENCES sheets (id) ON DELETE CASCADE, name TEXT NOT NULL, type TEXT NOT NULL, position INTEGER NOT NULL, width REAL NOT NULL, reference TEXT NULL, style TEXT NULL, options TEXT NULL, formula TEXT NULL, group_calc TEXT NULL, calc_cells TEXT NULL, quantity_unit TEXT NULL, constraints TEXT NULL, pill_colors TEXT NULL, PRIMARY KEY (id));
+CREATE TABLE rows (id TEXT NOT NULL, sheet_id TEXT NOT NULL REFERENCES sheets (id) ON DELETE CASCADE, position INTEGER NOT NULL, height REAL NULL, PRIMARY KEY (id));
+CREATE INDEX rows_by_sheet ON rows (sheet_id, position);
+CREATE TABLE cells (row_id TEXT NOT NULL REFERENCES rows (id) ON DELETE CASCADE, column_id TEXT NOT NULL REFERENCES columns (id) ON DELETE CASCADE, value TEXT NOT NULL, PRIMARY KEY (row_id, column_id));
+CREATE TABLE cell_styles (row_id TEXT NOT NULL REFERENCES rows (id) ON DELETE CASCADE, column_id TEXT NOT NULL REFERENCES columns (id) ON DELETE CASCADE, style TEXT NOT NULL, PRIMARY KEY (row_id, column_id));
+CREATE TABLE views (id TEXT NOT NULL, sheet_id TEXT NOT NULL REFERENCES sheets (id) ON DELETE CASCADE, name TEXT NOT NULL, position INTEGER NOT NULL, spec TEXT NOT NULL, is_default INTEGER NOT NULL DEFAULT 0 CHECK (is_default IN (0, 1)), PRIMARY KEY (id));
+CREATE TABLE assistant_conversations (id TEXT NOT NULL, title TEXT NOT NULL, last_message_at INTEGER NOT NULL, model_id TEXT NOT NULL, transcript TEXT NOT NULL, model_memory TEXT NOT NULL, PRIMARY KEY (id));
+CREATE TABLE assistant_choice (id INTEGER NOT NULL, model_id TEXT NOT NULL, effort TEXT NULL, PRIMARY KEY (id));
+INSERT INTO sheets VALUES ('s1', 'Tâches', 0);
+INSERT INTO columns VALUES ('c1', 's1', 'Statut', 'singleCategory', 0, 150.0, NULL, NULL, '["À faire","Terminé"]', NULL, NULL, NULL, NULL, NULL, '{"Terminé":4291422927}');
+INSERT INTO columns VALUES ('c2', 's1', 'Note', 'text', 1, 150.0, NULL, NULL, 'pas du JSON', NULL, NULL, NULL, NULL, NULL, NULL);
+INSERT INTO rows VALUES ('r1', 's1', 0, NULL);
+INSERT INTO cells VALUES ('r1', 'c1', '{"t":"category","v":["Terminé"]}');
+PRAGMA user_version = 11;
+''';
+
+/// Before the cells and their styles were stored by their key: SQLite kept an
+/// index of it beside each table.
+const _schemaV12 = '''
+CREATE TABLE sheets (id TEXT NOT NULL, name TEXT NOT NULL, position INTEGER NOT NULL, PRIMARY KEY (id));
+CREATE TABLE columns (id TEXT NOT NULL, sheet_id TEXT NOT NULL REFERENCES sheets (id) ON DELETE CASCADE, name TEXT NOT NULL, type TEXT NOT NULL, position INTEGER NOT NULL, width REAL NOT NULL, reference TEXT NULL, style TEXT NULL, options TEXT NULL, formula TEXT NULL, group_calc TEXT NULL, calc_cells TEXT NULL, quantity_unit TEXT NULL, constraints TEXT NULL, pill_colors TEXT NULL, PRIMARY KEY (id));
+CREATE TABLE rows (id TEXT NOT NULL, sheet_id TEXT NOT NULL REFERENCES sheets (id) ON DELETE CASCADE, position INTEGER NOT NULL, height REAL NULL, PRIMARY KEY (id));
+CREATE INDEX rows_by_sheet ON rows (sheet_id, position);
+CREATE TABLE cells (row_id TEXT NOT NULL REFERENCES rows (id) ON DELETE CASCADE, column_id TEXT NOT NULL REFERENCES columns (id) ON DELETE CASCADE, value TEXT NOT NULL, PRIMARY KEY (row_id, column_id));
+CREATE TABLE cell_styles (row_id TEXT NOT NULL REFERENCES rows (id) ON DELETE CASCADE, column_id TEXT NOT NULL REFERENCES columns (id) ON DELETE CASCADE, style TEXT NOT NULL, PRIMARY KEY (row_id, column_id));
+CREATE TABLE views (id TEXT NOT NULL, sheet_id TEXT NOT NULL REFERENCES sheets (id) ON DELETE CASCADE, name TEXT NOT NULL, position INTEGER NOT NULL, spec TEXT NOT NULL, is_default INTEGER NOT NULL DEFAULT 0 CHECK (is_default IN (0, 1)), PRIMARY KEY (id));
+CREATE TABLE assistant_conversations (id TEXT NOT NULL, title TEXT NOT NULL, last_message_at INTEGER NOT NULL, model_id TEXT NOT NULL, transcript TEXT NOT NULL, model_memory TEXT NOT NULL, PRIMARY KEY (id));
+CREATE TABLE assistant_choice (id INTEGER NOT NULL, model_id TEXT NOT NULL, effort TEXT NULL, PRIMARY KEY (id));
+INSERT INTO sheets VALUES ('s1', 'Tâches', 0);
+INSERT INTO columns VALUES ('c1', 's1', 'Tâche', 'text', 0, 150.0, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL);
+INSERT INTO columns VALUES ('c2', 's1', 'Statut', 'singleCategory', 1, 150.0, NULL, NULL, '[{"id":"a1","name":"À faire"}]', NULL, NULL, NULL, NULL, NULL, NULL);
+INSERT INTO rows VALUES ('r1', 's1', 0, 44.0);
+INSERT INTO rows VALUES ('r2', 's1', 1, NULL);
+INSERT INTO cells VALUES ('r1', 'c1', '{"t":"text","v":"Maquette"}');
+INSERT INTO cells VALUES ('r1', 'c2', '{"t":"category","v":["a1"]}');
+INSERT INTO cells VALUES ('r2', 'c1', '{"t":"text","v":"Recette"}');
+INSERT INTO cell_styles VALUES ('r2', 'c1', '{"bold":true}');
+PRAGMA user_version = 12;
+''';
+
 /// A version 8 database that a version 7 build opened: Drift lowered its
 /// version without removing the index.
 const _schemaV8LoweredTo7 =
@@ -263,6 +306,82 @@ void main() {
     await store.views.setDefaultView(sheet.id, views.last.id);
     views = await store.views.getViews(sheet.id);
     expect(views.map((view) => view.isDefault), [false, true]);
+    expect(raw.select('PRAGMA user_version').single.values.single, 13);
+  });
+
+  test('une base en version 12 range les cases et leurs styles par leur clé, '
+      'sans perdre de données', () async {
+    final raw = sqlite3.openInMemory()..execute(_schemaV12);
+    final store = DriftStore(NativeDatabase.opened(raw));
+    addTearDown(store.close);
+
+    final sheet = (await store.sheets.getSheets()).single;
+    final [title, status] = await store.columns.getColumns(sheet.id);
+    final rows = await store.rows.getRows(sheet.id);
+    expect(rows.map((row) => row.height), [44, null]);
+    expect(rows[0].cells, {
+      title.id: const TextValue('Maquette'),
+      status.id: CategoryValue.single('a1'),
+    });
+    expect(rows[1].cells, {title.id: const TextValue('Recette')});
+    expect(rows[1].styles, {title.id: const CellStyle(bold: true)});
+    expect(status.categories, const [Category(id: 'a1', name: 'À faire')]);
+
+    for (final table in ['cells', 'cell_styles']) {
+      expect(
+        raw.select('SELECT sql FROM sqlite_master WHERE name = ?', [
+          table,
+        ]).single['sql'],
+        contains('WITHOUT ROWID'),
+        reason: table,
+      );
+    }
+    expect(
+      raw.select(
+        "SELECT name FROM sqlite_master WHERE type = 'index' AND "
+        "tbl_name IN ('cells', 'cell_styles')",
+      ),
+      isEmpty,
+    );
+    expect(raw.select('PRAGMA user_version').single.values.single, 13);
+
+    // The new tables keep their links to the rows and the columns.
+    await store.rows.deleteRow(rows[1].id);
+    await store.columns.deleteColumn(status.id);
+    expect(raw.select('SELECT row_id, column_id FROM cell_styles'), isEmpty);
+    expect(
+      [
+        for (final cell in raw.select('SELECT row_id, column_id FROM cells'))
+          '${cell['row_id']} ${cell['column_id']}',
+      ],
+      ['r1 c1'],
+    );
+  });
+
+  test('une base en version 11 donne à chaque catégorie son nom pour '
+      'identifiant : les cases et les couleurs des puces la citent '
+      'toujours', () async {
+    final raw = sqlite3.openInMemory()..execute(_schemaV11);
+    final store = DriftStore(NativeDatabase.opened(raw));
+    addTearDown(store.close);
+
+    final sheet = (await store.sheets.getSheets()).single;
+    final [status, note] = await store.columns.getColumns(sheet.id);
+    expect(status.categories, const [
+      Category.identifiedByItsName('À faire'),
+      Category.identifiedByItsName('Terminé'),
+    ]);
+    expect(status.pillColors, {'Terminé': 0xFFC9EACF});
+    expect(
+      (await store.rows.getRows(sheet.id)).single[status.id],
+      CategoryValue.single('Terminé'),
+    );
+    // What could not be read is left as it was.
+    expect(note.categories, isEmpty);
+    expect(
+      raw.select("SELECT options FROM columns WHERE id = 'c2'").single.values,
+      ['pas du JSON'],
+    );
     expect(raw.select('PRAGMA user_version').single.values.single, 13);
   });
 
