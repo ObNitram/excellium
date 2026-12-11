@@ -438,6 +438,62 @@ void main() {
       expect(decodeWorkbookJson(encodeWorkbookJson(content)), content);
     });
 
+    test('les catégories, avec leur identifiant ; une cellule ne porte pas '
+        'celles que sa colonne n\'a plus', () {
+      const sheetId = SheetId('s1');
+      const status = ColumnId('c1');
+      final content = WorkbookContent([
+        SheetContent(
+          sheet: const Sheet(id: sheetId, name: 'Tâches', position: 0),
+          columns: const [
+            ColumnDef(
+              id: status,
+              sheetId: sheetId,
+              position: 0,
+              name: 'Statut',
+              type: ColumnType.multiCategory,
+              categories: [Category(id: 'a1', name: 'À faire')],
+            ),
+          ],
+          rows: [
+            SheetRow(
+              id: const RowId('r1'),
+              sheetId: sheetId,
+              position: 0,
+              cells: {
+                status: CategoryValue(['supprimée', 'a1']),
+              },
+            ),
+            SheetRow(
+              id: const RowId('r2'),
+              sheetId: sheetId,
+              position: 1,
+              cells: {status: CategoryValue.single('supprimée')},
+            ),
+          ],
+        ),
+      ]);
+
+      final file = jsonDecode(encodeWorkbookJson(content)) as Map;
+      final sheet = (file['sheets'] as List).single as Map;
+
+      expect(((sheet['columns'] as List).single as Map)['categories'], [
+        {'id': 'a1', 'name': 'À faire'},
+      ]);
+      expect(sheet['rows'], [
+        {
+          'id': 'r1',
+          'cells': {
+            'c1': {
+              'type': 'category',
+              'value': ['a1'],
+            },
+          },
+        },
+        {'id': 'r2'},
+      ]);
+    });
+
     test('l\'affichage d\'une vue, par son nom', () {
       const sheetId = SheetId('s1');
       const due = ColumnId('c1');
@@ -754,6 +810,57 @@ void main() {
       final columns = content.sheets.single.columns;
       expect(columns[0].pillColors, {'Vert': 0xFFC9EACF});
       expect(columns[1].pillColors, isEmpty);
+    });
+
+    test('en version 1, chaque catégorie a son nom pour identifiant : les '
+        'cellules et les filtres qui la citent la retrouvent', () {
+      final content = read({
+        'id': 's1',
+        'name': 'A',
+        'columns': [
+          {
+            'id': 'c1',
+            'type': 'singleCategory',
+            'options': ['À faire', 'Terminé'],
+          },
+        ],
+        'rows': [
+          {
+            'id': 'r1',
+            'cells': {
+              'c1': {
+                'type': 'category',
+                'value': ['Terminé'],
+              },
+            },
+          },
+        ],
+        'views': [
+          {
+            'id': 'v1',
+            'name': 'Terminées',
+            'spec': {
+              'filters': {
+                'c1': {
+                  'type': 'category',
+                  'values': ['Terminé'],
+                },
+              },
+            },
+          },
+        ],
+      });
+
+      final sheet = content.sheets.single;
+      final column = sheet.columns.single;
+      expect(column.categories, const [
+        Category.identifiedByItsName('À faire'),
+        Category.identifiedByItsName('Terminé'),
+      ]);
+      expect(column.categoryNamesOf(sheet.rows.single[column.id]), ['Terminé']);
+      expect(sheet.views.single.spec.query.filters, {
+        column.id: CategoryAnyOf(const ['Terminé']),
+      });
     });
 
     test('une unité inconnue est laissée de côté, pas ses nombres', () {

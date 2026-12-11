@@ -56,6 +56,38 @@ void main() {
     expect(shownStatus(), CategoryValue.single('Terminé'));
   });
 
+  group('les lignes montrées ne sont notifiées que si elles changent', () {
+    late List<List<SheetRow>> notified;
+
+    setUp(() {
+      notified = [];
+      container.listen(
+        rowsProvider(book.tasks.id),
+        (_, next) => notified.add(next.value!),
+      );
+    });
+
+    test('la base qui montre enfin une valeur enregistrée ne les notifie pas '
+        'une seconde fois', () async {
+      final row = rows.read().value!.first;
+
+      await pendingSaves().save(row, {status: CategoryValue.single('Terminé')});
+      await Future<void>.delayed(const Duration(milliseconds: 250));
+
+      expect(storedStatus(), CategoryValue.single('Terminé'));
+      expect(notified, hasLength(1));
+      expect(notified.single.first[status.id], CategoryValue.single('Terminé'));
+    });
+
+    test('la base qui les donne à nouveau, les mêmes, ne les notifie '
+        'pas', () async {
+      await book.store.sheets.createSheet(name: 'Autre');
+      await Future<void>.delayed(const Duration(milliseconds: 250));
+
+      expect(notified, isEmpty);
+    });
+  });
+
   test(
     'enregistrées sans rien changer, elles ne restent pas en attente',
     () async {

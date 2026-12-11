@@ -244,6 +244,25 @@ void main() {
       ]);
     });
 
+    test('une catégorie nouvelle du même nom a un autre identifiant : les '
+        'cellules de la catégorie supprimée ne la portent pas', () async {
+      final deletedId = await idOf(status(), 'À faire');
+      await service.deleteCategory(await status(), deletedId);
+
+      await service.setValue(
+        (await rows())[2],
+        await status(),
+        CategoryValue.ofNewCategories(['À faire']),
+      );
+
+      expect(await idOf(status(), 'À faire'), isNot(deletedId));
+      expect(await categoryNamesIn(await status()), [
+        <String>[],
+        ['Terminé'],
+        ['À faire'],
+      ]);
+    });
+
     test('une catégorie que la colonne n\'a pas : rien ne change, rien à '
         'annuler', () async {
       final before = await status();

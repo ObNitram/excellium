@@ -383,6 +383,376 @@ void runStoreContractTests(
       });
     });
 
+    group('lire et écrire beaucoup de lignes à la fois', () {
+      late Sheet sheet;
+      late ColumnDef title;
+      late ColumnDef note;
+
+      setUp(() async {
+        sheet = await store.sheets.createSheet(name: 'S');
+        title = await store.columns.addColumn(sheet.id, name: 'Titre');
+        note = await store.columns.addColumn(sheet.id, name: 'Note');
+      });
+
+      /// More rows than a statement takes identifiers, and more cells than it
+      /// takes records.
+      List<SheetRow> manyRows() => [
+        for (var index = 0; index < 1200; index++)
+          SheetRow(
+            id: RowId('r$index'),
+            sheetId: sheet.id,
+            position: index,
+            height: index % 7 == 0 ? 40 : null,
+            cells: {
+              title.id: TextValue('Tâche $index'),
+              if (index.isEven) note.id: NumberValue(index.toDouble()),
+            },
+            styles: {if (index % 5 == 0) title.id: const CellStyle(bold: true)},
+          ),
+      ];
+
+      test('getRowIds rend les lignes de la feuille seule, dans son '
+          'ordre', () async {
+        final other = await store.sheets.createSheet(name: 'Autre');
+        await store.rows.addRow(other.id);
+        final a = await store.rows.addRow(sheet.id);
+        final b = await store.rows.addRow(sheet.id);
+        final c = await store.rows.addRow(sheet.id);
+        await store.rows.reorderRows(sheet.id, [c.id, a.id, b.id]);
+
+        expect(await store.rows.getRowIds(sheet.id), [c.id, a.id, b.id]);
+      });
+
+      test('getRowsById rend celles des lignes demandées qui existent, de '
+          'toutes les feuilles, avec leurs cases, styles et hauteur', () async {
+        final other = await store.sheets.createSheet(name: 'Autre');
+        final elsewhere = await store.rows.addRow(other.id);
+        await store.rows.setCell(elsewhere.id, title.id, const TextValue('a'));
+        await store.rows.addRow(sheet.id);
+        final asked = await store.rows.addRow(sheet.id);
+        await store.rows.setCell(asked.id, title.id, const TextValue('b'));
+        await store.rows.setCellStyle(
+          asked.id,
+          note.id,
+          const CellStyle(italic: true),
+        );
+        await store.rows.setRowHeight(asked.id, 40);
+
+        final read = await store.rows.getRowsById([
+          asked.id,
+          const RowId('inconnue'),
+          elsewhere.id,
+          asked.id,
+        ]);
+
+        expect(
+          read,
+          unorderedEquals([
+            (await store.rows.getRows(sheet.id))[1],
+            (await store.rows.getRows(other.id)).single,
+          ]),
+        );
+      });
+
+      test('getRowsById lit plus de lignes qu\'une requête ne prend '
+          'd\'identifiants', () async {
+        final rows = manyRows();
+        await store.rows.addRows(sheet.id, rows);
+        final asked = [
+          for (final row in rows)
+            if (row.position.isOdd) row,
+        ];
+
+        final read = await store.rows.getRowsById([
+          for (final row in asked) row.id,
+        ]);
+
+        expect(read, unorderedEquals(asked));
+      });
+
+      test('getCellsOfColumn et getCellStylesOfColumn ne rendent que les '
+          'cases remplies ou stylées de la colonne', () async {
+        final a = await store.rows.addRow(sheet.id);
+        final b = await store.rows.addRow(sheet.id);
+        final c = await store.rows.addRow(sheet.id);
+        await store.rows.setCell(a.id, title.id, const TextValue('a'));
+        await store.rows.setCell(b.id, note.id, const TextValue('note'));
+        await store.rows.setCell(c.id, title.id, const NumberValue(3));
+        await store.rows.setCellStyle(
+          b.id,
+          title.id,
+          const CellStyle(bold: true),
+        );
+        await store.rows.setCellStyle(
+          a.id,
+          note.id,
+          const CellStyle(italic: true),
+        );
+
+        expect(await store.rows.getCellsOfColumn(title.id), {
+          a.id: const TextValue('a'),
+          c.id: const NumberValue(3),
+        });
+        expect(await store.rows.getCellStylesOfColumn(title.id), {
+          b.id: const CellStyle(bold: true),
+        });
+        expect(
+          await store.rows.getCellsOfColumn(const ColumnId('inconnue')),
+          isEmpty,
+        );
+      });
+
+      test('setCellsOfColumn écrit, remplace et vide des cases de la colonne '
+          'seule', () async {
+        final a = await store.rows.addRow(sheet.id);
+        final b = await store.rows.addRow(sheet.id);
+        final c = await store.rows.addRow(sheet.id);
+        final untouched = await store.rows.addRow(sheet.id);
+        await store.rows.setCell(a.id, title.id, const TextValue('avant'));
+        await store.rows.setCell(b.id, title.id, const TextValue('avant'));
+        await store.rows.setCell(a.id, note.id, const TextValue('note'));
+        await store.rows.setCell(
+          untouched.id,
+          title.id,
+          const TextValue('gardée'),
+        );
+
+        await store.rows.setCellsOfColumn(title.id, {
+          a.id: const TextValue('après'),
+          b.id: null,
+          c.id: const NumberValue(3),
+        });
+
+        final rows = await store.rows.getRows(sheet.id);
+        expect(rows[0].cells, {
+          title.id: const TextValue('après'),
+          note.id: const TextValue('note'),
+        });
+        expect(rows[1].isEmpty, isTrue);
+        expect(rows[2].cells, {title.id: const NumberValue(3)});
+        expect(rows[3].cells, {title.id: const TextValue('gardée')});
+      });
+
+      test('setCellsOfColumn écrit plus de cases qu\'une requête n\'en '
+          'prend', () async {
+        await store.rows.addRows(sheet.id, manyRows());
+        final values = <RowId, CellValue?>{
+          for (var index = 0; index < 1200; index++)
+            RowId('r$index'): index % 3 == 0
+                ? null
+                : NumberValue(index.toDouble()),
+        };
+
+        await store.rows.setCellsOfColumn(title.id, values);
+
+        expect(await store.rows.getCellsOfColumn(title.id), {
+          for (final MapEntry(key: rowId, :value) in values.entries)
+            rowId: ?value,
+        });
+        expect(
+          await store.rows.getCellsOfColumn(note.id),
+          hasLength(600),
+          reason: 'L\'autre colonne garde ses cases.',
+        );
+      });
+
+      test(
+        'des lignes ajoutées en nombre sont relues à l\'identique',
+        () async {
+          final rows = manyRows();
+
+          await store.rows.addRows(sheet.id, rows);
+
+          expect(await store.rows.getRows(sheet.id), rows);
+        },
+      );
+
+      test('des lignes remises en nombre reprennent leur place', () async {
+        final rows = manyRows();
+        await store.rows.addRows(sheet.id, rows);
+        final deleted = [
+          for (final row in rows)
+            if (row.position % 3 != 1) row,
+        ];
+
+        await store.rows.deleteRows([for (final row in deleted) row.id]);
+        await store.rows.insertRows(deleted);
+
+        expect(await store.rows.getRows(sheet.id), rows);
+      });
+    });
+
+    group('les lignes suivies rejoignent les lignes enregistrées', () {
+      late Sheet sheet;
+      late ColumnDef title;
+      late ColumnDef note;
+      late _LastRowsEmitted watched;
+
+      /// Waits for the watched rows to be those of the sheet, read from the
+      /// store after [write].
+      Future<void> expectWatchedRowsAfter(String write) async =>
+          watched.waitFor(await store.rows.getRows(sheet.id), after: write);
+
+      RowId rowAt(int position) => RowId('r$position');
+
+      setUp(() async {
+        sheet = await store.sheets.createSheet(name: 'S');
+        title = await store.columns.addColumn(sheet.id, name: 'Titre');
+        note = await store.columns.addColumn(sheet.id, name: 'Note');
+        await store.rows.addRows(sheet.id, [
+          for (var index = 0; index < 10; index++)
+            SheetRow(
+              id: rowAt(index),
+              sheetId: sheet.id,
+              position: index,
+              cells: {title.id: TextValue('Tâche $index')},
+            ),
+        ]);
+        watched = _LastRowsEmitted(store.rows.watchRows(sheet.id));
+        await expectWatchedRowsAfter('l\'ouverture du flux');
+      });
+
+      tearDown(() => watched.cancel());
+
+      test('après l\'écriture d\'une case, d\'un style ou d\'une '
+          'hauteur', () async {
+        await store.rows.setCell(rowAt(1), note.id, const NumberValue(4));
+        await expectWatchedRowsAfter('setCell');
+        await store.rows.setCell(rowAt(2), title.id, null);
+        await expectWatchedRowsAfter('setCell à null');
+        await store.rows.setCellStyle(
+          rowAt(3),
+          title.id,
+          const CellStyle(bold: true),
+        );
+        await expectWatchedRowsAfter('setCellStyle');
+        await store.rows.setCellStyle(rowAt(3), title.id, null);
+        await expectWatchedRowsAfter('setCellStyle à null');
+        await store.rows.setRowHeight(rowAt(4), 60);
+        await expectWatchedRowsAfter('setRowHeight');
+        await store.rows.setRowHeight(rowAt(4), null);
+        await expectWatchedRowsAfter('setRowHeight à null');
+      });
+
+      test('après des lignes ajoutées, déplacées, supprimées et '
+          'remises', () async {
+        final added = await store.rows.addRow(sheet.id);
+        await expectWatchedRowsAfter('addRow');
+        await store.rows.addRows(sheet.id, [
+          SheetRow(
+            id: const RowId('ajoutée'),
+            sheetId: sheet.id,
+            position: 0,
+            cells: {note.id: const TextValue('nouvelle')},
+          ),
+        ]);
+        await expectWatchedRowsAfter('addRows');
+        final order = await store.rows.getRowIds(sheet.id);
+        await store.rows.reorderRows(sheet.id, order.reversed.toList());
+        await expectWatchedRowsAfter('reorderRows');
+        await store.rows.deleteRow(added.id);
+        await expectWatchedRowsAfter('deleteRow');
+        final before = await store.rows.getRows(sheet.id);
+        await store.rows.deleteRows([before[2].id, before[5].id]);
+        await expectWatchedRowsAfter('deleteRows');
+        await store.rows.insertRows([before[2], before[5]]);
+        await expectWatchedRowsAfter('insertRows');
+        final other = await store.sheets.createSheet(name: 'Autre');
+        await store.rows.addRow(other.id);
+        await expectWatchedRowsAfter(
+          'l\'ajout d\'une ligne à une autre feuille',
+        );
+      });
+
+      test('après les cases écrites, supprimées et remises d\'une '
+          'colonne', () async {
+        await store.rows.setCellsOfColumn(title.id, {
+          rowAt(0): const TextValue('converti'),
+          rowAt(1): null,
+          rowAt(2): const NumberValue(2),
+        });
+        await expectWatchedRowsAfter('setCellsOfColumn');
+        await store.rows.setCellStyle(
+          rowAt(3),
+          title.id,
+          const CellStyle(italic: true),
+        );
+        final column = (await store.columns.getColumn(title.id))!;
+        final cells = await store.rows.getCellsOfColumn(title.id);
+        final styles = await store.rows.getCellStylesOfColumn(title.id);
+        await store.columns.deleteColumn(title.id);
+        await expectWatchedRowsAfter('deleteColumn');
+        await store.columns.insertColumn(column, cells: cells, styles: styles);
+        await expectWatchedRowsAfter('insertColumn');
+      });
+
+      test('après une transaction qui mêle colonnes, cases et '
+          'lignes', () async {
+        await store.transaction(() async {
+          await store.rows.setCellsOfColumn(title.id, {
+            rowAt(0): const TextValue('converti'),
+          });
+          await store.rows.setCell(
+            rowAt(0),
+            title.id,
+            const TextValue('puis écrit'),
+          );
+        });
+        await expectWatchedRowsAfter(
+          'setCellsOfColumn puis setCell sur la même case',
+        );
+
+        final column = (await store.columns.getColumn(title.id))!;
+        await store.transaction(() async {
+          await store.columns.deleteColumn(title.id);
+          await store.columns.insertColumn(
+            column,
+            cells: {rowAt(1): const TextValue('remise')},
+          );
+        });
+        await expectWatchedRowsAfter('deleteColumn puis insertColumn');
+
+        final order = await store.rows.getRowIds(sheet.id);
+        await store.transaction(() async {
+          await store.rows.setCell(rowAt(2), note.id, const TextValue('x'));
+          await store.rows.reorderRows(sheet.id, order.reversed.toList());
+          await store.rows.setCellsOfColumn(note.id, {
+            rowAt(3): const TextValue('y'),
+          });
+          await store.rows.deleteRow(rowAt(4));
+        });
+        await expectWatchedRowsAfter(
+          'setCell, reorderRows, setCellsOfColumn puis deleteRow',
+        );
+      });
+
+      test('après une écriture qui touche la plupart des lignes', () async {
+        await store.transaction(() async {
+          for (var index = 1; index < 9; index++) {
+            await store.rows.setCell(
+              rowAt(index),
+              note.id,
+              NumberValue(index.toDouble()),
+            );
+          }
+        });
+        await expectWatchedRowsAfter('huit setCell sur dix lignes');
+      });
+
+      test('après la suppression de la feuille', () async {
+        await store.sheets.deleteSheet(sheet.id);
+        await expectWatchedRowsAfter('deleteSheet');
+      });
+
+      test('un flux ouvert juste après une écriture la voit', () async {
+        await store.rows.setCell(rowAt(0), note.id, const TextValue('vue'));
+
+        final rows = await store.rows.watchRows(sheet.id).first;
+
+        expect(rows.first[note.id], const TextValue('vue'));
+      });
+    });
+
     group('styles, catégories et hauteur', () {
       late Sheet sheet;
       late ColumnDef column;
@@ -1900,4 +2270,26 @@ void runStoreContractTests(
       });
     });
   });
+}
+
+/// Keeps the rows a stream emitted last.
+final class _LastRowsEmitted {
+  _LastRowsEmitted(Stream<List<SheetRow>> rows) {
+    _subscription = rows.listen((emitted) => _last = emitted);
+  }
+
+  late final StreamSubscription<List<SheetRow>> _subscription;
+  List<SheetRow>? _last;
+
+  /// Fails when the stream has not emitted [expected] within a few seconds.
+  Future<void> waitFor(List<SheetRow> expected, {required String after}) async {
+    final matchesExpected = equals(expected);
+    for (var attempt = 0; attempt < 500; attempt++) {
+      if (matchesExpected.matches(_last, {})) return;
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+    }
+    expect(_last, matchesExpected, reason: 'Les lignes suivies après $after.');
+  }
+
+  Future<void> cancel() => _subscription.cancel();
 }
