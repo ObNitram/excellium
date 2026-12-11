@@ -21,11 +21,17 @@ final class RowChanges {
   /// without reading anything.
   final List<ColumnCellsChange> columnCellsChanges = [];
 
+  /// In the order they were written: the rows of the sheet that moved, each
+  /// to its position, the others taking the positions left free. A watched
+  /// sheet moves its rows the same way, without reading anything.
+  final List<({SheetId sheetId, Map<RowId, int> positions})> rowMoves = [];
+
   bool get isEmpty =>
       rowIds.isEmpty &&
       sheetIdsWithAnotherRowOrder.isEmpty &&
       sheetIdsWhereAnyRowMayHaveChanged.isEmpty &&
-      columnCellsChanges.isEmpty;
+      columnCellsChanges.isEmpty &&
+      rowMoves.isEmpty;
 }
 
 /// The cells of one column of a sheet, as a write left them in the database.
@@ -149,6 +155,7 @@ final class _WatchedSheet {
   bool _rowOrderIsToRead = false;
   Set<RowId> _rowIdsToRead = {};
   List<ColumnCellsChange> _columnCellsChangesToApply = [];
+  List<Map<RowId, int>> _rowMovesToApply = [];
 
   bool _isReading = false;
   bool _isStopped = false;
@@ -198,6 +205,18 @@ final class _WatchedSheet {
           (change) => change.sheetId == _sheetId,
         ),
       );
+      final rowMoves = [
+        for (final (:sheetId, :positions) in changes.rowMoves)
+          if (sheetId == _sheetId) positions,
+      ];
+      // A read under way may already give the rows where these moves put
+      // them, and moving them again from there would mix them up: the order
+      // is read instead, which gives the same rows whatever was read before.
+      if (_isReading && rowMoves.isNotEmpty) {
+        _rowOrderIsToRead = true;
+      } else {
+        _rowMovesToApply.addAll(rowMoves);
+      }
     }
     _readWhatIsToRead();
   }
@@ -206,7 +225,8 @@ final class _WatchedSheet {
       _everyRowIsToRead ||
       _rowOrderIsToRead ||
       _rowIdsToRead.isNotEmpty ||
-      _columnCellsChangesToApply.isNotEmpty;
+      _columnCellsChangesToApply.isNotEmpty ||
+      _rowMovesToApply.isNotEmpty;
 
   void _readWhatIsToRead() {
     if (_isReading || _isStopped || !_hasSomethingToRead) return;
@@ -231,10 +251,12 @@ final class _WatchedSheet {
             rowIdsToRead.length * 2 > rows.length;
         final everyRowWasAsked = _everyRowIsToRead;
         final columnCellsChanges = _columnCellsChangesToApply;
+        final rowMoves = _rowMovesToApply;
         _everyRowIsToRead = false;
         _rowOrderIsToRead = false;
         _rowIdsToRead = {};
         _columnCellsChangesToApply = [];
+        _rowMovesToApply = [];
 
         if (everyRowIsToRead) {
           // The read gives the column changes too: they were written before.
@@ -245,6 +267,7 @@ final class _WatchedSheet {
               rowOrderIsToRead ||
               rows == null ||
               columnCellsChanges.isNotEmpty ||
+              rowMoves.isNotEmpty ||
               read.any((row) => rowIdsToRead.contains(row.id));
           continue;
         }
@@ -255,11 +278,15 @@ final class _WatchedSheet {
           rows,
           columnCellsChanges,
         );
-        final columnChangesChangedRows = !identical(withColumnChanges, rows);
-        var next = withColumnChanges;
+        // The order read gives the moves too.
+        final withChanges = rowOrderIsToRead
+            ? withColumnChanges
+            : _withRowsMoved(withColumnChanges, rowMoves);
+        final changesChangedRows = !identical(withChanges, rows);
+        var next = withChanges;
         final rowIdsToReadInTheNewOrder = <RowId>{...rowIdsToRead};
         if (rowOrderIsToRead) {
-          final knownRows = {for (final row in withColumnChanges) row.id: row};
+          final knownRows = {for (final row in withChanges) row.id: row};
           next = [];
           for (final (:id, :position) in await _reads.rowOrderOf(_sheetId)) {
             final known = knownRows[id];
@@ -282,7 +309,7 @@ final class _WatchedSheet {
               );
         // Rows of other sheets were asked for nothing: this one has not
         // changed, and its listeners are left alone.
-        if (!rowOrderIsToRead && read.isEmpty && !columnChangesChangedRows) {
+        if (!rowOrderIsToRead && read.isEmpty && !changesChangedRows) {
           continue;
         }
         _rows = List.unmodifiable(_withRowsReadAgain(next, read));
@@ -366,6 +393,30 @@ final class _WatchedSheet {
       }
     }
     return next ?? rows;
+  }
+
+  /// [rows] with those of each of [moves] at their positions, the others
+  /// taking the positions left free; [rows] itself when there is no move.
+  static List<SheetRow> _withRowsMoved(
+    List<SheetRow> rows,
+    List<Map<RowId, int>> moves,
+  ) {
+    var next = rows;
+    for (final positions in moves) {
+      final movedByPosition = {for (final row in next) ?positions[row.id]: row};
+      final othersInOrder = next
+          .where((row) => !positions.containsKey(row.id))
+          .iterator;
+      next = [
+        for (var position = 0; position < next.length; position++)
+          switch (movedByPosition[position] ??
+              (othersInOrder..moveNext()).current) {
+            final row when row.position == position => row,
+            final row => row.copyWith(position: position),
+          },
+      ];
+    }
+    return next;
   }
 
   /// [rows] with each row of [readAgain] in place of the one it had, or at its

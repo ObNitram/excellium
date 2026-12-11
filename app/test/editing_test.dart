@@ -248,10 +248,8 @@ void main() {
       final topBefore = topOf(typedIn);
 
       // Import CSV, the second row, goes last.
-      final [first, second, third] = await book.store.rows.getRowIds(
-        book.tasks.id,
-      );
-      await book.store.rows.reorderRows(book.tasks.id, [first, third, second]);
+      final [_, second, _] = await book.store.rows.getRowIds(book.tasks.id);
+      await book.store.rows.moveRowsTo(book.tasks.id, {second: 2});
       await tester.pumpAndSettle();
 
       final field = focusedField(tester)!;

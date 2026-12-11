@@ -442,12 +442,16 @@ final class _Rows implements RowRepository {
   }
 
   @override
-  Future<void> reorderRows(SheetId sheetId, List<RowId> orderedIds) async {
-    for (final (index, id) in orderedIds.indexed) {
-      final row = _store._rows[id];
-      if (row != null && row.sheetId == sheetId) {
-        _store._rows[id] = row.copyWith(position: index);
-      }
+  Future<void> moveRowsTo(SheetId sheetId, Map<RowId, int> positions) async {
+    final rows = _store._sortedRows(sheetId);
+    final movedByPosition = {for (final row in rows) ?positions[row.id]: row};
+    final othersInOrder = rows
+        .where((row) => !positions.containsKey(row.id))
+        .iterator;
+    for (var position = 0; position < rows.length; position++) {
+      final row =
+          movedByPosition[position] ?? (othersInOrder..moveNext()).current;
+      _store._rows[row.id] = row.copyWith(position: position);
     }
     _store._notify();
   }
