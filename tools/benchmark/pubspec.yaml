@@ -1,0 +1,10 @@
+name: excellium_benchmark
+description: Mesure la durée des opérations de base d'Excellium dans plusieurs versions, et en écrit le rapport.
+publish_to: none
+resolution: workspace
+
+environment:
+  sdk: ^3.14.0
+
+dependencies:
+  args: ^2.6.0

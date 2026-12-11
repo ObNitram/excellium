@@ -4,7 +4,7 @@ Un tableur à colonnes typées (texte, nombre, pourcentage, quantité avec unit�
 
 ## Organisation
 
-Le dépôt est un espace de travail Dart composé de sept paquets. Les dépendances ne vont que dans un sens : l'application et le stockage dépendent du cœur, jamais l'inverse.
+Le dépôt est un espace de travail Dart composé de huit paquets. Les dépendances ne vont que dans un sens : l'application et le stockage dépendent du cœur, jamais l'inverse.
 
 | Paquet | Rôle | Dépend de |
 |---|---|---|
@@ -15,6 +15,7 @@ Le dépôt est un espace de travail Dart composé de sept paquets. Les dépendan
 | `packages/excellium_assistant` | Assistant en Dart pur : les outils par lesquels un modèle lit et modifie le classeur, et l'interface `AssistantEngine` du moteur qui les lui présente | `excellium_core` |
 | `packages/excellium_assistant_genkit` | Moteur de l'assistant : implémente `AssistantEngine` avec Genkit et les modèles d'Anthropic | `excellium_assistant`, `genkit`, `genkit_anthropic` |
 | `app` | Interface Flutter et état (Riverpod) | `excellium_core`, `excellium_assistant`, et les moteurs concrets (stockage, formules, assistant, presse-papiers) **uniquement** dans `lib/bootstrap/` |
+| `tools/benchmark` | Mesure des opérations de base dans plusieurs versions du dépôt, et rapport qui les compare (voir son `README.md`) | `args` ; compile l'application de chaque version |
 
 ### Le cœur (`excellium_core`)
 
@@ -427,6 +428,12 @@ cd app && dart run tool/web_storage.dart
 
 ```bash
 cd app && dart run tool/large_workbook.dart 100000 /tmp/taches-100k.excellium
+```
+
+Mesurer la durée des opérations de base dans deux versions, sous Linux ou macOS et dans Chrome, et écrire le rapport qui les compare (voir `tools/benchmark/README.md`) :
+
+```bash
+tools/benchmark/benchmark run -v "avant=main" -v "après=pr/12"
 ```
 
 ## Traits nets et échelle de l'écran

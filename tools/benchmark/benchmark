@@ -1,0 +1,8 @@
+#!/bin/sh
+# Runs the measuring tool from any folder: see README.md.
+set -e
+root=$(cd "$(dirname "$0")/../.." && pwd)
+if ! grep -q '"excellium_benchmark"' "$root/.dart_tool/package_config.json" 2>/dev/null; then
+  (cd "$root" && flutter pub get >/dev/null)
+fi
+exec dart run "$root/tools/benchmark/bin/benchmark.dart" "$@"
