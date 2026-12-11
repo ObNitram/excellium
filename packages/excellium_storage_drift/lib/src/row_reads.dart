@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:drift/drift.dart';
 import 'package:excellium_core/excellium_core.dart';
 
@@ -15,13 +17,16 @@ final class RowReads {
 
   /// The rows that [rowFilter] keeps, sorted by position.
   ///
-  /// A single query: each row comes with each of its cells, in order, then
-  /// each style. Joined in a single list, a row with several cells and several
-  /// styles would come back once per pair. A row without cell comes back once,
-  /// with a null value.
+  /// One result per row: SQLite gathers its cells, then its styles, in a JSON
+  /// object by column. With one result per cell, a sheet of thirteen columns
+  /// gave ten times as many results to read, and to bring back from the
+  /// background isolate or the web worker where the database runs.
+  ///
+  /// A value or a style that is not JSON counts as missing, rather than failing
+  /// the reading of the whole sheet.
   ///
   /// [sheetIdOfEveryRow] is given when [rowFilter] only keeps rows of that
-  /// sheet, whose identifier is then not read once per cell.
+  /// sheet, whose identifier is then not read once per row.
   Future<List<SheetRow>> _rowsWhere(
     String rowFilter,
     List<Variable<Object>> variables, {
@@ -29,60 +34,49 @@ final class RowReads {
   }) async {
     final results = await _db
         .customSelect(
-          'SELECT 0 AS kind, "rows".id AS row_id, '
+          'SELECT "rows".id AS row_id, '
           '${sheetIdOfEveryRow == null ? '"rows".sheet_id' : 'NULL'} '
-          'AS sheet_id, "rows".position, "rows".height, cells.column_id, '
-          'cells.value AS content '
-          'FROM "rows" LEFT JOIN cells ON cells.row_id = "rows".id '
-          'WHERE $rowFilter '
-          'UNION ALL '
-          'SELECT 1, cell_styles.row_id, NULL, NULL, NULL, '
-          'cell_styles.column_id, cell_styles.style '
-          'FROM cell_styles JOIN "rows" ON "rows".id = cell_styles.row_id '
-          'WHERE $rowFilter '
-          'ORDER BY kind, position',
+          'AS sheet_id, "rows".position, "rows".height, '
+          '(SELECT json_group_object(cells.column_id, '
+          'CASE WHEN json_valid(cells.value) THEN json(cells.value) END) '
+          'FROM cells WHERE cells.row_id = "rows".id) AS cells, '
+          '(SELECT json_group_object(cell_styles.column_id, '
+          'CASE WHEN json_valid(cell_styles.style) '
+          'THEN json(cell_styles.style) END) '
+          'FROM cell_styles WHERE cell_styles.row_id = "rows".id) AS styles '
+          'FROM "rows" WHERE $rowFilter ORDER BY "rows".position',
           variables: variables,
           readsFrom: {_db.rowRecords, _db.cellRecords, _db.cellStyleRecords},
         )
         .get();
-    final rows = <String, ({SheetId sheetId, int position, double? height})>{};
-    final cells = <String, Map<ColumnId, CellValue>>{};
-    final styles = <String, Map<ColumnId, CellStyle>>{};
-    for (final result in results) {
-      final rowId = result.read<String>('row_id');
-      final columnId = result.readNullable<String>('column_id');
-      final content = result.readNullable<String>('content');
-      if (result.read<int>('kind') == 1) {
-        final style = decodeCellStyle(content);
-        if (!style.isEmpty) styles[rowId]?[ColumnId(columnId!)] = style;
-        continue;
-      }
-      if (!rows.containsKey(rowId)) {
-        rows[rowId] = (
+    return [
+      for (final result in results)
+        SheetRow(
+          id: RowId(result.read<String>('row_id')),
           sheetId:
               sheetIdOfEveryRow ?? SheetId(result.read<String>('sheet_id')),
           position: result.read<int>('position'),
           height: result.readNullable<double>('height'),
-        );
-        cells[rowId] = {};
-        styles[rowId] = {};
-      }
-      if (columnId == null || content == null) continue;
-      final value = decodeCellValue(content);
-      if (value != null) cells[rowId]![ColumnId(columnId)] = value;
-    }
-    return [
-      for (final MapEntry(key: id, value: row) in rows.entries)
-        SheetRow(
-          id: RowId(id),
-          sheetId: row.sheetId,
-          position: row.position,
-          height: row.height,
-          cells: cells[id]!,
-          styles: styles[id]!,
+          cells: {
+            for (final MapEntry(key: columnId, :value) in _decodedObject(
+              result.readNullable<String>('cells'),
+            ).entries)
+              ColumnId(columnId): ?cellValueFromDecodedJson(value),
+          },
+          styles: {
+            for (final MapEntry(key: columnId, :value) in _decodedObject(
+              result.readNullable<String>('styles'),
+            ).entries)
+              if (cellStyleFromDecodedJson(value) case final style
+                  when !style.isEmpty)
+                ColumnId(columnId): style,
+          },
         ),
     ];
   }
+
+  static Map<String, Object?> _decodedObject(String? json) =>
+      json == null ? const {} : jsonDecode(json) as Map<String, Object?>;
 
   static Iterable<List<RowId>> _byGroupsOfOneStatement(
     Iterable<RowId> rowIds,
