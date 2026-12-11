@@ -107,14 +107,32 @@ final ownPositionProvider = Provider<OwnPosition>(
 final collaborationProvider =
     NotifierProvider<Collaboration, CollaborationState?>(Collaboration.new);
 
+/// How many edits of this window the host of the shared workbook refused:
+/// the workbook screen says so at each new one.
+final refusedSharedEditCountProvider =
+    NotifierProvider<RefusedSharedEditCount, int>(RefusedSharedEditCount.new);
+
+class RefusedSharedEditCount extends Notifier<int> {
+  @override
+  int build() => 0;
+
+  void countOneMore() => state++;
+}
+
+const refusedSharedEditText =
+    'Votre modification n\'a pas été enregistrée : un autre participant '
+    'venait de modifier ou de supprimer ce qu\'elle concernait.';
+
 class Collaboration extends Notifier<CollaborationState?> {
   CollaborationSession? _session;
   StreamSubscription<CollaborationState>? _sessionChanges;
+  StreamSubscription<void>? _sessionRefusals;
 
   @override
   CollaborationState? build() {
     ref.onDispose(() {
       unawaited(_sessionChanges?.cancel());
+      unawaited(_sessionRefusals?.cancel());
       unawaited(_session?.leave());
     });
     ref.listen(
@@ -198,6 +216,7 @@ class Collaboration extends Notifier<CollaborationState?> {
 
   void _start(String name, CollaborationSession session) {
     unawaited(_sessionChanges?.cancel());
+    unawaited(_sessionRefusals?.cancel());
     unawaited(_session?.leave());
     ref.read(participantNameProvider.notifier).remember(name);
     _session = session;
@@ -208,6 +227,10 @@ class Collaboration extends Notifier<CollaborationState?> {
           changed.status == CollaborationStatus.ended &&
           changed.end == CollaborationEnd.left;
       state = leftOnPurpose ? null : changed;
+    });
+    _sessionRefusals = session.refusedEdits.listen((_) {
+      if (!identical(_session, session)) return;
+      ref.read(refusedSharedEditCountProvider.notifier).countOneMore();
     });
     final position = ref.read(ownPositionProvider);
     session.showPosition(position.sheetId, position.selection);

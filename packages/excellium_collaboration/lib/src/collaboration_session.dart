@@ -206,6 +206,7 @@ final class CollaborationSession implements WorkbookSharing {
   static const _presenceInterval = Duration(milliseconds: 60);
 
   final _changes = StreamController<CollaborationState>.broadcast();
+  final _refusals = StreamController<void>.broadcast();
   late CollaborationState _state;
 
   RelaySocket? _socket;
@@ -254,6 +255,10 @@ final class CollaborationSession implements WorkbookSharing {
   CollaborationState get state => _state;
 
   Stream<CollaborationState> get changes => _changes.stream;
+
+  /// An event for each edit of this device that the host refused: its author
+  /// gets a [SharedEditRefused], but whoever made it should be told too.
+  Stream<void> get refusedEdits => _refusals.stream;
 
   // ---------------------------------------------------------------------------
   // WorkbookSharing
@@ -376,6 +381,12 @@ final class CollaborationSession implements WorkbookSharing {
     await _subscription?.cancel();
     await socket?.close();
     await _changes.close();
+    await _refusals.close();
+  }
+
+  void _refuse(_PendingEdit pending) {
+    pending.done.completeError(const SharedEditRefused());
+    _refusals.add(null);
   }
 
   // ---------------------------------------------------------------------------
@@ -561,7 +572,7 @@ final class CollaborationSession implements WorkbookSharing {
         author: _myPeerId!,
         batchId: batchId,
         encodedOperations: pending.operations,
-        onRefused: () => pending.done.completeError(const SharedEditRefused()),
+        onRefused: () => _refuse(pending),
       );
       if (!pending.done.isCompleted) pending.done.complete();
     }
@@ -600,7 +611,7 @@ final class CollaborationSession implements WorkbookSharing {
         }
       case 'refused':
         if (_pendingEdits.remove(data['batch']) case final pending?) {
-          pending.done.completeError(const SharedEditRefused());
+          _refuse(pending);
         }
       case 'known':
         _pendingEdits.remove(data['batch'])?.done.complete();
