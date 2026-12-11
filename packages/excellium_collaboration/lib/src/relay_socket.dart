@@ -37,9 +37,13 @@ Uri roomAddress(Uri relay, String room, {required bool asHost}) =>
 
 /// The relay at the address [typed] by someone: `ws://` or `wss://`, or the
 /// `http://` or `https://` address of the relay, whose WebSockets are at the
-/// same place. `null` when [typed] names no server that way.
+/// same place. Without any of them, `wss://`, the scheme of a relay on the
+/// internet (`relais.exemple.fr`). `null` when [typed] names no server.
 Uri? relayAddressFrom(String typed) {
-  final address = Uri.tryParse(typed.trim());
+  final trimmed = typed.trim().replaceFirst(RegExp(r'/+$'), '');
+  final address = Uri.tryParse(
+    trimmed.contains('://') ? trimmed : '$_usualRelayScheme://$trimmed',
+  );
   if (address == null || address.host.isEmpty) return null;
   return switch (address.scheme) {
     'ws' || 'wss' => address,
@@ -47,4 +51,32 @@ Uri? relayAddressFrom(String typed) {
     'https' => address.replace(scheme: 'wss'),
     _ => null,
   };
+}
+
+const _usualRelayScheme = 'wss';
+
+/// What someone needs to join the room [room] of the relay at [relay]:
+/// `<room>@<relay>`, the relay without `wss://`, its usual scheme
+/// (`hyc8388mez@relais.exemple.fr`, `hyc8388mez@ws://localhost:5180`). The
+/// room alone without [relay].
+String sharingCode(String room, Uri? relay) => switch (relay) {
+  null => room,
+  final relay when relay.scheme == _usualRelayScheme =>
+    '$room@${relay.toString().substring('$_usualRelayScheme://'.length)}',
+  final relay => '$room@$relay',
+};
+
+/// The room and the relay of a [sharingCode]. The relay is `null` when the
+/// code gives the room alone. `null` when [code] names no room, or a relay
+/// that is not an address.
+({String room, Uri? relay})? roomAndRelayOf(String code) {
+  final trimmed = code.trim();
+  final separator = trimmed.indexOf('@');
+  if (separator < 0) {
+    return trimmed.isEmpty ? null : (room: trimmed, relay: null);
+  }
+  final room = trimmed.substring(0, separator).trim();
+  final relay = relayAddressFrom(trimmed.substring(separator + 1));
+  if (room.isEmpty || relay == null) return null;
+  return (room: room, relay: relay);
 }

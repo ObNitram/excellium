@@ -7,9 +7,8 @@ import 'package:flutter/services.dart';
 import '../features/workbooks/workbook_windows.dart';
 
 const _workbookArgument = '--classeur=';
-const _roomArgument = '--partage=';
+const _sharingCodeArgument = '--partage=';
 const _participantNameArgument = '--nom=';
-const _relayArgument = '--relais=';
 
 String? _valueOf(List<String> arguments, String prefix) => arguments
     .where((argument) => argument.startsWith(prefix))
@@ -21,20 +20,20 @@ String? _valueOf(List<String> arguments, String prefix) => arguments
 String? requestedWorkbookId(List<String> arguments) =>
     _valueOf(arguments, _workbookArgument);
 
-/// The shared workbook the window joins (`--partage=<code>`, and optionally
-/// `--relais=<address>` and `--nom=<name>`); `null` without one.
+/// The shared workbook the window joins (`--partage=<sharing code>`, and
+/// optionally `--nom=<name>`); `null` without one.
 SharedWorkbookInvitation? requestedInvitation(List<String> arguments) =>
-    switch (_valueOf(arguments, _roomArgument)) {
+    switch (roomAndRelayOf(_valueOf(arguments, _sharingCodeArgument) ?? '')) {
       null => null,
-      final room => (
+      (:final room, :final relay) => (
         room: room,
         participantName: _valueOf(arguments, _participantNameArgument),
-        relay: relayAddressFrom(_valueOf(arguments, _relayArgument) ?? ''),
+        relay: relay,
       ),
     };
 
-/// Only a browser opens an address: on a computer, the others type the code
-/// of the room and the address of the relay.
+/// Only a browser opens an address: on a computer, the others type the
+/// sharing code, which names the relay too.
 Uri? invitationAddress(String room, Uri relay) => null;
 
 /// Only a browser shows it, in the address of the tab.
@@ -59,8 +58,7 @@ final class SystemWorkbookWindows implements WorkbookWindows {
     await Process.start(Platform.resolvedExecutable, [
       '$_workbookArgument$workbookId',
       if (invitation != null) ...[
-        '$_roomArgument${invitation.room}',
-        if (invitation.relay case final relay?) '$_relayArgument$relay',
+        '$_sharingCodeArgument${sharingCode(invitation.room, invitation.relay)}',
         if (invitation.participantName case final name?)
           '$_participantNameArgument$name',
       ],

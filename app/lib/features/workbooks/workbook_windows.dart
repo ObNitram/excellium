@@ -9,10 +9,9 @@ typedef SharedWorkbookInvitation = ({
   Uri? relay,
 });
 
-/// The parameters of the address that invites someone in a browser:
-/// `?partage=<code>&relais=<address of the relay>`.
-const invitationRoomParameter = 'partage';
-const invitationRelayParameter = 'relais';
+/// The parameter of the address that invites someone in a browser:
+/// `?partage=<sharing code>`, which names the relay too (`sharingCode`).
+const invitationCodeParameter = 'partage';
 
 /// The tabs of a browser, or the windows of the desktop application, each its
 /// own process.

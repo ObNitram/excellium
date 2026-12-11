@@ -15,16 +15,16 @@ String? _parameter(String name) => switch (Uri.base.queryParameters[name]) {
 String? requestedWorkbookId(List<String> arguments) =>
     _parameter(_workbookParameter);
 
-/// The shared workbook the tab joins (`?partage=<code>&relais=<address>`, and
+/// The shared workbook the tab joins (`?partage=<sharing code>`, and
 /// optionally `&nom=<name>`): the address someone sharing a workbook gives the
 /// others. `null` without one.
 SharedWorkbookInvitation? requestedInvitation(List<String> arguments) =>
-    switch (_parameter(invitationRoomParameter)) {
+    switch (roomAndRelayOf(_parameter(invitationCodeParameter) ?? '')) {
       null => null,
-      final room => (
+      (:final room, :final relay) => (
         room: room,
         participantName: _parameter(_participantNameParameter),
-        relay: relayAddressFrom(_parameter(invitationRelayParameter) ?? ''),
+        relay: relay,
       ),
     };
 
@@ -32,10 +32,7 @@ SharedWorkbookInvitation? requestedInvitation(List<String> arguments) =>
 /// [relay], in a browser.
 Uri? invitationAddress(String room, Uri relay) =>
     Uri.base.removeFragment().replace(
-      queryParameters: {
-        invitationRoomParameter: room,
-        invitationRelayParameter: relay.toString(),
-      },
+      queryParameters: {invitationCodeParameter: sharingCode(room, relay)},
     );
 
 /// Puts the workbook in the address of the tab, without reloading it: a reload
@@ -51,8 +48,10 @@ Uri _addressOf(String workbookId, {SharedWorkbookInvitation? invitation}) =>
         ...Uri.base.queryParameters,
         _workbookParameter: workbookId,
         if (invitation != null) ...{
-          invitationRoomParameter: invitation.room,
-          invitationRelayParameter: ?invitation.relay?.toString(),
+          invitationCodeParameter: sharingCode(
+            invitation.room,
+            invitation.relay,
+          ),
           _participantNameParameter: ?invitation.participantName,
         },
       },

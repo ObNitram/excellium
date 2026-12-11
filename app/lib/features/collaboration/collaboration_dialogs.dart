@@ -25,9 +25,8 @@ Future<void> shareWorkbook(BuildContext context, WidgetRef ref) async {
       .share(name: answer.name, relay: answer.relay);
 }
 
-/// Asks the code of the room, its relay and the name to go by, then opens a
-/// new workbook, in a new tab or window, that becomes a copy of the shared
-/// one.
+/// Asks the sharing code and the name to go by, then opens a new workbook, in a
+/// new tab or window, that becomes a copy of the shared one.
 Future<void> joinSharedWorkbook(BuildContext context, WidgetRef ref) async {
   final answer = await showDialog<({String room, Uri relay, String name})>(
     context: context,
@@ -105,10 +104,10 @@ class _ShareDialogState extends State<_ShareDialog> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           const Text(
-            'Les personnes à qui vous donnerez le lien du partage, ou son code '
-            'et l\'adresse du relais, modifieront ce classeur avec vous, et '
-            'verront où vous êtes. Votre copie fait référence : elle range les '
-            'modifications de chacun.',
+            'Les personnes à qui vous donnerez le code du partage, ou son '
+            'lien, modifieront ce classeur avec vous, et verront où vous '
+            'êtes. Votre copie fait référence : elle range les modifications '
+            'de chacun. Le code contient l\'adresse du relais.',
           ),
           const SizedBox(height: 16),
           _NameField(controller: _name, onSubmitted: _confirm, autofocus: true),
@@ -144,102 +143,98 @@ class _JoinDialog extends StatefulWidget {
 }
 
 class _JoinDialogState extends State<_JoinDialog> {
-  final _room = TextEditingController();
-  late final _relay = TextEditingController(
-    text: widget.initialRelay?.toString() ?? '',
-  );
+  final _code = TextEditingController();
   late final _name = TextEditingController(text: widget.initialName);
 
   @override
   void initState() {
     super.initState();
-    _room.addListener(_takeRelayOfTypedInvitation);
-    _relay.addListener(() => setState(() {}));
+    _code.addListener(() => setState(() {}));
     _name.addListener(() => setState(() {}));
   }
 
   @override
   void dispose() {
-    _room.dispose();
-    _relay.dispose();
+    _code.dispose();
     _name.dispose();
     super.dispose();
   }
 
-  /// The whole address of an invitation, typed in place of the code.
-  Map<String, String> get _invitationParameters =>
-      Uri.tryParse(_room.text.trim())?.queryParameters ?? const {};
-
-  /// The address of an invitation gives the relay too.
-  void _takeRelayOfTypedInvitation() {
-    final relay = _invitationParameters[invitationRelayParameter];
-    if (relay != null && relay != _relay.text) _relay.text = relay;
-    setState(() {});
+  /// The sharing code alone, or the one of the address of an invitation. A
+  /// code without a relay goes through the last one used here.
+  ({String room, Uri relay})? get _roomAndRelay {
+    final typed = _code.text.trim();
+    final code =
+        Uri.tryParse(typed)?.queryParameters[invitationCodeParameter] ?? typed;
+    return switch ((roomAndRelayOf(code), widget.initialRelay)) {
+      ((:final room, relay: final relay?), _) ||
+      (
+        (:final room, relay: null),
+        final relay?,
+      ) when room.length >= 4 => (room: room, relay: relay),
+      _ => null,
+    };
   }
-
-  /// The code alone, or the one of the address of an invitation.
-  String get _roomCode =>
-      (_invitationParameters[invitationRoomParameter] ?? _room.text).trim();
 
   void _confirm() {
     final name = _name.text.trim();
-    if (relayAddressFrom(_relay.text) case final relay?
-        when _roomCode.length >= 4 && name.isNotEmpty) {
-      Navigator.of(context).pop((room: _roomCode, relay: relay, name: name));
+    if (_roomAndRelay case (:final room, :final relay)? when name.isNotEmpty) {
+      Navigator.of(context).pop((room: room, relay: relay, name: name));
     }
   }
 
   @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: const Text('Rejoindre un classeur partagé'),
-    content: ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: 420),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const Text(
-            'Le classeur s\'ouvre à côté de celui-ci, en copie de celui de la '
-            'personne qui le partage : vos modifications passent par elle.',
-          ),
-          const SizedBox(height: 16),
-          Semantics(
-            label: 'Code du partage',
-            child: TextField(
-              controller: _room,
-              autofocus: true,
-              autocorrect: false,
-              enableSuggestions: false,
-              style: AppText.mono,
-              decoration: const InputDecoration(
-                labelText: 'Code du partage, ou son lien',
-              ),
-              onSubmitted: (_) => _confirm(),
+  Widget build(BuildContext context) {
+    final typedCode = _code.text.trim();
+    return AlertDialog(
+      title: const Text('Rejoindre un classeur partagé'),
+      content: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 420),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Text(
+              'Le classeur s\'ouvre à côté de celui-ci, en copie de celui de la '
+              'personne qui le partage : vos modifications passent par elle.',
             ),
-          ),
-          const SizedBox(height: 12),
-          _RelayField(controller: _relay, onSubmitted: _confirm),
-          const SizedBox(height: 12),
-          _NameField(controller: _name, onSubmitted: _confirm),
-        ],
+            const SizedBox(height: 16),
+            Semantics(
+              label: 'Code du partage',
+              child: TextField(
+                controller: _code,
+                autofocus: true,
+                autocorrect: false,
+                enableSuggestions: false,
+                style: AppText.mono,
+                decoration: InputDecoration(
+                  labelText: 'Code du partage, ou son lien',
+                  errorText: typedCode.length < 4 || _roomAndRelay != null
+                      ? null
+                      : 'Un code comme abcd2345ef@relais.exemple.fr',
+                ),
+                onSubmitted: (_) => _confirm(),
+              ),
+            ),
+            const SizedBox(height: 12),
+            _NameField(controller: _name, onSubmitted: _confirm),
+          ],
+        ),
       ),
-    ),
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.of(context).pop(),
-        child: const Text('Annuler'),
-      ),
-      FilledButton(
-        onPressed:
-            _roomCode.length >= 4 &&
-                _name.text.trim().isNotEmpty &&
-                relayAddressFrom(_relay.text) != null
-            ? _confirm
-            : null,
-        child: const Text('Rejoindre'),
-      ),
-    ],
-  );
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Annuler'),
+        ),
+        FilledButton(
+          onPressed: _roomAndRelay != null && _name.text.trim().isNotEmpty
+              ? _confirm
+              : null,
+          child: const Text('Rejoindre'),
+        ),
+      ],
+    );
+  }
 }
 
 class _RelayField extends StatelessWidget {
@@ -263,7 +258,7 @@ class _RelayField extends StatelessWidget {
           helperText: 'Le serveur qui met les participants en relation.',
           errorText: typed.isEmpty || relayAddressFrom(typed) != null
               ? null
-              : 'Une adresse en ws://, wss://, http:// ou https://',
+              : 'Une adresse comme relais.exemple.fr ou ws://localhost:5180',
         ),
         onSubmitted: (_) => onSubmitted(),
       ),

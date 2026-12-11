@@ -181,9 +181,12 @@ class _SharingPanel extends ConsumerWidget {
             style: AppText.help,
           ),
           const SizedBox(height: 10),
-          _CopyableLine(label: 'Code', value: state.room),
-          if (relay != null)
-            _CopyableLine(label: 'Relais', value: relay.toString()),
+          // Read aloud or typed by the others: shown whole.
+          _CopyableLine(
+            label: 'Code',
+            value: sharingCode(state.room, relay),
+            maxLines: null,
+          ),
           if (invitation != null)
             _CopyableLine(label: 'Adresse', value: invitation.toString()),
           const SizedBox(height: 8),
@@ -220,10 +223,15 @@ class _SharingPanel extends ConsumerWidget {
 }
 
 class _CopyableLine extends StatelessWidget {
-  const _CopyableLine({required this.label, required this.value});
+  const _CopyableLine({
+    required this.label,
+    required this.value,
+    this.maxLines = 1,
+  });
 
   final String label;
   final String value;
+  final int? maxLines;
 
   @override
   Widget build(BuildContext context) => Row(
@@ -238,7 +246,7 @@ class _CopyableLine extends StatelessWidget {
       Expanded(
         child: SelectableText(
           value,
-          maxLines: 1,
+          maxLines: maxLines,
           style: AppText.mono.copyWith(color: AppColors.text),
         ),
       ),
