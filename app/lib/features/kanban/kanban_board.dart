@@ -86,15 +86,23 @@ class KanbanBoard extends ConsumerWidget {
       ];
     }
     final knownSteps = steps.toSet();
+    final linkedRowPositions = stepsAreCategories
+        ? const <RowId, int>{}
+        : ref.watch(rowPositionsProvider(linkedSheetId));
+    // A card that holds several steps goes in the first one its cell shows.
     String stepOf(SheetRow row) => switch (row[keyColumn.id]) {
       // A card that only holds what a deleted category left goes without a
       // step.
-      CategoryValue(:final categoryIds) =>
-        categoryIds.where(knownSteps.contains).firstOrNull ?? '',
+      final CategoryValue value =>
+        keyColumn.categoriesOf(value).firstOrNull?.id ?? '',
       // So does a card that links to a deleted row.
-      ReferenceValue(:final rowIds)
-          when rowIds.isNotEmpty && knownSteps.contains(rowIds.first.value) =>
-        rowIds.first.value,
+      ReferenceValue(:final rowIds) => switch (rowIdsInSheetOrder(
+        rowIds,
+        linkedRowPositions,
+      ).firstOrNull?.value) {
+        final step? when knownSteps.contains(step) => step,
+        _ => '',
+      },
       _ => '',
     };
     CellValue valueOfStep(String step) => stepsAreCategories
@@ -139,6 +147,10 @@ class KanbanBoard extends ConsumerWidget {
     final labels = {
       for (final sheetId in linkedSheets)
         sheetId: ref.watch(rowLabelsProvider(sheetId)),
+    };
+    final positions = {
+      for (final sheetId in linkedSheets)
+        sheetId: ref.watch(rowPositionsProvider(sheetId)),
     };
     final rowsByStep = <String, List<SheetRow>>{};
     for (final row in rows) {
@@ -308,7 +320,7 @@ class KanbanBoard extends ConsumerWidget {
                       for (final column in fieldColumns)
                         _cardValue(
                           column,
-                          _valueText(row, column, formulas, labels),
+                          _valueText(row, column, formulas, labels, positions),
                         ),
                     ],
                     selectedColumnId:
@@ -365,12 +377,13 @@ class KanbanBoard extends ConsumerWidget {
   }
 
   /// Empty for a cell without a value, and for a formula without a result.
-  /// [labels] are those of the rows of each linked sheet.
+  /// [labels] and [positions] are those of the rows of each linked sheet.
   static String _valueText(
     SheetRow row,
     ColumnDef column,
     SheetFormulas? formulas,
     Map<SheetId, Map<RowId, String>> labels,
+    Map<SheetId, Map<RowId, int>> positions,
   ) {
     final style = resolveStyle(column);
     if (column.type == ColumnType.formula) {
@@ -385,10 +398,12 @@ class KanbanBoard extends ConsumerWidget {
     }
     final value = row[column.id];
     if (value is ReferenceValue) {
-      final ofTarget = labels[column.reference?.targetSheetId] ?? const {};
-      return value.rowIds
-          .map((id) => ofTarget[id] ?? 'Ligne supprimée')
-          .join(', ');
+      final target = column.reference?.targetSheetId;
+      final ofTarget = labels[target] ?? const {};
+      return rowIdsInSheetOrder(
+        value.rowIds,
+        positions[target] ?? const {},
+      ).map((id) => ofTarget[id] ?? 'Ligne supprimée').join(', ');
     }
     return formatCell(
       value,

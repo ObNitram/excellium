@@ -173,6 +173,7 @@ class CellClipboard extends Notifier<PasteLeftOut?> {
       selectedColumnCount: selectedColumnsAreNeighbours
           ? selected.columns.length
           : 1,
+      rowPositionsOf: (sheetId) => ref.read(rowPositionsProvider(sheetId)),
     );
     if (paste.shownRowCount == 0 || paste.shownColumnCount == 0) return;
 
@@ -319,9 +320,13 @@ class CellClipboard extends Notifier<PasteLeftOut?> {
       final labels = target == null
           ? const <RowId, String>{}
           : ref.read(rowLabelsProvider(target));
+      final inSheetOrder = rowIdsInSheetOrder(
+        value.rowIds,
+        target == null ? const {} : ref.read(rowPositionsProvider(target)),
+      );
       final rowIds = column.reference?.cardinality == Cardinality.many
-          ? value.rowIds
-          : value.rowIds.take(1);
+          ? inSheetOrder
+          : inSheetOrder.take(1);
       return [for (final id in rowIds) labels[id] ?? 'Ligne supprimée']
           .join(', ');
     }

@@ -1,3 +1,5 @@
+import 'package:collection/collection.dart';
+
 import '../model/cell_value.dart';
 import '../model/column.dart';
 import '../model/quantity_unit.dart';
@@ -219,10 +221,12 @@ CellValue? convertCellValue(
     final staysInItsColumn = targetCategories == null;
     if (staysInItsColumn && value.fits(target)) return value;
     if (target == ColumnType.singleCategory) {
-      final defined = {for (final category in sourceCategories) category.id};
-      final first = value.categoryIds.where(defined.contains).firstOrNull;
+      // The one the cell shows first.
+      final first = sourceCategories.firstWhereOrNull(
+        (category) => value.categoryIds.contains(category.id),
+      );
       if (first == null) return null;
-      source = CategoryValue.single(first);
+      source = CategoryValue.single(first.id);
       if (staysInItsColumn) return source;
     }
   } else if (value.fits(target)) {

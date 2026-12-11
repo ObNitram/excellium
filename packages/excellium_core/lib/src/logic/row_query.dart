@@ -6,6 +6,7 @@ import '../model/ids.dart';
 import '../model/query.dart';
 import '../model/row.dart';
 import 'categories.dart';
+import 'references.dart';
 
 typedef ReferenceLabel = String Function(RowId rowId);
 
@@ -19,11 +20,15 @@ typedef ComputedValue = CellValue? Function(SheetRow row, ColumnDef column);
 ///
 /// A Formula column has no cells: [computed] provides its values, which are
 /// sorted and filtered as those of a column of the type of its result.
+///
+/// A Reference column is sorted on the labels [referenceLabel] gives its rows,
+/// in the order of their sheet, which [referencedRowPositions] gives.
 List<SheetRow> applyRowQuery(
   List<SheetRow> rows,
   List<ColumnDef> columns,
   RowQuery query, {
   ReferenceLabel? referenceLabel,
+  Map<RowId, int> referencedRowPositions = const {},
   ComputedValue? computed,
 }) {
   CellValue? valueOf(SheetRow row, ColumnDef column) =>
@@ -61,6 +66,7 @@ List<SheetRow> applyRowQuery(
       sortColumn,
       row,
       referenceLabel,
+      referencedRowPositions,
       categoriesById,
     );
     if (key == null) {
@@ -124,6 +130,7 @@ Comparable<Object>? _sortKey(
   ColumnDef column,
   SheetRow row,
   ReferenceLabel? referenceLabel,
+  Map<RowId, int> referencedRowPositions,
   Map<String, Category> categoriesById,
 ) {
   // An unchecked box is a real value on a row that has data: it must not be
@@ -146,7 +153,7 @@ Comparable<Object>? _sortKey(
     },
     BoolValue(:final value) => value ? 1 : 0,
     ReferenceValue(:final rowIds) =>
-      rowIds
+      rowIdsInSheetOrder(rowIds, referencedRowPositions)
           .map((id) => referenceLabel?.call(id) ?? id.value)
           .join(', ')
           .toLowerCase(),

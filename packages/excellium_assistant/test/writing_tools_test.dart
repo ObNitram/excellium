@@ -306,7 +306,8 @@ void main() {
       });
 
       expect((await book.columnTexts('Statut'))[3], 'Bloqué');
-      expect((await book.columnTexts('Étiquettes'))[3], 'Client, Urgent');
+      // In the order of the column, not in the order they were given.
+      expect((await book.columnTexts('Étiquettes'))[3], 'Urgent, Client');
       // A category the model writes for the first time becomes one of those
       // of its column.
       expect((await book.column('Statut')).categoryNames, [

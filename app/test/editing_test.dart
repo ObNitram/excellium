@@ -1155,6 +1155,35 @@ void main() {
       expect(find.byKey(const Key('popover-panel')), findsOneWidget);
     });
 
+    testWidgets('en n–n, la cellule et la barre d\'édition montrent les lignes '
+        'dans l\'ordre de leur feuille, pas dans celui de leur choix', (
+      tester,
+    ) async {
+      final column = await book.column('Responsable');
+      await book.service.configureReference(
+        column,
+        column.reference!.copyWith(cardinality: Cardinality.many),
+      );
+      final people = await book.rows(book.team);
+      await book.store.rows.setCell(
+        (await book.rows(book.tasks)).first.id,
+        column.id,
+        ReferenceValue([people[2].id, people[0].id]),
+      );
+      await select(tester, 'I1');
+
+      final camille = find.text('Camille Martin');
+      final ines = find.text('Inès Moreau');
+      expect(camille, findsNWidgets(2));
+      expect(ines, findsNWidgets(2));
+      for (final shown in [0, 1]) {
+        expect(
+          tester.getTopLeft(camille.at(shown)).dx,
+          lessThan(tester.getTopLeft(ines.at(shown)).dx),
+        );
+      }
+    });
+
     testWidgets('en n–n, après un clic sur une ligne, la saisie va toujours '
         'dans le champ de recherche', (tester) async {
       final column = await book.column('Responsable');

@@ -59,9 +59,13 @@ class ReferencePicker extends ConsumerWidget {
     final labels = ref.watch(rowLabelsProvider(target));
     final value = row[column.id];
     final many = config.cardinality == Cardinality.many;
-    final current = value is ReferenceValue
-        ? (many ? value.rowIds : value.rowIds.take(1).toList())
+    final inSheetOrder = value is ReferenceValue
+        ? rowIdsInSheetOrder(
+            value.rowIds,
+            ref.watch(rowPositionsProvider(target)),
+          )
         : const <RowId>[];
+    final current = many ? inSheetOrder : inSheetOrder.take(1).toList();
 
     // As in the mockup: a single field, with the magnifier that sets the search
     // columns on the left. Clicking in the field opens the list of rows, where
@@ -343,8 +347,13 @@ class _ReferenceSearchState extends ConsumerState<_ReferenceSearch> {
       if (candidate.id == row.id) row = candidate;
     }
     final value = row[column.id];
-    final current = value is ReferenceValue ? value.rowIds : const <RowId>[];
+    final targetRowPositions = ref.watch(rowPositionsProvider(target));
+    final held = value is ReferenceValue
+        ? rowIdsInSheetOrder(value.rowIds, targetRowPositions)
+        : const <RowId>[];
     final many = config.cardinality == Cardinality.many;
+    // A 1–n cell shows a single row, and only that one is selected.
+    final current = many ? held : held.take(1).toList();
 
     final found = searchRows(
       targetRows,
@@ -407,6 +416,7 @@ class _ReferenceSearchState extends ConsumerState<_ReferenceSearch> {
                     value,
                     candidate.id,
                     cardinality: config.cardinality,
+                    referencedRowPositions: targetRowPositions,
                   ),
                 });
                 if (!many) widget.close();

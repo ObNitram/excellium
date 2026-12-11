@@ -4,6 +4,7 @@ import '../model/cell_value.dart';
 import '../model/column.dart';
 import '../model/row.dart';
 import 'cell_input.dart';
+import 'references.dart';
 
 /// The values written in a row, as the service takes them.
 typedef RowWrite = ({SheetRow row, Map<ColumnDef, CellValue?> values});
@@ -18,13 +19,14 @@ typedef RowWrite = ({SheetRow row, Map<ColumnDef, CellValue?> values});
 /// left out when it makes no sense there; a series only runs across columns of
 /// the same type. The cells of Formula columns are computed: they are neither
 /// carried over nor written. The cells that already hold their new value are
-/// left out.
+/// left out. [rowPositionsOf] is as for [valueCarriedOver].
 List<RowWrite> filledCells({
   required List<SheetRow> rows,
   required List<ColumnDef> columns,
   List<SheetRow> newRows = const [],
   List<ColumnDef> newColumns = const [],
   bool before = false,
+  RowPositionsOf? rowPositionsOf,
 }) {
   if (rows.isEmpty || columns.isEmpty) return const [];
   int offsetOf(int index, int newCount, int sourceCount) =>
@@ -61,7 +63,13 @@ List<RowWrite> filledCells({
       final value = sameTypes
           ? filledValue(source, offset)
           : source[offset % columns.length];
-      if (valueCarriedOver(value, from: from, to: target) case (:final value)) {
+      if (valueCarriedOver(
+            value,
+            from: from,
+            to: target,
+            rowPositionsOf: rowPositionsOf,
+          )
+          case (:final value)) {
         if (value != row[target.id]) values[target] = value;
       }
     }
@@ -145,10 +153,14 @@ double _roundedTo(double number, int decimals) => number.abs() >= 1e21
 
 /// [value], from a cell of [from], as it lands in a cell of [to]: `null` when
 /// it makes no sense there. An empty cell carries over as empty.
+///
+/// A 1–n cell keeps the row the value shows first, in the order
+/// [rowPositionsOf] gives.
 ({CellValue? value})? valueCarriedOver(
   CellValue? value, {
   required ColumnDef from,
   required ColumnDef to,
+  RowPositionsOf? rowPositionsOf,
 }) {
   if (value == null) return (value: null);
   if (to.type == ColumnType.reference || value is ReferenceValue) {
@@ -160,7 +172,13 @@ double _roundedTo(double number, int decimals) => number.abs() >= 1e21
     }
     return to.reference?.cardinality == Cardinality.many
         ? (value: value)
-        : (value: ReferenceValue(value.rowIds.take(1).toList()));
+        : (
+            value: shownInOneToManyCell(
+              value,
+              to.reference?.targetSheetId,
+              rowPositionsOf,
+            ),
+          );
   }
   // A number of a Quantity column is in its unit: 3 km land as 3000 m.
   if (value is NumberValue &&

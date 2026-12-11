@@ -1,3 +1,5 @@
+import 'package:collection/collection.dart';
+
 import '../model/cell_value.dart';
 import '../model/column.dart';
 import '../model/ids.dart';
@@ -230,13 +232,18 @@ final class SheetFormulas {
 
   final Map<ColumnId, Map<RowId, List<SheetRow>>> _pointingThrough = {};
 
-  /// The rows of this sheet linked from [rows] by their [reference] column.
-  List<SheetRow> _rowsLinkedFrom(List<SheetRow> rows, ColumnDef reference) =>
-      _distinct([
-        for (final row in rows)
-          if (row[reference.id] case ReferenceValue(:final rowIds))
-            for (final rowId in rowIds) ?_rowById[rowId],
-      ]);
+  /// The rows of this sheet linked from [rows] by their [reference] column, in
+  /// the order of this sheet.
+  List<SheetRow> _rowsLinkedFrom(List<SheetRow> rows, ColumnDef reference) {
+    final linked = _distinct([
+      for (final row in rows)
+        if (row[reference.id] case ReferenceValue(:final rowIds))
+          for (final rowId in rowIds) ?_rowById[rowId],
+    ]);
+    return linked.length < 2
+        ? linked
+        : linked.sortedBy<num>((row) => _positionOf[row.id]!);
+  }
 
   /// For each row of the sheet [via] points to, the rows of this sheet that
   /// point to it, in their order.
@@ -536,7 +543,11 @@ final class SheetFormulas {
         );
 
       case ColumnType.reference:
-        final labels = _labelsOfTheRowsOf(column.reference?.targetSheetId);
+        final target = column.reference?.targetSheetId;
+        final labels = _labelsOfTheRowsOf(target);
+        final positionOf = labels == null
+            ? const <RowId, int>{}
+            : _formulasOf(target!)._positionOf;
         return FormulaLabels(
           [for (final row in rows) row[id] != null],
           name: column.label,
@@ -546,7 +557,11 @@ final class SheetFormulas {
                   for (final row in rows)
                     switch (row[id]) {
                       ReferenceValue(:final rowIds) => [
-                        for (final rowId in rowIds) ?labels[rowId],
+                        for (final rowId in rowIdsInSheetOrder(
+                          rowIds,
+                          positionOf,
+                        ))
+                          ?labels[rowId],
                       ],
                       _ => const <String>[],
                     },

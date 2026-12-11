@@ -403,8 +403,15 @@ class _CellChoiceFieldState extends ConsumerState<CellChoiceField> {
     }
     final targetColumns = read(columnsProvider(target)).value ?? const [];
     final targetRows = read(rowsProvider(target)).value ?? const [];
+    final targetRowPositions = read(rowPositionsProvider(target));
     final value = _row[_column.id];
-    final current = value is ReferenceValue ? value.rowIds : const <RowId>[];
+    final held = value is ReferenceValue
+        ? rowIdsInSheetOrder(value.rowIds, targetRowPositions)
+        : const <RowId>[];
+    // A 1–n cell shows a single row, and only that one is checked.
+    final current = config.cardinality == Cardinality.many
+        ? held
+        : held.take(1).toList();
     final query = _query.text.trim();
     final pendingSaves = ref.read(pendingSavesProvider.notifier);
     final choices = <_Choice>[
@@ -426,6 +433,7 @@ class _CellChoiceFieldState extends ConsumerState<CellChoiceField> {
               value,
               candidate.id,
               cardinality: config.cardinality,
+              referencedRowPositions: targetRowPositions,
             ),
           }),
         ),

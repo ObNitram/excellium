@@ -181,6 +181,22 @@ void main() {
       expect((await title()).categoryNames, ['A', 'B', 'C']);
     });
 
+    test('passer de Catégorie multiple à Catégorie unique garde dans chaque '
+        'cellule la catégorie qu\'elle montre en premier', () async {
+      await service.reorderCategories(await tags(), [
+        await idOf(tags(), 'Urgent'),
+        await idOf(tags(), 'Design'),
+      ]);
+
+      await service.changeColumnType(await tags(), ColumnType.singleCategory);
+
+      expect(await categoryNamesIn(await tags()), [
+        ['Urgent'],
+        ['Urgent'],
+        <String>[],
+      ]);
+    });
+
     test('passer de Catégorie multiple à Catégorie unique garde toutes les '
         'catégories de la colonne', () async {
       await service.changeColumnType(await tags(), ColumnType.singleCategory);
@@ -505,6 +521,35 @@ void main() {
 
       expect((await tags()).categoryNames, ['Urgent', 'Design']);
       expect(await valuesOf(await tags()), valuesBefore);
+    });
+
+    test('une cellule montre ses catégories dans l\'ordre de la colonne, pas '
+        'dans celui de leur saisie', () async {
+      final design = await idOf(tags(), 'Design');
+      final urgent = await idOf(tags(), 'Urgent');
+      await service.setValue(
+        (await rows())[1],
+        await tags(),
+        CategoryValue([urgent, design]),
+      );
+      final [enteredDesignFirst, enteredUrgentFirst, _] = await valuesOf(
+        await tags(),
+      );
+
+      expect(enteredUrgentFirst, enteredDesignFirst);
+      expect(await categoryNamesIn(await tags()), [
+        ['Design', 'Urgent'],
+        ['Design', 'Urgent'],
+        <String>[],
+      ]);
+
+      await service.reorderCategories(await tags(), [urgent, design]);
+
+      expect(await categoryNamesIn(await tags()), [
+        ['Urgent', 'Design'],
+        ['Urgent', 'Design'],
+        <String>[],
+      ]);
     });
 
     test('les groupes suivent le nouvel ordre', () async {

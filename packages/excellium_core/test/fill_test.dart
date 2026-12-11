@@ -347,6 +347,46 @@ void main() {
       });
     });
 
+    test('vers une colonne qui n\'en prend qu\'une, une référence garde la '
+        'ligne que la cellule montre en premier, dans l\'ordre de sa feuille, '
+        'en recopiant comme en collant', () {
+      final team = column(
+        'team',
+        type: ColumnType.reference,
+        reference: const ReferenceConfig(
+          targetSheetId: people,
+          cardinality: Cardinality.many,
+        ),
+      );
+      final owner = column(
+        'owner',
+        type: ColumnType.reference,
+        reference: const ReferenceConfig(targetSheetId: people),
+      );
+      final both = ReferenceValue(const [RowId('p1'), RowId('p2')]);
+      Map<RowId, int> rowPositionsOf(SheetId sheetId) =>
+          sheetId == people ? const {RowId('p2'): 0, RowId('p1'): 1} : const {};
+
+      final writes = filledCells(
+        rows: [
+          row(0, {'team': both}),
+        ],
+        columns: [team],
+        newColumns: [owner],
+        rowPositionsOf: rowPositionsOf,
+      );
+      final pasted = pastedValueIn(
+        PastedValue(both, from: team, shownText: 'P2, P1'),
+        owner,
+        rowPositionsOf: rowPositionsOf,
+      );
+
+      expect(byColumnId(writes.single.values), {
+        'owner': ReferenceValue(const [RowId('p2')]),
+      });
+      expect(pasted?.value, ReferenceValue(const [RowId('p2')]));
+    });
+
     test('les colonnes Formule ne sont ni recopiées ni écrites', () {
       final first = column('a');
       final computed = column('f', type: ColumnType.formula);
