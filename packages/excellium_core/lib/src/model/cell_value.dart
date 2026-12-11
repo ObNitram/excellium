@@ -71,9 +71,12 @@ final class DateValue extends CellValue {
       '${date.month.toString().padLeft(2, '0')}-'
       '${date.day.toString().padLeft(2, '0')}';
 
+  // Compiled once: reading a sheet parses every date it holds.
+  static final _isoDayPattern = RegExp(r'^(\d{4})-(\d{2})-(\d{2})$');
+
   /// Expects the `YYYY-MM-DD` form.
   static DateValue? tryParseIso(String input) {
-    final match = RegExp(r'^(\d{4})-(\d{2})-(\d{2})$').firstMatch(input.trim());
+    final match = _isoDayPattern.firstMatch(input.trim());
     if (match == null) return null;
     final year = int.parse(match.group(1)!);
     final month = int.parse(match.group(2)!);
@@ -186,9 +189,12 @@ final class EventValue extends CellValue {
     return EventValue.timed(start, end);
   }
 
+  static final _isoMomentPattern = RegExp(
+    r'^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2})$',
+  );
+
   static DateTime? _tryParseIsoMoment(String input) {
-    final match = RegExp(r'^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2})$')
-        .firstMatch(input.trim());
+    final match = _isoMomentPattern.firstMatch(input.trim());
     if (match == null) return null;
     final day = DateValue.tryParseIso(match.group(1)!);
     final hour = int.parse(match.group(2)!);
