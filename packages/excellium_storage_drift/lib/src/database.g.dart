@@ -653,10 +653,12 @@ class ColumnRecord extends DataClass implements Insertable<ColumnRecord> {
   /// In JSON; `null` without a style.
   final String? style;
 
-  /// Defined categories, in JSON; `null` without any.
+  /// Defined categories (identifier and name of each), in JSON; `null` without
+  /// any.
   final String? options;
 
-  /// In JSON (category or row id → 32-bit ARGB); `null` without any.
+  /// In JSON (category identifier or row id → 32-bit ARGB); `null` without
+  /// any.
   final String? pillColors;
 
   /// `null` without a formula, or if it is not a Formula column.
@@ -1566,6 +1568,9 @@ class $CellRecordsTable extends CellRecords
   $CellRecordsTable createAlias(String alias) {
     return $CellRecordsTable(attachedDatabase, alias);
   }
+
+  @override
+  bool get withoutRowId => true;
 }
 
 class CellRecord extends DataClass implements Insertable<CellRecord> {
@@ -1656,18 +1661,15 @@ class CellRecordsCompanion extends UpdateCompanion<CellRecord> {
   final Value<String> rowId;
   final Value<String> columnId;
   final Value<String> value;
-  final Value<int> rowid;
   const CellRecordsCompanion({
     this.rowId = const Value.absent(),
     this.columnId = const Value.absent(),
     this.value = const Value.absent(),
-    this.rowid = const Value.absent(),
   });
   CellRecordsCompanion.insert({
     required String rowId,
     required String columnId,
     required String value,
-    this.rowid = const Value.absent(),
   }) : rowId = Value(rowId),
        columnId = Value(columnId),
        value = Value(value);
@@ -1675,13 +1677,11 @@ class CellRecordsCompanion extends UpdateCompanion<CellRecord> {
     Expression<String>? rowId,
     Expression<String>? columnId,
     Expression<String>? value,
-    Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
       if (rowId != null) 'row_id': rowId,
       if (columnId != null) 'column_id': columnId,
       if (value != null) 'value': value,
-      if (rowid != null) 'rowid': rowid,
     });
   }
 
@@ -1689,13 +1689,11 @@ class CellRecordsCompanion extends UpdateCompanion<CellRecord> {
     Value<String>? rowId,
     Value<String>? columnId,
     Value<String>? value,
-    Value<int>? rowid,
   }) {
     return CellRecordsCompanion(
       rowId: rowId ?? this.rowId,
       columnId: columnId ?? this.columnId,
       value: value ?? this.value,
-      rowid: rowid ?? this.rowid,
     );
   }
 
@@ -1711,9 +1709,6 @@ class CellRecordsCompanion extends UpdateCompanion<CellRecord> {
     if (value.present) {
       map['value'] = Variable<String>(value.value);
     }
-    if (rowid.present) {
-      map['rowid'] = Variable<int>(rowid.value);
-    }
     return map;
   }
 
@@ -1722,8 +1717,7 @@ class CellRecordsCompanion extends UpdateCompanion<CellRecord> {
     return (StringBuffer('CellRecordsCompanion(')
           ..write('rowId: $rowId, ')
           ..write('columnId: $columnId, ')
-          ..write('value: $value, ')
-          ..write('rowid: $rowid')
+          ..write('value: $value')
           ..write(')'))
         .toString();
   }
@@ -1836,6 +1830,9 @@ class $CellStyleRecordsTable extends CellStyleRecords
   $CellStyleRecordsTable createAlias(String alias) {
     return $CellStyleRecordsTable(attachedDatabase, alias);
   }
+
+  @override
+  bool get withoutRowId => true;
 }
 
 class CellStyleRecord extends DataClass implements Insertable<CellStyleRecord> {
@@ -1924,18 +1921,15 @@ class CellStyleRecordsCompanion extends UpdateCompanion<CellStyleRecord> {
   final Value<String> rowId;
   final Value<String> columnId;
   final Value<String> style;
-  final Value<int> rowid;
   const CellStyleRecordsCompanion({
     this.rowId = const Value.absent(),
     this.columnId = const Value.absent(),
     this.style = const Value.absent(),
-    this.rowid = const Value.absent(),
   });
   CellStyleRecordsCompanion.insert({
     required String rowId,
     required String columnId,
     required String style,
-    this.rowid = const Value.absent(),
   }) : rowId = Value(rowId),
        columnId = Value(columnId),
        style = Value(style);
@@ -1943,13 +1937,11 @@ class CellStyleRecordsCompanion extends UpdateCompanion<CellStyleRecord> {
     Expression<String>? rowId,
     Expression<String>? columnId,
     Expression<String>? style,
-    Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
       if (rowId != null) 'row_id': rowId,
       if (columnId != null) 'column_id': columnId,
       if (style != null) 'style': style,
-      if (rowid != null) 'rowid': rowid,
     });
   }
 
@@ -1957,13 +1949,11 @@ class CellStyleRecordsCompanion extends UpdateCompanion<CellStyleRecord> {
     Value<String>? rowId,
     Value<String>? columnId,
     Value<String>? style,
-    Value<int>? rowid,
   }) {
     return CellStyleRecordsCompanion(
       rowId: rowId ?? this.rowId,
       columnId: columnId ?? this.columnId,
       style: style ?? this.style,
-      rowid: rowid ?? this.rowid,
     );
   }
 
@@ -1979,9 +1969,6 @@ class CellStyleRecordsCompanion extends UpdateCompanion<CellStyleRecord> {
     if (style.present) {
       map['style'] = Variable<String>(style.value);
     }
-    if (rowid.present) {
-      map['rowid'] = Variable<int>(rowid.value);
-    }
     return map;
   }
 
@@ -1990,8 +1977,7 @@ class CellStyleRecordsCompanion extends UpdateCompanion<CellStyleRecord> {
     return (StringBuffer('CellStyleRecordsCompanion(')
           ..write('rowId: $rowId, ')
           ..write('columnId: $columnId, ')
-          ..write('style: $style, ')
-          ..write('rowid: $rowid')
+          ..write('style: $style')
           ..write(')'))
         .toString();
   }
@@ -4864,14 +4850,12 @@ typedef $$CellRecordsTableCreateCompanionBuilder =
       required String rowId,
       required String columnId,
       required String value,
-      Value<int> rowid,
     });
 typedef $$CellRecordsTableUpdateCompanionBuilder =
     CellRecordsCompanion Function({
       Value<String> rowId,
       Value<String> columnId,
       Value<String> value,
-      Value<int> rowid,
     });
 
 final class $$CellRecordsTableReferences
@@ -5127,24 +5111,20 @@ class $$CellRecordsTableTableManager
                 Value<String> rowId = const Value.absent(),
                 Value<String> columnId = const Value.absent(),
                 Value<String> value = const Value.absent(),
-                Value<int> rowid = const Value.absent(),
               }) => CellRecordsCompanion(
                 rowId: rowId,
                 columnId: columnId,
                 value: value,
-                rowid: rowid,
               ),
           createCompanionCallback:
               ({
                 required String rowId,
                 required String columnId,
                 required String value,
-                Value<int> rowid = const Value.absent(),
               }) => CellRecordsCompanion.insert(
                 rowId: rowId,
                 columnId: columnId,
                 value: value,
-                rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
               .map(
@@ -5227,14 +5207,12 @@ typedef $$CellStyleRecordsTableCreateCompanionBuilder =
       required String rowId,
       required String columnId,
       required String style,
-      Value<int> rowid,
     });
 typedef $$CellStyleRecordsTableUpdateCompanionBuilder =
     CellStyleRecordsCompanion Function({
       Value<String> rowId,
       Value<String> columnId,
       Value<String> style,
-      Value<int> rowid,
     });
 
 final class $$CellStyleRecordsTableReferences
@@ -5499,24 +5477,20 @@ class $$CellStyleRecordsTableTableManager
                 Value<String> rowId = const Value.absent(),
                 Value<String> columnId = const Value.absent(),
                 Value<String> style = const Value.absent(),
-                Value<int> rowid = const Value.absent(),
               }) => CellStyleRecordsCompanion(
                 rowId: rowId,
                 columnId: columnId,
                 style: style,
-                rowid: rowid,
               ),
           createCompanionCallback:
               ({
                 required String rowId,
                 required String columnId,
                 required String style,
-                Value<int> rowid = const Value.absent(),
               }) => CellStyleRecordsCompanion.insert(
                 rowId: rowId,
                 columnId: columnId,
                 style: style,
-                rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
               .map(
