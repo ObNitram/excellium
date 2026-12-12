@@ -6,6 +6,8 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <RootNamespace>Excellium.Relay</RootNamespace>
     <InvariantGlobalization>true</InvariantGlobalization>
+    <!-- The tests are a project of their own. -->
+    <DefaultItemExcludes>$(DefaultItemExcludes);Tests/**</DefaultItemExcludes>
   </PropertyGroup>
 
 </Project>

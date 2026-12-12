@@ -14,7 +14,7 @@ Le dépôt est un espace de travail Dart composé de neuf paquets, plus un relai
 | `packages/excellium_store_contract` | Suite de tests que tout moteur de stockage doit réussir | `excellium_core`, `test` |
 | `packages/excellium_assistant` | Assistant en Dart pur : les outils par lesquels un modèle lit et modifie le classeur, et l'interface `AssistantEngine` du moteur qui les lui présente | `excellium_core` |
 | `packages/excellium_assistant_genkit` | Moteur de l'assistant : implémente `AssistantEngine` avec Genkit et les modèles d'Anthropic | `excellium_assistant`, `genkit`, `genkit_anthropic` |
-| `packages/excellium_collaboration` | Édition à plusieurs en Dart pur : les écritures du classeur en messages, le stockage partagé (`SharedStore`), la session qui les échange par le relais et la présence des participants | `excellium_core` |
+| `packages/excellium_collaboration` | Édition à plusieurs en Dart pur : les écritures du classeur en messages, le stockage partagé (`SharedStore`), la session qui les échange par le relais et la présence des participants ; un relais en mémoire pour les tests (`in_memory_relay.dart`) | `excellium_core` |
 | `app` | Interface Flutter et état (Riverpod) | `excellium_core`, `excellium_assistant`, et les moteurs concrets (stockage, formules, assistant, presse-papiers) **uniquement** dans `lib/bootstrap/` |
 | `tools/benchmark` | Mesure des opérations de base dans plusieurs versions du dépôt, et rapport qui les compare (voir son `README.md`) | `args` ; compile l'application de chaque version |
 
@@ -410,7 +410,17 @@ cd packages/excellium_assistant_genkit && dart test
 ```
 
 ```bash
+cd packages/excellium_collaboration && dart test
+```
+
+```bash
 cd app && flutter test
+```
+
+Ceux du relais de l'édition à plusieurs, en .NET (voir « Les tests » dans « Édition à plusieurs ») :
+
+```bash
+cd relay && dotnet test Tests
 ```
 
 Régénérer le code Drift après une modification du schéma (`packages/excellium_storage_drift/lib/src/database.dart`) :
@@ -608,6 +618,14 @@ Chaque participant garde une copie complète du classeur dans sa propre base, et
 - **Reconnexion** : une connexion perdue se refait d'elle-même, au bout de 1, 2, 5 puis 10 secondes. Un invité qui a manqué une modification redemande la copie entière ; ses modifications en attente sont renvoyées, et l'hôte reconnaît celles qu'il avait déjà appliquées. Si un autre est devenu hôte pendant l'absence de l'ancien, celui-ci lui renvoie en invité ce qu'il a modifié hors connexion.
 
 Limites actuelles : pas de compte ni de mot de passe, le code suffit pour entrer ; une modification de l'hôte en route au moment où il perd la connexion peut être perdue pour les autres ; les conversations de l'assistant et l'historique des modifications restent propres à chacun ; le relais refuse les messages de plus de 128 Mo (`Relay:MaximumMessageBytes`), si bien qu'un classeur dont la copie compressée dépasse environ 96 Mo ne peut pas être rejoint.
+
+### Les tests
+
+- **Le paquet** (`packages/excellium_collaboration/test/`) fait travailler plusieurs copies, chacune sur une base SQLite en mémoire (le stockage Drift, qui refuse vraiment une écriture devenue impossible), par un relais en mémoire (`in_memory_relay.dart`) qui se comporte comme celui de `relay/` : numéros des participants, changement d'hôte, codes de fermeture. On y vérifie que les copies finissent identiques après des modifications croisées, les refus, l'annulation, les départs, la reconnexion, et la réponse à un hôte ou à un invité qui envoie des messages inattendus (modification manquée, version inconnue, copie illisible). Un test y transmet aussi chaque sorte d'écriture du stockage, puis compare la copie à l'original. Le code du partage et l'adresse du relais ont leurs propres tests.
+- **L'application** (`app/test/collaboration_test.dart`) passe par les menus et les boîtes de dialogue : partager par le relais saisi, retrouver ce relais dans le code du panneau, rejoindre par un code, un code sans relais ou un lien ; une fenêtre ouverte avec une invitation devient une copie du classeur de l'hôte, en montre la position, et les modifications vont dans les deux sens ; une modification refusée par l'hôte s'efface de la grille, avec le message. La lecture de `--partage=` et `--nom=` est testée dans `workbook_windows_native_test.dart`.
+- **Le relais** (`relay/Tests/`, xUnit) est servi en mémoire, sans port réseau : accueil et numéros, destinataires d'un message, données transmises octet pour octet, message en plusieurs morceaux ou plus grand que le tampon, messages illisibles ignorés, changement d'hôte, salle qui disparaît, codes 4404, 4409 et 1009, statuts 400 et 426.
+
+Les tests du relais ne tournent pas dans la publication de l'application web (`publish-web.yml`), qui ne publie pas le relais.
 
 ## Annuler et rétablir
 
@@ -830,5 +848,5 @@ Pas encore fait :
 - import et export vers d'autres formats (CSV, tableur) ;
 - Google Drive : vérifié contre un faux Drive et un faux serveur de Google, pas encore avec un vrai compte, faute d'identifiants (voir « Relier Excellium à Google ») ; pas de choix du dossier (le fichier est créé à la racine de « Mon Drive »), pas d'ouverture d'un fichier déposé à la main ou partagé, pas d'édition à plusieurs ni de fusion de deux versions ; dans un navigateur, la connexion est à refaire toutes les heures ;
 - assistant : pas d'outil pour déplacer ou masquer des colonnes, changer d'affichage (kanban, calendrier, chronologie) ni écrire le calcul des lignes de regroupement ; les réponses s'affichent en texte brut ;
-- édition à plusieurs : vérifiée sur un vrai relais dans deux fenêtres de Chrome sur la même machine, et entre des copies en Dart (arrivée, modifications croisées, annulation, troisième participant, départ et changement d'hôte), pas encore sur deux machines ni dans l'application de bureau ; pas de test automatique ; pas d'accès protégé au relais ; les participants n'apparaissent ni dans les onglets des feuilles, ni dans le kanban, le calendrier ou la chronologie ;
+- édition à plusieurs : vérifiée par des tests automatiques (voir « Les tests » dans « Édition à plusieurs ») et sur un vrai relais dans deux fenêtres de Chrome sur la même machine, pas encore sur deux machines ni dans l'application de bureau ; pas d'accès protégé au relais ; les participants n'apparaissent ni dans les onglets des feuilles, ni dans le kanban, le calendrier ou la chronologie ;
 - schéma du classeur : on n'y ajoute ni ne supprime de table ou de colonne ; la disposition des tables n'est pas enregistrée d'une session à l'autre, et le diagramme ne s'exporte pas en image.

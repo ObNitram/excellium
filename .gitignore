@@ -27,3 +27,5 @@ maquette
 # .NET
 relay/bin/
 relay/obj/
+relay/Tests/bin/
+relay/Tests/obj/
