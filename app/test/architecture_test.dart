@@ -32,6 +32,7 @@ void main() {
     // the `GoogleDrive` interface.
     'package:googleapis',
     'package:google_identity_services_web',
+    'package:web_socket_channel',
   ];
 
   test('seul lib/bootstrap/ importe les moteurs concrets', () {

@@ -16,6 +16,8 @@ dependencies:
     path: ../packages/excellium_assistant
   excellium_assistant_genkit:
     path: ../packages/excellium_assistant_genkit
+  excellium_collaboration:
+    path: ../packages/excellium_collaboration
   excellium_core:
     path: ../packages/excellium_core
   excellium_formula:
@@ -35,6 +37,7 @@ dependencies:
   google_identity_services_web: ^0.3.3
   http: ^1.6.0
   crypto: ^3.0.7
+  web_socket_channel: ^3.0.3
 dev_dependencies:
   flutter_test:
     sdk: flutter

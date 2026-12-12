@@ -49,11 +49,13 @@ final class UndoHistory implements InverseWriteJournal {
     this.mergeWindow = const Duration(seconds: 2),
     DateTime Function()? clock,
   }) : _clock = clock ?? DateTime.now {
-    recordingStore = RecordingStore(store, this);
+    _recordingStore = RecordingStore(store, this);
   }
 
+  late final RecordingStore _recordingStore;
+
   /// The store to write through for the writes to be recorded.
-  late final ExcelliumStore recordingStore;
+  ExcelliumStore get recordingStore => _recordingStore;
 
   final int limit;
 
@@ -229,10 +231,12 @@ final class UndoHistory implements InverseWriteJournal {
     _changes.add(null);
   }
 
-  /// Returns `false` if there is nothing to undo.
+  /// Returns `false` if there is nothing to undo, or if the store refused the
+  /// undo (a shared workbook): the entry is then still to undo.
   Future<bool> undo() => _oneAtATime(() => _move(_done, _undone));
 
-  /// Returns `false` if there is nothing to redo.
+  /// Returns `false` if there is nothing to redo, or if the store refused the
+  /// redo.
   Future<bool> redo() => _oneAtATime(() => _move(_undone, _done));
 
   /// Undoes or redoes entries until the workbook is as it was right after
@@ -258,13 +262,13 @@ final class UndoHistory implements InverseWriteJournal {
       _oneAtATime(() async {
         _closeOpenStep();
         if (!_done.contains(entry)) return;
-        final inverse = await _applied(
+        final (:inverse, :written) = await _applied(
           entry._inverse,
           laterChangesKept: true,
           andThen: repair,
         );
         _lastKey = null;
-        if (inverse.isEmpty) return;
+        if (!written || inverse.isEmpty) return;
         _push(
           HistoryEntry._(
             'Annulation : ${entry.label}',
@@ -299,12 +303,18 @@ final class UndoHistory implements InverseWriteJournal {
     _closeOpenStep();
     if (from.isEmpty) return false;
     final entry = from.removeLast();
+    final ({List<InverseWrite> inverse, bool written}) applied;
     try {
-      entry._inverse = await _applied(entry._inverse, laterChangesKept: false);
+      applied = await _applied(entry._inverse, laterChangesKept: false);
     } catch (_) {
       from.add(entry);
       rethrow;
     }
+    if (!applied.written) {
+      from.add(entry);
+      return false;
+    }
+    entry._inverse = applied.inverse;
     to.add(entry);
     _lastKey = null;
     _changes.add(null);
@@ -312,23 +322,23 @@ final class UndoHistory implements InverseWriteJournal {
   }
 
   /// Applies [inverse], from the last write, in one transaction, and returns
-  /// the inverses of what that wrote.
-  Future<List<InverseWrite>> _applied(
+  /// the inverses of what that wrote, unless the store refused it.
+  Future<({List<InverseWrite> inverse, bool written})> _applied(
     List<InverseWrite> inverse, {
     required bool laterChangesKept,
     Future<void> Function()? andThen,
   }) async {
     final capture = <InverseWrite>[];
-    await runZoned(
-      () => recordingStore.transaction(() async {
+    final (result: _, :written) = await runZoned(
+      () => _recordingStore.transactionWithOutcome(() async {
         for (final write in inverse.reversed) {
-          await write(recordingStore, laterChangesKept: laterChangesKept);
+          await write(_recordingStore, laterChangesKept: laterChangesKept);
         }
         if (andThen != null) await andThen();
       }),
       zoneValues: {_moveCaptureZoneKey: capture},
     );
-    return capture;
+    return (inverse: capture, written: written);
   }
 
   void clear() {

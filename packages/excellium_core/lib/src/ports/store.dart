@@ -265,3 +265,19 @@ abstract interface class ExcelliumStore {
 
   Future<void> close();
 }
+
+/// What a transaction of an [ExcelliumStoreThatMayRefuse] became: [result] is
+/// what its action returned, and [written] is false when nothing it wrote was
+/// kept.
+typedef TransactionOutcome<T> = ({T result, bool written});
+
+/// A store that may end a transaction with nothing saved, although nothing
+/// went wrong: the copy of a guest of a shared workbook, whose host refuses an
+/// edit made on a copy that missed the latest edits of the others. The action
+/// ran as usual; its writes are just not kept.
+abstract interface class ExcelliumStoreThatMayRefuse implements ExcelliumStore {
+  /// Like [transaction], and says whether the writes were kept.
+  Future<TransactionOutcome<T>> transactionWithOutcome<T>(
+    Future<T> Function() action,
+  );
+}

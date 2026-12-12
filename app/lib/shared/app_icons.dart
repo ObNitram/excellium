@@ -220,6 +220,12 @@ abstract final class AppIcons {
     '1.5 2.8-3',
   );
   static const warning = AppIconData('M8 2.5l5.8 10.5H2.2zM8 6.5v3M8 11.3v.01');
+
+  /// Two people: a workbook edited together.
+  static const people = AppIconData(
+    'M6 7.5a2.25 2.25 0 100-4.5 2.25 2.25 0 000 4.5zM2 13c0-2.2 1.8-3.5 '
+    '4-3.5s4 1.3 4 3.5M10.5 7.4a2 2 0 100-4.1M11.7 9.6c1.4.3 2.3 1.5 2.3 3.4',
+  );
   static const assistant = AppIconData(
     'M7 2.5l1.3 3.7L12 7.5 8.3 8.8 7 12.5 5.7 8.8 2 7.5l3.7-1.3zM12.5 '
     '10.5v3M11 12h3',

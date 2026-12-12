@@ -1,5 +1,18 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+/// A window that opens a workbook shared by someone else: its copy joins the
+/// room [room] of the relay at [relay] (`null`: the one chosen at build time),
+/// under the name [participantName] (`null` lets the window pick one).
+typedef SharedWorkbookInvitation = ({
+  String room,
+  String? participantName,
+  Uri? relay,
+});
+
+/// The parameter of the address that invites someone in a browser:
+/// `?partage=<sharing code>`, which names the relay too (`sharingCode`).
+const invitationCodeParameter = 'partage';
+
 /// The tabs of a browser, or the windows of the desktop application, each its
 /// own process.
 ///
@@ -13,7 +26,10 @@ abstract interface class WorkbookWindows {
   /// browser blocks the tab: it only lets a page open one during a click, or
   /// shortly after. A browser opens it before the returned future completes,
   /// so it must be called before any other wait.
-  Future<bool> open(String workbookId);
+  ///
+  /// With [invitation], the workbook becomes there a copy of a workbook shared
+  /// by someone else.
+  Future<bool> open(String workbookId, {SharedWorkbookInvitation? invitation});
 
   /// The title of this window, in the task bar.
   void setTitle(String title);

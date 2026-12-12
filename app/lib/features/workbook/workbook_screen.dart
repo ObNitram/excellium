@@ -22,6 +22,8 @@ import '../assistant/assistant_panel.dart';
 import '../calendar/calendar_view.dart';
 import '../clipboard/cell_clipboard.dart';
 import '../clipboard/system_clipboard.dart';
+import '../collaboration/collaboration.dart';
+import '../collaboration/collaboration_button.dart';
 import '../files/auto_saver.dart';
 import '../files/save_workbook_button.dart';
 import '../files/workbook_file_actions.dart';
@@ -103,6 +105,18 @@ class _WorkbookScreenState extends ConsumerState<WorkbookScreen> {
       );
   }
 
+  void _sayRefusedSharedEdit() {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        const SnackBar(
+          behavior: SnackBarBehavior.floating,
+          width: 520,
+          content: Text(refusedSharedEditText),
+        ),
+      );
+  }
+
   /// The edit bar explains a refusal of the selected cell; a card dragged in a
   /// kanban, or a row created in a calendar, gets a message at the bottom.
   void _explainRefusal(ConstraintRefusalException? refusal) {
@@ -133,6 +147,10 @@ class _WorkbookScreenState extends ConsumerState<WorkbookScreen> {
     ref.listen(
       cellClipboardProvider,
       (_, leftOut) => _sayWhatPasteLeftOut(leftOut),
+    );
+    ref.listen(
+      refusedSharedEditCountProvider,
+      (_, _) => _sayRefusedSharedEdit(),
     );
     final sheets = ref.watch(sheetsProvider);
     final active = ref.watch(activeSheetProvider);
@@ -411,6 +429,8 @@ class _TitleBar extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 8),
+          const CollaborationButton(),
+          const SizedBox(width: 4),
           const ConstraintViolationsButton(),
           const SizedBox(width: 4),
           _SchemaButton(showsLabel: !isNarrow),

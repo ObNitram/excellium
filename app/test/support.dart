@@ -337,13 +337,18 @@ class FakeWorkbookWindows implements WorkbookWindows {
   Object? openError;
 
   final List<String> opened = [];
+  final List<SharedWorkbookInvitation?> invitations = [];
   final List<String> titles = [];
 
   @override
-  Future<bool> open(String workbookId) async {
+  Future<bool> open(
+    String workbookId, {
+    SharedWorkbookInvitation? invitation,
+  }) async {
     if (openError case final error?) throw error;
     if (!allowed) return false;
     opened.add(workbookId);
+    invitations.add(invitation);
     return true;
   }
 
